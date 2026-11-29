@@ -4,7 +4,7 @@
 
 When defining, implementing, or closing an issue, read and apply the
 [plan-feature](../AITools/skills/planning/plan-feature/SKILL.md) skill.
-Store story documents in `docs/issues/<identifier>/README.md` from the repository
+Store story documents in `docs/stories/<identifier>/README.md` from the repository
 root. Agree on the plan with the user before implementing and preserve that plan
 when completing the closing section. Write story and issue documents in English by
 default, even when the user talks in another language. Use another language only
