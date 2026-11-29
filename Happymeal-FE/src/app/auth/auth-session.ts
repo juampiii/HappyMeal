@@ -23,6 +23,7 @@ export class AuthSession {
   private document = inject(DOCUMENT);
   private state = signal<AuthTokens | null>(this.read());
   private refreshing: Promise<AuthTokens> | null = null;
+  private refreshingFor: string | null = null;
 
   readonly session = this.state.asReadonly();
   readonly member = computed(() => this.state()?.member ?? null);
@@ -54,20 +55,36 @@ export class AuthSession {
   refresh(): Promise<AuthTokens> {
     const refreshToken = this.state()?.refreshToken;
     if (!refreshToken) return Promise.reject(new Error('No refresh token'));
-    this.refreshing ??= firstValueFrom(
-      this.http.post<AuthTokens>('/api/auth/refresh', { refreshToken }),
-    )
-      .then((tokens) => {
-        this.store(tokens);
-        return tokens;
-      })
-      .catch((error: unknown) => {
-        const status = (error as { status?: number })?.status;
-        if (status === 401 || status === 403) this.clear();
-        throw error;
-      })
-      .finally(() => (this.refreshing = null));
+    if (!this.refreshing || this.refreshingFor !== refreshToken) {
+      this.refreshingFor = refreshToken;
+      this.refreshing = this.rotate(refreshToken);
+    }
     return this.refreshing;
+  }
+
+  /** Applies the outcome only while the session that sent `sent` is still the current one. */
+  private async rotate(sent: string): Promise<AuthTokens> {
+    try {
+      const tokens = await firstValueFrom(
+        this.http.post<AuthTokens>('/api/auth/refresh', { refreshToken: sent }),
+      );
+      if (this.state()?.refreshToken !== sent) {
+        throw new Error('The session changed while refreshing');
+      }
+      this.store(tokens);
+      return tokens;
+    } catch (error: unknown) {
+      const status = (error as { status?: number })?.status;
+      if ((status === 401 || status === 403) && this.state()?.refreshToken === sent) {
+        this.clear();
+      }
+      throw error;
+    } finally {
+      if (this.refreshingFor === sent) {
+        this.refreshing = null;
+        this.refreshingFor = null;
+      }
+    }
   }
 
   /** Revokes the refresh token and always clears the local session, even if the call fails. */
@@ -111,7 +128,10 @@ export class AuthSession {
         typeof value.accessTokenExpiresAt === 'string' &&
         typeof value.refreshToken === 'string' &&
         typeof value.refreshTokenExpiresAt === 'string' &&
-        typeof value.member?.email === 'string';
+        typeof value.member?.email === 'string' &&
+        (value.member.displayName === null || typeof value.member.displayName === 'string') &&
+        !Number.isNaN(Date.parse(value.accessTokenExpiresAt)) &&
+        !Number.isNaN(Date.parse(value.refreshTokenExpiresAt));
       return valid ? (value as AuthTokens) : null;
     } catch {
       return null;

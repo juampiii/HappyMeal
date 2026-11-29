@@ -66,6 +66,19 @@ describe('AuthSession', () => {
     expect(setup().auth.isSignedIn()).toBe(false);
   });
 
+  it('ignores a stored session with an invalid display name or expiry date', () => {
+    const invalid = [
+      { ...tokens('1'), member: { email: 'ana@example.com', displayName: 5 } },
+      { ...tokens('1'), accessTokenExpiresAt: 'not a date' },
+      { ...tokens('1'), refreshTokenExpiresAt: 'not a date' },
+    ];
+    for (const value of invalid) {
+      localStorage.setItem(sessionStorageKey, JSON.stringify(value));
+      TestBed.resetTestingModule();
+      expect(setup().auth.isSignedIn()).toBe(false);
+    }
+  });
+
   it('replaces both stored tokens when refresh rotates them', async () => {
     localStorage.setItem(sessionStorageKey, JSON.stringify(tokens('1')));
     const { auth, http } = setup();
@@ -105,6 +118,37 @@ describe('AuthSession', () => {
     await expect(rejected).rejects.toMatchObject({ status: 401 });
     expect(auth.isSignedIn()).toBe(false);
     expect(localStorage.getItem(sessionStorageKey)).toBeNull();
+  });
+
+  it('does not sign the user back in when a refresh finishes after sign-out', async () => {
+    localStorage.setItem(sessionStorageKey, JSON.stringify(tokens('1')));
+    const { auth, http } = setup();
+    const refresh = auth.refresh();
+    const refreshRequest = http.expectOne('/api/auth/refresh');
+    const out = auth.signOut();
+    http.expectOne('/api/auth/sign-out').flush(null, { status: 204, statusText: 'No Content' });
+    await out;
+    refreshRequest.flush(tokens('2'));
+    await expect(refresh).rejects.toBeDefined();
+    expect(auth.isSignedIn()).toBe(false);
+    expect(localStorage.getItem(sessionStorageKey)).toBeNull();
+  });
+
+  it('keeps a newer session when the old refresh is rejected late', async () => {
+    localStorage.setItem(sessionStorageKey, JSON.stringify(tokens('1')));
+    const { auth, http } = setup();
+    const refresh = auth.refresh();
+    const refreshRequest = http.expectOne('/api/auth/refresh');
+    const signIn = auth.signInWithGoogle('token');
+    http.expectOne('/api/auth/google').flush(tokens('3'));
+    await signIn;
+    refreshRequest.flush(
+      { code: 'auth.invalidRefreshToken' },
+      { status: 401, statusText: 'Unauthorized' },
+    );
+    await expect(refresh).rejects.toMatchObject({ status: 401 });
+    expect(auth.accessToken()).toBe('access-3');
+    expect(JSON.parse(localStorage.getItem(sessionStorageKey)!).refreshToken).toBe('refresh-3');
   });
 
   it('rejects refresh without a session and sends nothing', async () => {
