@@ -11,12 +11,12 @@ import {
 import { Router } from '@angular/router';
 import { I18n } from '../i18n/i18n';
 import { AuthSession } from './auth-session';
-import { GoogleIdentity } from './google-identity';
+import { GoogleIdentity, GoogleNotConfiguredError } from './google-identity';
 import { apiErrorCode, isNetworkError } from './auth-errors';
 import { noAccessPath } from './auth-routes';
 
 type SignInFailure = 'invalidToken' | 'network' | 'other';
-type GoogleState = 'loading' | 'ready' | 'loadFailed';
+type GoogleState = 'loading' | 'ready' | 'loadFailed' | 'notConfigured';
 
 @Component({
   selector: 'app-sign-in-page',
@@ -65,6 +65,7 @@ export class SignInPage implements OnInit, AfterViewInit {
     return this.googleState() === 'loading' ? this.i18n.t('signIn.loading') : '';
   });
   readonly message = computed(() => {
+    if (this.googleState() === 'notConfigured') return this.i18n.t('signIn.notConfigured');
     if (this.googleState() === 'loadFailed') return this.i18n.t('signIn.loadFailed');
     switch (this.failure()) {
       case 'invalidToken':
@@ -109,8 +110,10 @@ export class SignInPage implements OnInit, AfterViewInit {
         width: 280,
       });
       this.googleState.set('ready');
-    } catch {
-      this.googleState.set('loadFailed');
+    } catch (error: unknown) {
+      this.googleState.set(
+        error instanceof GoogleNotConfiguredError ? 'notConfigured' : 'loadFailed',
+      );
     } finally {
       this.starting = false;
     }

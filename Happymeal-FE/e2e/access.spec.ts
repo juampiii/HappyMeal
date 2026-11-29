@@ -84,6 +84,7 @@ test('a session whose member was removed ends on the no-access notice', async ({
   await page.goto('/');
   await expect(page).toHaveURL(/\/no-access$/);
   await expect(page.locator('body')).not.toContainText('Sopa de casa');
+  expect(await page.evaluate(() => localStorage.getItem('happymeal.session'))).toBeNull();
 });
 
 test('an unsigned visitor is sent to sign-in without any recipe request', async ({ page }) => {

@@ -3,9 +3,11 @@ import { HttpErrorResponse } from '@angular/common/http';
 import { Router, provideRouter } from '@angular/router';
 import { SignInPage } from './sign-in-page';
 import { AuthSession } from './auth-session';
-import { GoogleIdentity } from './google-identity';
+import { GoogleIdentity, GoogleNotConfiguredError } from './google-identity';
 
-function setup(options: { signedIn?: boolean; googleFails?: boolean } = {}) {
+function setup(
+  options: { signedIn?: boolean; googleFails?: boolean; notConfigured?: boolean } = {},
+) {
   localStorage.clear();
   let credential: (idToken: string) => void = () => undefined;
   const google = {
@@ -17,6 +19,9 @@ function setup(options: { signedIn?: boolean; googleFails?: boolean } = {}) {
     disableAutoSelect: vi.fn(),
   };
   if (options.googleFails) google.initialize.mockRejectedValueOnce(new Error('offline'));
+  if (options.notConfigured) {
+    google.initialize.mockRejectedValueOnce(new GoogleNotConfiguredError());
+  }
   const auth = {
     isSignedIn: vi.fn().mockReturnValue(options.signedIn ?? false),
     signInWithGoogle: vi.fn(),
@@ -122,6 +127,21 @@ describe('SignInPage', () => {
     finish({});
     await vi.waitFor(() => expect(navigate).toHaveBeenCalledWith('/'));
     expect(auth.signInWithGoogle).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows a not-configured alert without retry when the client id is missing', async () => {
+    const { fixture, google, text } = setup({ notConfigured: true });
+    await vi.waitFor(() => {
+      fixture.detectChanges();
+      expect(fixture.nativeElement.querySelector('[role="alert"]')).not.toBeNull();
+    });
+    expect(text()).toContain('El acceso con Google no está configurado');
+    expect(text()).not.toContain('No se ha podido cargar');
+    expect(fixture.nativeElement.querySelector('[role="alert"] button')).toBeNull();
+    expect(google.renderButton).not.toHaveBeenCalled();
+    fixture.componentInstance.i18n.setLanguage('en');
+    fixture.detectChanges();
+    expect(text()).toContain('Google sign-in is not configured');
   });
 
   it('shows an alert with a retry when Google cannot be loaded', async () => {

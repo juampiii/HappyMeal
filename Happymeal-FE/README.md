@@ -1,16 +1,34 @@
 # HappyMeal recipe book
 
 Angular interface in Spanish and English, with Spanish as the default.
-Authentication belongs to story #35; installable PWA support to #36.
+Sign-in with Google is described under Authentication; installable PWA support belongs to #36.
 
 ## Local development
 
 Use Node from `.nvmrc`. Run `npm ci`, then `npm start`. Start the backend separately with `dotnet run --project src/Happymeal.API --urls http://localhost:5094` from `Happymeal-BE`. The development proxy forwards `/api/**` to that local address. No broad CORS policy is needed.
 
 Run `npm test -- --watch=false` and `npm run build` to verify the frontend. The
-production build is ready for the separate packaging delivery. The backend PR is
-merged into `feature/34-manage-recipes`; this frontend branch includes that updated
-integration base. Shared API-image hosting is not included in this branch.
+production build is ready for the separate packaging delivery. The backend now
+requires sign-in for every recipe call, so run it with the authentication settings
+described in the backend README. Shared API-image hosting is not included in this branch.
+
+## Authentication
+
+Every recipe route requires a signed-in household member; the Google button on
+`/sign-in` is the only way in.
+
+- **Google client id.** It is a public identifier, not a secret. Set it in the one tracked
+  constant `googleClientId` in `src/app/auth/auth-config.ts` (it must match the backend's
+  `Authentication__Google__ClientId`). Unit tests override the `GOOGLE_CLIENT_ID` injection token; Playwright sets
+  `window.__HAPPYMEAL_GOOGLE_CLIENT_ID__` before the app starts.
+  While the value is empty or still the placeholder, the sign-in page shows a localized
+  "not configured" alert without a retry button.
+- **Session.** The API tokens are kept in localStorage under `happymeal.session`. Signing
+  in or out in another tab updates the open tabs through the `storage` event.
+- **Ended sessions.** When the session ends (refresh rejected, or sign-out elsewhere) the
+  app redirects to `/sign-in`. Unsaved input in an open recipe form is lost: drafts are
+  not restored and there is no return URL. A 403 `auth.notMember` on a recipe call also
+  clears the local session before showing `/no-access`.
 
 ## Localization
 

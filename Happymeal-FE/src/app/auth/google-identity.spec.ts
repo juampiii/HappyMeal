@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
-import { GOOGLE_CLIENT_ID } from './auth-config';
-import { GoogleIdentity, googleScriptUrl } from './google-identity';
+import { GOOGLE_CLIENT_ID, googleClientIdPlaceholder } from './auth-config';
+import { GoogleIdentity, GoogleNotConfiguredError, googleScriptUrl } from './google-identity';
 
 const fakeId = () => ({
   initialize: vi.fn(),
@@ -28,6 +28,21 @@ describe('GoogleIdentity', () => {
     config.callback({ credential: 'id-token' });
     expect(onCredential).toHaveBeenCalledWith('id-token');
   });
+
+  it.each(['', '   ', googleClientIdPlaceholder])(
+    'rejects with a distinct error when the client id is "%s"',
+    async (clientId) => {
+      const id = fakeId();
+      (window as { google?: unknown }).google = { accounts: { id } };
+      TestBed.configureTestingModule({
+        providers: [{ provide: GOOGLE_CLIENT_ID, useValue: clientId }],
+      });
+      await expect(TestBed.inject(GoogleIdentity).initialize(vi.fn())).rejects.toBeInstanceOf(
+        GoogleNotConfiguredError,
+      );
+      expect(id.initialize).not.toHaveBeenCalled();
+    },
+  );
 
   it('loads the script by tag once and retries after a failure', async () => {
     const service = TestBed.inject(GoogleIdentity);

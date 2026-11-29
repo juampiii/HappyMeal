@@ -23,6 +23,11 @@ export async function seedSession(page: Page) {
 
 /** Replaces Google Identity Services with a stub: no request ever reaches Google. */
 export async function stubGoogle(page: Page) {
+  // The tracked client id is empty, which the app reports as "not configured".
+  await page.addInitScript(() => {
+    (window as unknown as Record<string, string>)['__HAPPYMEAL_GOOGLE_CLIENT_ID__'] =
+      'e2e-client.apps.googleusercontent.com';
+  });
   await page.route('https://accounts.google.com/gsi/client', (route) =>
     route.fulfill({
       contentType: 'text/javascript',

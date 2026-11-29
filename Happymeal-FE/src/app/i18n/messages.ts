@@ -16,6 +16,8 @@ export const es = {
   'signIn.signingIn': 'Iniciando sesión…',
   'signIn.loadFailed':
     'No se ha podido cargar el acceso con Google. Comprueba la conexión e inténtalo de nuevo.',
+  'signIn.notConfigured':
+    'El acceso con Google no está configurado en esta instalación. Avisa a quien administra el recetario.',
   'noAccess.title': 'No tienes acceso a este recetario',
   'noAccess.text':
     'La cuenta de Google con la que has entrado no forma parte del hogar. Pide a un miembro que te añada o entra con otra cuenta.',
@@ -177,6 +179,8 @@ export const en: Record<TranslationKey, string> = {
   'signIn.loading': 'Getting Google sign-in ready…',
   'signIn.signingIn': 'Signing in…',
   'signIn.loadFailed': 'Google sign-in could not be loaded. Check your connection and try again.',
+  'signIn.notConfigured':
+    'Google sign-in is not configured in this installation. Tell whoever looks after the recipe book.',
   'noAccess.title': 'You do not have access to this recipe book',
   'noAccess.text':
     'The Google account you signed in with is not part of the household. Ask a member to add you or sign in with another account.',
