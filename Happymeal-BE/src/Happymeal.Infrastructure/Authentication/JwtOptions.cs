@@ -1,3 +1,6 @@
+using Microsoft.IdentityModel.Tokens;
+using System.Text;
+
 namespace Happymeal.Infrastructure.Authentication;
 
 /// <summary>Settings of the API's own tokens, read from the <c>Authentication:Jwt</c> configuration section.</summary>
@@ -16,4 +19,10 @@ public sealed class JwtOptions
     public int AccessTokenMinutes { get; set; } = 15;
 
     public int RefreshTokenDays { get; set; } = 90;
+
+    /// <summary>Builds the HS256 key from <see cref="SigningKey"/>, the same way for signing and validating.</summary>
+    public SymmetricSecurityKey CreateSigningKey()
+    {
+        return new SymmetricSecurityKey(Encoding.UTF8.GetBytes(SigningKey ?? string.Empty));
+    }
 }

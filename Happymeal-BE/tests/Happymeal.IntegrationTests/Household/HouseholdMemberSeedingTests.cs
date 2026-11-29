@@ -13,6 +13,8 @@ namespace Happymeal.IntegrationTests.Household;
 
 public class HouseholdMemberSeedingTests(HappymealApiFactory factory) : TestBase(factory)
 {
+    protected override bool AuthenticateAsMember => false;
+
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
     [Fact]

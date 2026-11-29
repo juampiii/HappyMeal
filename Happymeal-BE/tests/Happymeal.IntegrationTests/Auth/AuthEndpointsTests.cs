@@ -12,6 +12,8 @@ namespace Happymeal.IntegrationTests.Auth;
 
 public class AuthEndpointsTests(HappymealApiFactory factory) : TestBase(factory)
 {
+    protected override bool AuthenticateAsMember => false;
+
     private const string GoogleRoute = "api/auth/google";
     private const string RefreshRoute = "api/auth/refresh";
     private const string SignOutRoute = "api/auth/sign-out";

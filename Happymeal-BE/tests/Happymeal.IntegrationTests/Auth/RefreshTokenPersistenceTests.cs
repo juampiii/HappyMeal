@@ -6,6 +6,8 @@ namespace Happymeal.IntegrationTests.Auth;
 
 public class RefreshTokenPersistenceTests(HappymealApiFactory factory) : TestBase(factory)
 {
+    protected override bool AuthenticateAsMember => false;
+
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
     private static RefreshToken CreateToken(string hash)

@@ -7,11 +7,14 @@ using Happymeal.Application.Features.Recipes;
 using Happymeal.Application.Features.Recipes.Commands.HideRecipe;
 using Happymeal.Application.Features.Recipes.Queries.GetRecipeById;
 using Happymeal.Application.Features.Recipes.Queries.GetRecipes;
+using Happymeal.API.Authorization;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 namespace Happymeal.API.Controllers;
 
 [ApiController]
+[Authorize(Policy = HouseholdMemberRequirement.PolicyName)]
 [Route("api/recipes")]
 public sealed class RecipesController(ISender sender) : ControllerBase
 {

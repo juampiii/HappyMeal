@@ -1,8 +1,12 @@
+using Happymeal.API.Authorization;
 using Happymeal.API.Services;
 using Happymeal.API.Mappers;
 using Happymeal.Application.Common.Interfaces;
 using Happymeal.Common.Results;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
 using Scalar.AspNetCore;
 
 namespace Happymeal.API.Configuration;
@@ -39,7 +43,18 @@ public static class ApiServiceExtensions
             services.AddHttpContextAccessor();
             services.AddScoped<ICurrentUser, HttpCurrentUser>();
 
-            // TODO: add authentication and authorization when the first protected endpoint exists.
+            services.AddSingleton<IConfigureOptions<JwtBearerOptions>, ConfigureJwtBearerOptions>();
+            services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();
+
+            var householdMemberPolicy = new AuthorizationPolicyBuilder()
+                .RequireAuthenticatedUser()
+                .AddRequirements(new HouseholdMemberRequirement())
+                .Build();
+            services.AddAuthorizationBuilder()
+                .AddPolicy(HouseholdMemberRequirement.PolicyName, householdMemberPolicy)
+                .SetFallbackPolicy(householdMemberPolicy);
+            services.AddScoped<IAuthorizationHandler, HouseholdMemberAuthorizationHandler>();
+            services.AddSingleton<IAuthorizationMiddlewareResultHandler, ProblemDetailsAuthorizationResultHandler>();
 
             return services;
         }
@@ -54,15 +69,18 @@ public static class ApiServiceExtensions
 
             if (app.Environment.IsDevelopment())
             {
-                app.MapOpenApi();
-                app.MapScalarApiReference();
+                app.MapOpenApi().AllowAnonymous();
+                app.MapScalarApiReference().AllowAnonymous();
             }
             else
             {
                 app.UseHttpsRedirection();
             }
 
-            app.MapHealthChecks("/health");
+            app.UseAuthentication();
+            app.UseAuthorization();
+
+            app.MapHealthChecks("/health").AllowAnonymous();
             app.MapControllers();
 
             return app;

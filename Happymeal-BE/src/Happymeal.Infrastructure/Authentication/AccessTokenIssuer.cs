@@ -28,7 +28,7 @@ internal sealed class AccessTokenIssuer : IAccessTokenIssuer
                 $"'{JwtOptions.SectionName}:{nameof(JwtOptions.SigningKey)}' must be configured with at least {JwtOptions.MinimumSigningKeyBytes} bytes.");
         }
 
-        _signingCredentials = new SigningCredentials(new SymmetricSecurityKey(keyBytes), SecurityAlgorithms.HmacSha256);
+        _signingCredentials = new SigningCredentials(_options.CreateSigningKey(), SecurityAlgorithms.HmacSha256);
     }
 
     public AccessToken Issue(Guid memberId, string email)

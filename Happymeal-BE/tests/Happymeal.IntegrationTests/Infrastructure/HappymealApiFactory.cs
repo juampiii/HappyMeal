@@ -45,6 +45,13 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
         });
     }
 
+    /// <summary>Mints an access token the API accepts, the same way a real sign-in does.</summary>
+    public string CreateAccessToken(string email, Guid? memberId = null)
+    {
+        var issuer = Services.GetRequiredService<IAccessTokenIssuer>();
+        return issuer.Issue(memberId ?? Guid.CreateVersion7(), email).Value;
+    }
+
     public Task ResetDatabaseAsync() => _respawner.ResetAsync(_respawnConnection);
 
     public override async ValueTask DisposeAsync()
