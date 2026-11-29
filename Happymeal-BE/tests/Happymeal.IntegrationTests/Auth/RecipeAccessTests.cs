@@ -146,6 +146,7 @@ public class RecipeAccessTests(HappymealApiFactory factory) : TestBase(factory)
     {
         // Arrange
         await SeedMemberAsync("ana@example.com");
+        // Same secret as the API (long enough for HS384), so only the algorithm differs.
         var token = MintToken(algorithm: SecurityAlgorithms.HmacSha384);
 
         // Act
