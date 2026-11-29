@@ -16,6 +16,9 @@ public abstract class TestBase(HappymealApiFactory factory) : IAsyncLifetime
     /// <summary>The email of the household member that <see cref="Client"/> signs in as by default.</summary>
     protected const string DefaultMemberEmail = "member@example.com";
 
+    /// <summary>The id of the seeded member that <see cref="Client"/> signs in as; it is the token's <c>sub</c> claim.</summary>
+    protected Guid DefaultMemberId { get; } = Guid.CreateVersion7();
+
     /// <summary>
     /// When true, a member is seeded after each reset and <see cref="Client"/> sends its access token.
     /// Tests of the anonymous endpoints turn it off.
@@ -28,7 +31,7 @@ public abstract class TestBase(HappymealApiFactory factory) : IAsyncLifetime
         if (AuthenticateAsMember)
         {
             await SeedAsync(db => db.HouseholdMembers
-                .AddAsync(HouseholdMember.Create(Guid.CreateVersion7(), new HouseholdMemberParams(DefaultMemberEmail)).Value)
+                .AddAsync(HouseholdMember.Create(DefaultMemberId, new HouseholdMemberParams(DefaultMemberEmail)).Value)
                 .AsTask());
             Authenticate(Client, DefaultMemberEmail);
         }
@@ -37,8 +40,9 @@ public abstract class TestBase(HappymealApiFactory factory) : IAsyncLifetime
     /// <summary>Makes <paramref name="client"/> send a valid access token for <paramref name="email"/>.</summary>
     protected void Authenticate(HttpClient client, string email = DefaultMemberEmail)
     {
+        var memberId = email == DefaultMemberEmail ? DefaultMemberId : (Guid?)null;
         client.DefaultRequestHeaders.Authorization =
-            new AuthenticationHeaderValue("Bearer", Factory.CreateAccessToken(email));
+            new AuthenticationHeaderValue("Bearer", Factory.CreateAccessToken(email, memberId));
     }
 
     public virtual ValueTask DisposeAsync()

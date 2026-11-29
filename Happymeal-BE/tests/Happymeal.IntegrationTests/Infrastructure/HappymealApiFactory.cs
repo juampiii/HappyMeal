@@ -16,7 +16,7 @@ namespace Happymeal.IntegrationTests.Infrastructure;
 /// <summary>Boots the API against a real PostgreSQL container. One instance is shared by the whole test collection.</summary>
 public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    public const string JwtSigningKey = "integration-tests-signing-key-32-bytes-min";
+    public const string JwtSigningKey = "integration-tests-signing-key-at-least-48-bytes-long-for-hs384";
 
     private readonly PostgreSqlContainer _postgresContainer = new PostgreSqlBuilder("postgres:18-alpine")
         .WithDatabase("happymeal")
