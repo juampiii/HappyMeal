@@ -35,12 +35,22 @@ con los comandos de la sección de activación.
 | Homelab | Compose y `runtime.env` en `/etc/happymeal`, propiedad de root | Configuración del despliegue y contraseña de PostgreSQL fuera de GitHub y del repositorio. |
 | Homelab | Scripts en `/usr/local/sbin`, permiso sudo limitado y cuenta `happymeal-deploy` restringida | Actions puede solicitar un despliegue, pero no obtener consola ni modificar scripts o Compose. |
 | Homelab → systemd | `/etc/systemd/system/homepilab-firewall.service.d/20-public-ssh.conf` | Permite conexiones IPv4 TCP nuevas al puerto **22 interno**, en `wlp4s0` y `enp5s0f1`. El router ya transforma el puerto externo 2222 en 22. |
+| Homelab → systemd | `/etc/systemd/system/docker.service.d/41-public-ssh.conf` | Reinserta las mismas dos reglas tras el `apply.py` que `docker.service.d/40-homepilab-firewall.conf` ejecuta en cada arranque de Docker. Sin él, ese `apply.py` reconstruye `HPL_INPUT` sin el ajuste `20` y el SSH público deja de responder (timeout) hasta el siguiente reinicio del firewall. Las líneas llevan `-` para que un fallo aquí no impida arrancar Docker. |
+| Homelab → sshd | `/etc/ssh/sshd_config.d/50-global-key-only.conf` | `PasswordAuthentication no` y `KbdInteractiveAuthentication no` para todos los usuarios: con el puerto 22 expuesto a internet solo se admiten claves. |
 | Homelab → copias | `/var/backups/happymeal`, retención de tres copias completadas | Permite recuperar datos anteriores a una migración; las copias se generan durante los despliegues. |
 
 Para reaplicar la configuración persistente del firewall, usar como administrador
 `systemctl restart homepilab-firewall.service`. No ejecutar directamente el
 archivo de reglas original: se omitiría el ajuste del drop-in de systemd. Este
 servicio y su ajuste son configuración del homelab, no los instala `install.sh`.
+
+Si el despliegue de Actions vuelve a terminar con `Connection timed out` al
+puerto SSH mientras el homelab responde, comprobar primero en el servidor que
+`iptables -L HPL_INPUT -n --line-numbers` contiene dos reglas `ACCEPT tcp dpt:22
+ctstate NEW` (una por `wlp4s0` y otra por `enp5s0f1`). Si faltan, algo volvió a
+ejecutar `apply.py` sin los ajustes `20` y `41`; reaplicar con
+`systemctl restart homepilab-firewall.service`. Esta combinación se verificó con
+un reinicio completo del servidor y un despliegue posterior desde Actions.
 
 Las secciones siguientes explican cómo reproducir y mantener la instalación.
 
