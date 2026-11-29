@@ -1,4 +1,5 @@
 using Happymeal.Application.Common.Interfaces;
+using Happymeal.Infrastructure.Authentication;
 using Happymeal.Infrastructure.Database;
 using Happymeal.Infrastructure.Database.Interceptors;
 using Happymeal.Infrastructure.Household;
@@ -35,11 +36,16 @@ public static class ServiceExtensions
                 .AddScoped<IRecipeRepository, RecipeRepository>()
                 .AddScoped<IHouseholdMemberRepository, HouseholdMemberRepository>()
                 .AddScoped<HouseholdMemberSeeder>()
+                .AddSingleton<IGoogleJwtValidator, GoogleJwtValidator>()
+                .AddSingleton<IGoogleTokenVerifier, GoogleTokenVerifier>()
                 .AddScoped<IUnitOfWork, UnitOfWork>()
                 .AddOutbox(configuration);
 
             services.AddOptions<HouseholdOptions>()
                 .Bind(configuration.GetSection(HouseholdOptions.SectionName));
+
+            services.AddOptions<GoogleAuthenticationOptions>()
+                .Bind(configuration.GetSection(GoogleAuthenticationOptions.SectionName));
 
             services.AddHealthChecks()
                 .AddDbContextCheck<HappymealDbContext>();

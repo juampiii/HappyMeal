@@ -15,5 +15,8 @@ public enum ErrorType
     NotFound,
 
     /// <summary>The request conflicts with the current state of the resource.</summary>
-    Conflict
+    Conflict,
+
+    /// <summary>The caller could not be authenticated.</summary>
+    Unauthorized
 }
