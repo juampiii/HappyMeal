@@ -94,7 +94,8 @@ El orden del despliegue es:
    PostgreSQL, comprobar el índice del archivo y conservar las últimas tres
    copias completadas correctamente.
 4. Aplicar las migraciones y arrancar la nueva API.
-5. Exigir una respuesta HTTP satisfactoria en `/health` y `/api/recipes`.
+5. Exigir una respuesta HTTP satisfactoria en `/health`. `/api/recipes` exige un
+   token de acceso y responde 401 sin él, así que ya no sirve como prueba de vida.
 
 El script no recrea ni actualiza PostgreSQL y no gestiona otros proyectos.
 La preparación inicial de una base vacía es manual.
@@ -236,6 +237,19 @@ desde su ordenador y **no se usa en Actions**. Su frase de paso tampoco se guard
 en los secretos del workflow. No confundir la clave privada del cliente con la
 clave pública del servidor: cumplen funciones distintas.
 
+**Variables de acceso de la API.** Desde la historia 35 la API no arranca sin
+configuración de acceso, y `compose.testing.yml` exige estas variables (Compose
+falla con un mensaje claro si falta alguna). Añadirlas como administrador a
+`/etc/happymeal/runtime.env` **antes** de reinstalar el Compose y de fusionar a
+`develop`; el instalador valida el Compose con ese archivo y conserva su contenido.
+No van en GitHub ni en el repositorio.
+
+| Variable | Qué es |
+|---|---|
+| `JWT_SIGNING_KEY` | Secreto aleatorio de al menos 32 bytes con el que la API firma sus tokens. Generar uno con `openssl rand -base64 48`. Cambiarlo cierra todas las sesiones. |
+| `GOOGLE_CLIENT_ID` | Client id OAuth de la aplicación web de Google (Google Cloud Console > Credenciales). Los tokens de Google deben haberse emitido para él. |
+| `HOUSEHOLD_MEMBER_1`, `HOUSEHOLD_MEMBER_2` | Correos de Google de los dos miembros del hogar con acceso. Se sincronizan al arrancar. |
+
 El `.env` original de `/home/juampi/happymeal` y su copia protegida
 `/etc/happymeal/runtime.env` pertenecen al servidor. Compose lee esta última para
 configurar PostgreSQL y la API; el workflow no necesita conocer esa contraseña.
@@ -278,12 +292,12 @@ Tras cada ejecución, comprobar desde el servidor:
 
 ```bash
 curl --fail http://127.0.0.1:8091/health
-curl --fail http://127.0.0.1:8091/api/recipes
+curl --silent --output /dev/null --write-out "%{http_code}\n" http://127.0.0.1:8091/api/recipes   # 401 sin token: la API está protegida
 sudo cat /var/lib/happymeal-deploy/state/current
 sudo find /var/backups/happymeal -maxdepth 1 -type f -name '*.dump' -printf '%f\n'
 ```
 
-Los endpoints deben responder correctamente, `current` debe identificar el commit
+`/health` debe responder correctamente, `/api/recipes` debe responder 401, `current` debe identificar el commit
 desplegado y debe existir la copia previa. La retención dejará como máximo tres
 copias completadas cuando se hayan realizado suficientes despliegues. Ninguna de
 estas comprobaciones equivale a haber ensayado una restauración.

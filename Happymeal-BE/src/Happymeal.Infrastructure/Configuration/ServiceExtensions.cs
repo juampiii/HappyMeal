@@ -53,8 +53,10 @@ public static class ServiceExtensions
                 .Bind(configuration.GetSection(JwtOptions.SectionName))
                 .ValidateOnStart();
 
+            services.AddSingleton<IValidateOptions<GoogleAuthenticationOptions>, GoogleAuthenticationOptionsValidator>();
             services.AddOptions<GoogleAuthenticationOptions>()
-                .Bind(configuration.GetSection(GoogleAuthenticationOptions.SectionName));
+                .Bind(configuration.GetSection(GoogleAuthenticationOptions.SectionName))
+                .ValidateOnStart();
 
             services.AddHealthChecks()
                 .AddDbContextCheck<HappymealDbContext>();
