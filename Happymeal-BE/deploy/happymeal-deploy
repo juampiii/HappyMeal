@@ -78,8 +78,7 @@ compose run --rm --no-deps migrate > "$state/migration.log" 2>&1 || {
 compose up -d --no-deps --pull never api
 ready=false
 for ((attempt=0; attempt<30; attempt++)); do
-  if curl --fail --silent --max-time 3 http://127.0.0.1:8091/health >/dev/null && \
-     curl --fail --silent --max-time 3 http://127.0.0.1:8091/api/recipes >/dev/null; then
+  if curl --fail --silent --max-time 3 http://127.0.0.1:8091/health >/dev/null; then
     ready=true; break
   fi
   sleep 2

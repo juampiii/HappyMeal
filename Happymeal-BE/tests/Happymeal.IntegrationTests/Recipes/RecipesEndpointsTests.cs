@@ -60,7 +60,7 @@ public class RecipesEndpointsTests(HappymealApiFactory factory) : TestBase(facto
         stored.Servings.Should().Be(2);
         stored.PreparationMinutes.Should().Be(20);
         stored.Tags.Select(tag => tag.Name).Should().Equal("quick");
-        stored.CreatedBy.Should().Be(ICurrentUser.Anonymous);
+        stored.CreatedBy.Should().Be(DefaultMemberId.ToString());
         stored.CreatedOn.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1));
         stored.ModifiedOn.Should().BeNull();
         stored.ModifiedBy.Should().BeNull();
@@ -223,7 +223,7 @@ public class RecipesEndpointsTests(HappymealApiFactory factory) : TestBase(facto
         stored.PreparationMinutes.Should().Be(25);
         stored.Tags.Select(tag => tag.Name).Should().Equal("homemade");
         stored.CreatedBy.Should().Be(ICurrentUser.System);
-        stored.ModifiedBy.Should().Be(ICurrentUser.Anonymous);
+        stored.ModifiedBy.Should().Be(DefaultMemberId.ToString());
         stored.ModifiedOn.Should().BeCloseTo(DateTimeOffset.UtcNow, TimeSpan.FromMinutes(1));
     }
 
