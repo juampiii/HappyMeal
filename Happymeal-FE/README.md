@@ -20,7 +20,9 @@ Every recipe route requires a signed-in household member; the Google button on
 - **Google client id.** It is a public identifier, not a secret. Set it in the one tracked
   constant `googleClientId` in `src/app/auth/auth-config.ts` (it must match the backend's
   `Authentication__Google__ClientId`). Unit tests override the `GOOGLE_CLIENT_ID` injection token; Playwright sets
-  `window.__HAPPYMEAL_GOOGLE_CLIENT_ID__` before the app starts.
+  `window.__HAPPYMEAL_GOOGLE_CLIENT_ID__` before the app starts. The same global works as a
+  runtime override without editing the constant: a hosting page can define it before the
+  bundle loads, which is how a deployment (or a local run) can use its own client id.
   While the value is empty or still the placeholder, the sign-in page shows a localized
   "not configured" alert without a retry button.
 - **Session.** The API tokens are kept in localStorage under `happymeal.session`. Signing

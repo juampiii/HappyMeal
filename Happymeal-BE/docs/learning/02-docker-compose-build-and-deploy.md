@@ -305,7 +305,7 @@ docker compose -f docker-compose.prod.yml logs --tail 100 migrate
 
 Expect `migrate` to show `Exited (0)`. There is no separate `migrate.sql` step in this deployment flow. Build and transfer the migration image on every release, even if there are no new migrations, so its tag matches the API.
 
-`/health` tests database connectivity, not table creation. Also request `/api/recipes`: `200` with `[]` is the expected result for a newly initialized database. An empty list alone does not prove that the volume was new; record that fact when performing a first deployment. Do not delete an existing homelab volume to repeat this check.
+`/health` tests database connectivity, not table creation. Also request `/api/recipes`: since story #35 it needs a bearer token, so without one it returns `401`. With a valid session token, `200` with `[]` is the expected result for a newly initialized database. An empty list alone does not prove that the volume was new; record that fact when performing a first deployment. Do not delete an existing homelab volume to repeat this check.
 
 ## Versioning your images
 
@@ -393,9 +393,9 @@ nano .env
    docker compose -f docker-compose.prod.yml ps -a
    docker compose -f docker-compose.prod.yml logs --tail 50 migrate api
    curl --fail-with-body -i http://localhost:8091/health
-   curl --fail-with-body -i http://localhost:8091/api/recipes
+   curl -i http://localhost:8091/api/recipes
    ```
-   Expect healthy PostgreSQL, `migrate` exited with code 0, a running API, `/health` returning `200 Healthy`, and `/api/recipes` returning `200` with a JSON array (`[]` on an empty database). From the LAN the URLs are `http://<ip-lan>:8091/health` and `http://<ip-lan>:8091/api/recipes`. The root URL `/` returns 404 because no root endpoint is mapped. Scalar and OpenAPI are Development-only.
+   Expect healthy PostgreSQL, `migrate` exited with code 0, a running API, `/health` returning `200 Healthy`, and `/api/recipes` returning `401` with the problem code `auth.unauthenticated`, because every recipe route now requires a signed-in household member (story #35). The `401` also proves that the access settings are loaded; the API does not start without them. A `200` with a JSON array would mean an old image without authentication. To check the schema, sign in through the frontend or send a valid session token as a bearer header. From the LAN the URLs are `http://<ip-lan>:8091/health` and `http://<ip-lan>:8091/api/recipes`. The root URL `/` returns 404 because no root endpoint is mapped. Scalar and OpenAPI are Development-only.
 
 The Compose files do not define an API healthcheck. Verify the HTTP endpoints from the host or LAN; a running container alone does not prove that requests succeed.
 
