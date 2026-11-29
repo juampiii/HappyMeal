@@ -1,6 +1,7 @@
 using Happymeal.Application.Common.Interfaces;
 using Happymeal.Infrastructure.Database;
 using Happymeal.Infrastructure.Database.Interceptors;
+using Happymeal.Infrastructure.Household;
 using Happymeal.Infrastructure.Outbox;
 using Happymeal.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -32,8 +33,13 @@ public static class ServiceExtensions
                 .AddSingleton(TimeProvider.System)
                 .AddScoped<AuditableInterceptor>()
                 .AddScoped<IRecipeRepository, RecipeRepository>()
+                .AddScoped<IHouseholdMemberRepository, HouseholdMemberRepository>()
+                .AddScoped<HouseholdMemberSeeder>()
                 .AddScoped<IUnitOfWork, UnitOfWork>()
                 .AddOutbox(configuration);
+
+            services.AddOptions<HouseholdOptions>()
+                .Bind(configuration.GetSection(HouseholdOptions.SectionName));
 
             services.AddHealthChecks()
                 .AddDbContextCheck<HappymealDbContext>();
