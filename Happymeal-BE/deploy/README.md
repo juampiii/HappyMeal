@@ -254,6 +254,16 @@ falla con un mensaje claro si falta alguna). Añadirlas como administrador a
 `develop`; el instalador valida el Compose con ese archivo y conserva su contenido.
 No van en GitHub ni en el repositorio.
 
+**Reinstalar el Compose es obligatorio.** El despliegue automático solo cambia las
+imágenes. `/etc/happymeal/compose.testing.yml` es una copia que solo actualiza
+`install.sh` (ver [1. Instalar en el servidor](#1-instalar-en-el-servidor)). Si se fusiona
+con el Compose antiguo, la API no recibe estas variables, no arranca y falla la
+verificación; el script crea `/var/lib/happymeal-deploy/state/needs-recovery` y rechaza
+despliegues nuevos con "Previous deployment requires manual recovery". Para
+recuperarse: reinstalar el Compose con `install.sh`, comprobar en `migration.log` que
+la migración terminó con `Done.`, borrar `needs-recovery` y relanzar el despliegue desde
+Actions. No hace falta tocar la base de datos si la migración ya se aplicó.
+
 | Variable | Qué es |
 |---|---|
 | `JWT_SIGNING_KEY` | Secreto aleatorio de al menos 32 bytes con el que la API firma sus tokens. Generar uno con `openssl rand -base64 48`. Cambiarlo cierra todas las sesiones. |
