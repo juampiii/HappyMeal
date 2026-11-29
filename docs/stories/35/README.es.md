@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-**Historia:** [Azure DevOps #35](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/35) · historia refinada: [story.es.md](../../stories/35/story.es.md)
+**Historia:** [Azure DevOps #35](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/35) · historia refinada: [story.es.md](./story.es.md)
 **Fecha del plan:** 2026-11-29
 **Estado del plan:** Acordado el 2026-11-29 (decisiones de partida, enfoque de sesión y desglose en cinco pasos)
 **Estado de la historia:** Sin comenzar

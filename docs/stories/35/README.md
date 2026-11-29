@@ -2,7 +2,7 @@
 
 [Español](README.es.md)
 
-**Story:** [Azure DevOps #35](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/35) · refined story: [story.en.md](../../stories/35/story.en.md)
+**Story:** [Azure DevOps #35](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/35) · refined story: [story.en.md](./story.en.md)
 **Plan date:** 2026-11-29
 **Plan status:** Agreed on 2026-11-29 (starting decisions, session approach and five-step breakdown)
 **Story status:** Not started
