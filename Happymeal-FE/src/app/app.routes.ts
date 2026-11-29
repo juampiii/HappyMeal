@@ -1,9 +1,15 @@
 import { Routes } from '@angular/router';
+import { authGuard } from './auth/auth-guard';
+import { noAccessPath, signInPath } from './auth/auth-routes';
+import { NoAccessPage } from './auth/no-access-page';
+import { SignInPage } from './auth/sign-in-page';
 import { RecipeList } from './recipe-list';
 import { RecipePage } from './recipe-page';
 export const routes: Routes = [
-  { path: '', component: RecipeList },
-  { path: 'recipes/new', component: RecipePage },
-  { path: 'recipes/:id', component: RecipePage },
+  { path: signInPath, component: SignInPage },
+  { path: noAccessPath, component: NoAccessPage },
+  { path: '', component: RecipeList, canActivate: [authGuard] },
+  { path: 'recipes/new', component: RecipePage, canActivate: [authGuard] },
+  { path: 'recipes/:id', component: RecipePage, canActivate: [authGuard] },
   { path: '**', redirectTo: '' },
 ];
