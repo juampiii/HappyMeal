@@ -1,0 +1,220 @@
+{
+  "story": {
+    "id": "35",
+    "title": "Access the shared household recipe book"
+  },
+  "story_doc": "docs/stories/35/README.md",
+  "mode": "parallel",
+  "contract": "docs/stories/35/implementation/contract.md",
+  "permissions": {
+    "commit": true,
+    "push_and_open_pr": true
+  },
+  "repos": [
+    {
+      "id": "be",
+      "role": "backend",
+      "path": "C:/Repos/HappyMeal/Happymeal-BE",
+      "scope": [
+        "Happymeal-BE/"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "dotnet build Happymeal.slnx",
+        "unit_tests": "dotnet test --project tests/Happymeal.UnitTests",
+        "style": "dotnet format Happymeal.slnx --verify-no-changes",
+        "integration_tests": "dotnet test --project tests/Happymeal.IntegrationTests",
+        "e2e_tests": ""
+      },
+      "integration_local": "allowed",
+      "plan_steps": [
+        "1 (BE part)",
+        "2",
+        "3"
+      ],
+      "branch": "feature/35-access-household-recipe-book-be",
+      "worktree": "C:/Repos/HappyMeal-wt/be",
+      "substeps": [
+        {
+          "id": "be-1",
+          "title": "Household members",
+          "outcome": "HouseholdMember entity, migration, IsAuthorized query (case-insensitive), idempotent seeding from Household:Members",
+          "acceptance_criteria": [
+            "Empty DB seeds exactly configured members; restart creates no duplicates",
+            "Unit tests: email matched ignoring case"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "d1d5e45",
+          "review": {
+            "verdict": "pass",
+            "report": "2 minor: DB-level case-insensitivity depends on app normalization; seeder runs outside Development before migrate image (check compose order)"
+          }
+        },
+        {
+          "id": "be-2",
+          "title": "Google token verification",
+          "outcome": "Verify Google ID token (signature, issuer, audience, expiry, email_verified) behind an interface",
+          "acceptance_criteria": [
+            "Tampered/expired/wrong-audience rejected (tests with fake verifier)"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "1e86f37",
+          "review": {
+            "verdict": "pass",
+            "report": "no findings; minor: no ClientId validation at startup"
+          }
+        },
+        {
+          "id": "be-3",
+          "title": "Session endpoints",
+          "outcome": "POST /api/auth/google, /refresh, /sign-out; RefreshToken table hashed with rotation/revocation; JWT issuing; migration; error codes",
+          "acceptance_criteria": [
+            "Contract matched exactly",
+            "Reused/revoked refresh rejected"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "5731ba9",
+          "review": {
+            "verdict": "pass",
+            "report": "2 minor: sign-out racing a rotation leaves successor valid; no purge of expired RefreshTokens (follow-up)"
+          }
+        },
+        {
+          "id": "be-4",
+          "title": "Restrict recipe API",
+          "outcome": "AddJwtBearer + membership policy on recipes; /health open; error codes 401/403 in ProblemDetails; update api-error-codes.md; test auth scheme in existing tests",
+          "acceptance_criteria": [
+            "No token 401, non-member 403, member 200; /health open",
+            "Existing tests still pass"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "4d03bec",
+          "review": {
+            "verdict": "pass",
+            "report": "3 minor: api-error-codes.md section placement; missing HS384/no-email integration tests; handler no early return for unauthenticated"
+          }
+        }
+      ],
+      "full_review": {
+        "verdict": null,
+        "report": null
+      },
+      "pr": null,
+      "fix_commit": "cefd819"
+    },
+    {
+      "id": "fe",
+      "role": "frontend",
+      "path": "C:/Repos/HappyMeal/Happymeal-FE",
+      "scope": [
+        "Happymeal-FE/"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "npm run build",
+        "unit_tests": "npm test -- --watch=false",
+        "style": "npm run format:check",
+        "integration_tests": "",
+        "e2e_tests": "npm run test:e2e"
+      },
+      "integration_local": "ask",
+      "plan_steps": [
+        "1 (FE part)",
+        "4"
+      ],
+      "branch": "feature/35-access-household-recipe-book-fe",
+      "worktree": "C:/Repos/HappyMeal-wt/fe",
+      "substeps": [
+        {
+          "id": "fe-1",
+          "title": "Auth service and Google sign-in",
+          "outcome": "Session service (tokens in storage), GIS sign-in button, exchange/refresh/sign-out calls per contract",
+          "acceptance_criteria": [
+            "Unit tests with mocked HTTP"
+          ],
+          "status": "done-unverified",
+          "fix_rounds": 1,
+          "commit": "39e4487",
+          "review": {
+            "verdict": "pass",
+            "report": "round1 fail (2 major races) fixed; re-review pass by reading only; CI must confirm"
+          }
+        },
+        {
+          "id": "fe-2",
+          "title": "Guard, interceptor and renewal",
+          "outcome": "Route guard, interceptor attaching token, silent refresh on expiry/401, single-flight refresh",
+          "acceptance_criteria": [
+            "Unit tests: expiry renews once; failed refresh signs out"
+          ],
+          "status": "done-unverified",
+          "fix_rounds": 0,
+          "commit": "c7bf931",
+          "review": {
+            "verdict": "pass",
+            "report": "2 minor: redundant refresh after late 401 (skip renew if token already changed); void navigateByUrl without catch"
+          }
+        },
+        {
+          "id": "fe-3",
+          "title": "Sign-in/out UI and no-access screen",
+          "outcome": "Sign-in page, sign-out action, localized es/en texts and error codes, 403 notice with no data",
+          "acceptance_criteria": [
+            "Playwright with controlled responses, desktop and mobile",
+            "i18n keys in both languages"
+          ],
+          "status": "done-unverified",
+          "fix_rounds": 1,
+          "commit": "9ff1d0b",
+          "review": {
+            "verdict": "pass",
+            "report": "round1 fail (spec race, prettier, 2 a11y minors) fixed; re-review pass by reading only"
+          }
+        }
+      ],
+      "full_review": {
+        "verdict": "pass",
+        "report": "full review fail (client id config) fixed in 9bc8203; re-review pass. minors: cross-tab navigation not automatic (README wording), override read in prod"
+      },
+      "pr": null,
+      "fix_commit": "9bc8203"
+    }
+  ],
+  "queue": [
+    {
+      "question": "Google OAuth client: user must create it (local origin http://localhost:4200) and provide Authentication:Google:ClientId. Needed for real sign-in (plan step 5), not for implementation with mocks.",
+      "options": [
+        "Provide client id before Phase 3",
+        "Verify real sign-in later"
+      ],
+      "recommendation": "Provide before Phase 3",
+      "blocks": [
+        "plan step 5 real-account verification"
+      ],
+      "answer": null
+    },
+    {
+      "question": "Node 24.16 / npm are not installed on this machine, so the FE gate (format:check, tests, build) and Playwright cannot run. Install Node (per .nvmrc 24.16.0) or point me to an existing install?",
+      "options": [
+        "Install Node 24.16 (user)",
+        "Skip FE verification locally and rely on PR CI"
+      ],
+      "recommendation": "Install Node 24.16",
+      "blocks": [
+        "fe-1 gate",
+        "fe-2",
+        "fe-3",
+        "phase 3 e2e"
+      ],
+      "answer": "Skip FE verification locally; rely on PR CI (user, 2026-11-29)"
+    }
+  ],
+  "phase": "deliver",
+  "updated": "2026-11-29"
+}
