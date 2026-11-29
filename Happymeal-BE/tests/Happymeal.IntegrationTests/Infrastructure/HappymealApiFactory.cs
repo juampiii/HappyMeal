@@ -1,12 +1,14 @@
-using System.Data.Common;
+using Happymeal.Application.Common.Interfaces;
 using Happymeal.Infrastructure.Configuration;
 using Happymeal.Infrastructure.Database;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Respawn;
+using System.Data.Common;
 using Testcontainers.PostgreSql;
 
 namespace Happymeal.IntegrationTests.Infrastructure;
@@ -14,6 +16,8 @@ namespace Happymeal.IntegrationTests.Infrastructure;
 /// <summary>Boots the API against a real PostgreSQL container. One instance is shared by the whole test collection.</summary>
 public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
+    public const string JwtSigningKey = "integration-tests-signing-key-at-least-48-bytes-long-for-hs384";
+
     private readonly PostgreSqlContainer _postgresContainer = new PostgreSqlBuilder("postgres:18-alpine")
         .WithDatabase("happymeal")
         .Build();
@@ -41,6 +45,13 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
         });
     }
 
+    /// <summary>Mints an access token the API accepts, the same way a real sign-in does.</summary>
+    public string CreateAccessToken(string email, Guid? memberId = null)
+    {
+        var issuer = Services.GetRequiredService<IAccessTokenIssuer>();
+        return issuer.Issue(memberId ?? Guid.CreateVersion7(), email).Value;
+    }
+
     public Task ResetDatabaseAsync() => _respawner.ResetAsync(_respawnConnection);
 
     public override async ValueTask DisposeAsync()
@@ -56,5 +67,13 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
         builder.UseSetting(
             $"ConnectionStrings:{ServiceExtensions.ConnectionStringName}",
             _postgresContainer.GetConnectionString());
+        builder.UseSetting("Authentication:Jwt:SigningKey", JwtSigningKey);
+        builder.UseSetting("Authentication:Jwt:Issuer", "happymeal-tests");
+        builder.UseSetting("Authentication:Jwt:Audience", "happymeal-tests");
+        builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<IGoogleTokenVerifier>();
+            services.AddSingleton<IGoogleTokenVerifier, FakeGoogleTokenVerifier>();
+        });
     }
 }

@@ -54,7 +54,7 @@ public class RecipeMigrationTests
         stored.Tags.Select(tag => tag.Name).Should().Equal("quick");
         db.Database.HasPendingModelChanges().Should().BeFalse();
         var applied = await db.Database.GetAppliedMigrationsAsync(cancellationToken);
-        applied.Should().HaveCount(2);
+        applied.Should().Equal(db.Database.GetMigrations());
 
         // Downgrade removes feature content but preserves the pre-feature recipe.
         await migrator.MigrateAsync(InitialMigration, cancellationToken);
