@@ -35,12 +35,22 @@ con los comandos de la sección de activación.
 | Homelab | Compose y `runtime.env` en `/etc/happymeal`, propiedad de root | Configuración del despliegue y contraseña de PostgreSQL fuera de GitHub y del repositorio. |
 | Homelab | Scripts en `/usr/local/sbin`, permiso sudo limitado y cuenta `happymeal-deploy` restringida | Actions puede solicitar un despliegue, pero no obtener consola ni modificar scripts o Compose. |
 | Homelab → systemd | `/etc/systemd/system/homepilab-firewall.service.d/20-public-ssh.conf` | Permite conexiones IPv4 TCP nuevas al puerto **22 interno**, en `wlp4s0` y `enp5s0f1`. El router ya transforma el puerto externo 2222 en 22. |
+| Homelab → systemd | `/etc/systemd/system/docker.service.d/41-public-ssh.conf` | Reinserta las mismas dos reglas tras el `apply.py` que `docker.service.d/40-homepilab-firewall.conf` ejecuta en cada arranque de Docker. Sin él, ese `apply.py` reconstruye `HPL_INPUT` sin el ajuste `20` y el SSH público deja de responder (timeout) hasta el siguiente reinicio del firewall. Las líneas llevan `-` para que un fallo aquí no impida arrancar Docker. |
+| Homelab → sshd | `/etc/ssh/sshd_config.d/50-global-key-only.conf` | `PasswordAuthentication no` y `KbdInteractiveAuthentication no` para todos los usuarios: con el puerto 22 expuesto a internet solo se admiten claves. |
 | Homelab → copias | `/var/backups/happymeal`, retención de tres copias completadas | Permite recuperar datos anteriores a una migración; las copias se generan durante los despliegues. |
 
 Para reaplicar la configuración persistente del firewall, usar como administrador
 `systemctl restart homepilab-firewall.service`. No ejecutar directamente el
 archivo de reglas original: se omitiría el ajuste del drop-in de systemd. Este
 servicio y su ajuste son configuración del homelab, no los instala `install.sh`.
+
+Si el despliegue de Actions vuelve a terminar con `Connection timed out` al
+puerto SSH mientras el homelab responde, comprobar primero en el servidor que
+`iptables -L HPL_INPUT -n --line-numbers` contiene dos reglas `ACCEPT tcp dpt:22
+ctstate NEW` (una por `wlp4s0` y otra por `enp5s0f1`). Si faltan, algo volvió a
+ejecutar `apply.py` sin los ajustes `20` y `41`; reaplicar con
+`systemctl restart homepilab-firewall.service`. Esta combinación se verificó con
+un reinicio completo del servidor y un despliegue posterior desde Actions.
 
 Las secciones siguientes explican cómo reproducir y mantener la instalación.
 
@@ -94,7 +104,8 @@ El orden del despliegue es:
    PostgreSQL, comprobar el índice del archivo y conservar las últimas tres
    copias completadas correctamente.
 4. Aplicar las migraciones y arrancar la nueva API.
-5. Exigir una respuesta HTTP satisfactoria en `/health` y `/api/recipes`.
+5. Exigir una respuesta HTTP satisfactoria en `/health`. `/api/recipes` exige un
+   token de acceso y responde 401 sin él, así que ya no sirve como prueba de vida.
 
 El script no recrea ni actualiza PostgreSQL y no gestiona otros proyectos.
 La preparación inicial de una base vacía es manual.
@@ -236,6 +247,19 @@ desde su ordenador y **no se usa en Actions**. Su frase de paso tampoco se guard
 en los secretos del workflow. No confundir la clave privada del cliente con la
 clave pública del servidor: cumplen funciones distintas.
 
+**Variables de acceso de la API.** Desde la historia 35 la API no arranca sin
+configuración de acceso, y `compose.testing.yml` exige estas variables (Compose
+falla con un mensaje claro si falta alguna). Añadirlas como administrador a
+`/etc/happymeal/runtime.env` **antes** de reinstalar el Compose y de fusionar a
+`develop`; el instalador valida el Compose con ese archivo y conserva su contenido.
+No van en GitHub ni en el repositorio.
+
+| Variable | Qué es |
+|---|---|
+| `JWT_SIGNING_KEY` | Secreto aleatorio de al menos 32 bytes con el que la API firma sus tokens. Generar uno con `openssl rand -base64 48`. Cambiarlo cierra todas las sesiones. |
+| `GOOGLE_CLIENT_ID` | Client id OAuth de la aplicación web de Google (Google Cloud Console > Credenciales). Los tokens de Google deben haberse emitido para él. |
+| `HOUSEHOLD_MEMBER_1`, `HOUSEHOLD_MEMBER_2` | Correos de Google de los dos miembros del hogar con acceso. Se sincronizan al arrancar. |
+
 El `.env` original de `/home/juampi/happymeal` y su copia protegida
 `/etc/happymeal/runtime.env` pertenecen al servidor. Compose lee esta última para
 configurar PostgreSQL y la API; el workflow no necesita conocer esa contraseña.
@@ -278,12 +302,12 @@ Tras cada ejecución, comprobar desde el servidor:
 
 ```bash
 curl --fail http://127.0.0.1:8091/health
-curl --fail http://127.0.0.1:8091/api/recipes
+curl --silent --output /dev/null --write-out "%{http_code}\n" http://127.0.0.1:8091/api/recipes   # 401 sin token: la API está protegida
 sudo cat /var/lib/happymeal-deploy/state/current
 sudo find /var/backups/happymeal -maxdepth 1 -type f -name '*.dump' -printf '%f\n'
 ```
 
-Los endpoints deben responder correctamente, `current` debe identificar el commit
+`/health` debe responder correctamente, `/api/recipes` debe responder 401, `current` debe identificar el commit
 desplegado y debe existir la copia previa. La retención dejará como máximo tres
 copias completadas cuando se hayan realizado suficientes despliegues. Ninguna de
 estas comprobaciones equivale a haber ensayado una restauración.

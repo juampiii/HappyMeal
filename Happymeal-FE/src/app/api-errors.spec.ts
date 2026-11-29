@@ -126,4 +126,15 @@ describe('Localized API errors', () => {
       ),
     ).toBe('Check the value of “Entered data”.');
   });
+
+  it('translates the authentication codes in both languages', () => {
+    const errors = TestBed.inject(ApiErrors);
+    const failure = (status: number, code: string) =>
+      new HttpErrorResponse({ status, error: { code } });
+    expect(errors.message(failure(403, 'auth.notMember'))).toContain('no tiene acceso');
+    expect(errors.message(failure(401, 'auth.invalidRefreshToken'))).toContain('caducado');
+    TestBed.inject(I18n).setLanguage('en');
+    expect(errors.message(failure(401, 'auth.invalidGoogleToken'))).toContain('verify');
+    expect(errors.message(failure(401, 'auth.unauthenticated'))).toContain('Sign in');
+  });
 });

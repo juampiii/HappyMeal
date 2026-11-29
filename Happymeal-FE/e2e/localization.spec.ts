@@ -1,4 +1,9 @@
 import { expect, test } from '@playwright/test';
+import { seedSession } from './auth';
+
+test.beforeEach(async ({ page }) => {
+  await seedSession(page);
+});
 
 const draft = {
   id: 'example',

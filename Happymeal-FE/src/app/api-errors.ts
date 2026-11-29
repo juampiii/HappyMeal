@@ -4,6 +4,10 @@ import { I18n, TranslationParameters } from './i18n/i18n';
 import { TranslationKey } from './i18n/messages';
 
 const outcomeCodes: Record<string, TranslationKey> = {
+  'auth.invalidGoogleToken': 'auth.invalidGoogleToken',
+  'auth.invalidRefreshToken': 'auth.invalidRefreshToken',
+  'auth.unauthenticated': 'auth.unauthenticated',
+  'auth.notMember': 'auth.notMember',
   'recipe.notFound': 'recipe.notFound',
   'recipe.nameAlreadyExists': 'recipe.nameAlreadyExists',
   'recipe.idAlreadyExists': 'recipe.idAlreadyExists',
