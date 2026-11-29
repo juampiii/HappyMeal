@@ -34,7 +34,7 @@ Compose builds `happymeal-api` and `happymeal-migrate`. PostgreSQL must become h
 
 ## Run the API with the local SDK
 
-Requires .NET SDK 10.0.400 or later and Docker. Start only PostgreSQL and pass the password from `.env` in a local connection string; `dotnet run` does not load `.env`. In PowerShell:
+Requires .NET SDK 10.0.400 or later and Docker. Start only PostgreSQL and pass the password from `.env` in a local connection string; `dotnet run` does not load `.env`. Compose still reads the whole `.env`, so it must define the access settings above even when only PostgreSQL starts; the API run with `dotnet run` takes its settings from environment variables, as shown below. In PowerShell:
 
 ```powershell
 docker compose up -d postgres
