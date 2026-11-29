@@ -17,6 +17,7 @@
     <PackageReference Include="xunit.v3" Version="4.0.2" />
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\src\Happymeal.API\Happymeal.API.csproj" />
     <ProjectReference Include="..\..\src\Happymeal.Application\Happymeal.Application.csproj" />
     <ProjectReference Include="..\..\src\Happymeal.Domain\Happymeal.Domain.csproj" />
     <ProjectReference Include="..\..\src\Happymeal.Infrastructure\Happymeal.Infrastructure.csproj" />
