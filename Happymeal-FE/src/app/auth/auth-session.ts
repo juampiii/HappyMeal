@@ -1,4 +1,4 @@
-import { DOCUMENT, Injectable, computed, inject, signal } from '@angular/core';
+import { DOCUMENT, DestroyRef, Injectable, computed, inject, signal } from '@angular/core';
 import { HttpClient } from '@angular/common/http';
 import { firstValueFrom } from 'rxjs';
 
@@ -21,9 +21,14 @@ export const sessionStorageKey = 'happymeal.session';
 export class AuthSession {
   private http = inject(HttpClient);
   private document = inject(DOCUMENT);
+  private destroyRef = inject(DestroyRef);
   private state = signal<AuthTokens | null>(this.read());
   private refreshing: Promise<AuthTokens> | null = null;
   private refreshingFor: string | null = null;
+
+  constructor() {
+    this.listenToOtherTabs();
+  }
 
   readonly session = this.state.asReadonly();
   readonly member = computed(() => this.state()?.member ?? null);
@@ -136,6 +141,19 @@ export class AuthSession {
     } catch {
       return null;
     }
+  }
+
+  /** Follows sign-in and sign-out done in another tab of the same browser. */
+  private listenToOtherTabs() {
+    const view = this.document.defaultView;
+    if (!view || typeof view.addEventListener !== 'function') return;
+    const onStorage = (event: StorageEvent) => {
+      // A null key means the whole storage was cleared.
+      if (event.key !== null && event.key !== sessionStorageKey) return;
+      this.state.set(this.read());
+    };
+    view.addEventListener('storage', onStorage);
+    this.destroyRef.onDestroy(() => view.removeEventListener('storage', onStorage));
   }
 
   private storage(): Storage | undefined {

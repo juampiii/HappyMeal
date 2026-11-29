@@ -1,5 +1,5 @@
 import { DOCUMENT, Injectable, inject } from '@angular/core';
-import { GOOGLE_CLIENT_ID } from './auth-config';
+import { GOOGLE_CLIENT_ID, isGoogleClientIdConfigured } from './auth-config';
 
 export const googleScriptUrl = 'https://accounts.google.com/gsi/client';
 
@@ -26,6 +26,13 @@ export interface GoogleAccountsId {
   prompt(): void;
   disableAutoSelect(): void;
 }
+/** The Google client id is empty or still the placeholder: sign-in cannot work. */
+export class GoogleNotConfiguredError extends Error {
+  constructor() {
+    super('The Google client id is not configured');
+    this.name = 'GoogleNotConfiguredError';
+  }
+}
 type GoogleWindow = Window & { google?: { accounts?: { id?: GoogleAccountsId } } };
 
 @Injectable({ providedIn: 'root' })
@@ -45,6 +52,7 @@ export class GoogleIdentity {
 
   /** Initializes Google sign-in; `onCredential` receives the Google ID token. */
   async initialize(onCredential: (idToken: string) => void): Promise<GoogleAccountsId> {
+    if (!isGoogleClientIdConfigured(this.clientId)) throw new GoogleNotConfiguredError();
     const id = await this.load();
     id.initialize({
       client_id: this.clientId,

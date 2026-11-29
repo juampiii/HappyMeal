@@ -150,7 +150,7 @@ describe('authInterceptor', () => {
   });
 
   it('goes to no-access on a non-member 403 without retrying', async () => {
-    const { client, http, navigate } = setup(tokens('1'));
+    const { client, http, navigate, auth } = setup(tokens('1'));
     const result = firstValueFrom(client.get('/api/recipes'));
     (await next(http, '/api/recipes')).flush(
       { code: 'auth.notMember' },
@@ -158,11 +158,12 @@ describe('authInterceptor', () => {
     );
     await expect(result).rejects.toMatchObject({ status: 403 });
     expect(navigate).toHaveBeenCalledWith('/no-access');
+    expect(auth.isSignedIn()).toBe(false);
     http.verify();
   });
 
   it('ignores other 403 answers', async () => {
-    const { client, http, navigate } = setup(tokens('1'));
+    const { client, http, navigate, auth } = setup(tokens('1'));
     const result = firstValueFrom(client.get('/api/recipes'));
     (await next(http, '/api/recipes')).flush(
       { code: 'other' },
@@ -170,6 +171,7 @@ describe('authInterceptor', () => {
     );
     await expect(result).rejects.toMatchObject({ status: 403 });
     expect(navigate).not.toHaveBeenCalled();
+    expect(auth.isSignedIn()).toBe(true);
   });
 
   it('goes to sign-in when an unsigned call is rejected', async () => {

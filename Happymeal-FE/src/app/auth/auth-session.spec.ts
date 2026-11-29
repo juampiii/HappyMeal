@@ -200,4 +200,48 @@ describe('AuthSession', () => {
     await out;
     expect(auth.isSignedIn()).toBe(false);
   });
+
+  describe('changes made in another tab', () => {
+    const fromOtherTab = (key: string | null) =>
+      window.dispatchEvent(new StorageEvent('storage', { key }));
+
+    it('signs this tab out when the session is removed elsewhere', () => {
+      localStorage.setItem(sessionStorageKey, JSON.stringify(tokens('1')));
+      const { auth } = setup();
+      expect(auth.isSignedIn()).toBe(true);
+      localStorage.removeItem(sessionStorageKey);
+      fromOtherTab(sessionStorageKey);
+      expect(auth.isSignedIn()).toBe(false);
+      expect(auth.accessToken()).toBeNull();
+    });
+
+    it('signs this tab in or replaces the session stored elsewhere', () => {
+      const { auth } = setup();
+      localStorage.setItem(sessionStorageKey, JSON.stringify(tokens('2')));
+      fromOtherTab(sessionStorageKey);
+      expect(auth.accessToken()).toBe('access-2');
+      localStorage.setItem(sessionStorageKey, JSON.stringify(tokens('3')));
+      fromOtherTab(sessionStorageKey);
+      expect(auth.accessToken()).toBe('access-3');
+    });
+
+    it('follows a cleared storage and ignores other keys', () => {
+      localStorage.setItem(sessionStorageKey, JSON.stringify(tokens('1')));
+      const { auth } = setup();
+      localStorage.removeItem(sessionStorageKey);
+      fromOtherTab('happymeal.language');
+      expect(auth.isSignedIn()).toBe(true);
+      fromOtherTab(null);
+      expect(auth.isSignedIn()).toBe(false);
+    });
+
+    it('stops listening when the service is destroyed', () => {
+      localStorage.setItem(sessionStorageKey, JSON.stringify(tokens('1')));
+      const { auth } = setup();
+      TestBed.resetTestingModule();
+      localStorage.removeItem(sessionStorageKey);
+      fromOtherTab(sessionStorageKey);
+      expect(auth.isSignedIn()).toBe(true);
+    });
+  });
 });

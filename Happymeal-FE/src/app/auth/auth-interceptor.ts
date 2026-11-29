@@ -52,6 +52,8 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
       catchError((error: unknown) => {
         if (!(error instanceof HttpErrorResponse)) return throwError(() => error);
         if (isNotMember(error)) {
+          // A removed member must not keep a local session.
+          auth.clear();
           goTo(noAccessPath);
         } else if (error.status === 401 && canRetry) {
           // Another call may already have renewed the session: then just retry with that token.
