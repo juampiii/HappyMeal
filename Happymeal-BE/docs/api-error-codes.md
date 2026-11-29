@@ -61,6 +61,9 @@ lived) plus an opaque refresh token that is stored hashed and returned only once
 | `POST /api/auth/sign-out` | Refresh token revoked, or unknown token ignored (idempotent) | none | 204 |
 | `POST /api/auth/sign-out` | `refreshToken` is missing | `validation.failed` (field `refreshToken`, `validation.required`) | 400 |
 
+Presenting a refresh token that was already rotated is always rejected with
+`auth.invalidRefreshToken`; the client must sign in again with Google.
+
 ## Access to the recipe API
 
 Every `/api/recipes/**` endpoint requires `Authorization: Bearer <accessToken>` and that the
@@ -74,9 +77,6 @@ token's email belongs to a household member at the time of the request. `/health
 
 A 401 means the client should refresh the session or sign in again; a 403 means the
 account has no access and refreshing will not help.
-
-Presenting a refresh token that was already rotated is always rejected with
-`auth.invalidRefreshToken`; the client must sign in again with Google.
 
 ## Validation rules
 

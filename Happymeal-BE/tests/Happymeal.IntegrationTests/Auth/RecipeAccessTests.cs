@@ -37,7 +37,8 @@ public class RecipeAccessTests(HappymealApiFactory factory) : TestBase(factory)
         string audience = "happymeal-tests",
         string signingKey = HappymealApiFactory.JwtSigningKey,
         TimeSpan? lifetime = null,
-        string email = "ana@example.com")
+        string? email = "ana@example.com",
+        string algorithm = SecurityAlgorithms.HmacSha256)
     {
         var now = DateTime.UtcNow;
         var expires = now.Add(lifetime ?? TimeSpan.FromMinutes(5));
@@ -48,15 +49,16 @@ public class RecipeAccessTests(HappymealApiFactory factory) : TestBase(factory)
             IssuedAt = now.AddMinutes(-30),
             NotBefore = now.AddMinutes(-30),
             Expires = expires,
-            Claims = new Dictionary<string, object>
-            {
-                ["sub"] = Guid.CreateVersion7().ToString(),
-                ["email"] = email
-            },
+            Claims = new Dictionary<string, object> { ["sub"] = Guid.CreateVersion7().ToString() },
             SigningCredentials = new SigningCredentials(
                 new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey)),
-                SecurityAlgorithms.HmacSha256)
+                algorithm)
         };
+        if (email is not null)
+        {
+            descriptor.Claims["email"] = email;
+        }
+
         return new JsonWebTokenHandler().CreateToken(descriptor);
     }
 
@@ -137,6 +139,35 @@ public class RecipeAccessTests(HappymealApiFactory factory) : TestBase(factory)
 
         // Assert
         await AssertProblemAsync(response, HttpStatusCode.Unauthorized, "auth.unauthenticated");
+    }
+
+    [Fact]
+    public async Task GetAllAsync_WhenTokenIsSignedWithAnotherAlgorithm_ShouldReturnUnauthenticated()
+    {
+        // Arrange
+        await SeedMemberAsync("ana@example.com");
+        var token = MintToken(algorithm: SecurityAlgorithms.HmacSha384);
+
+        // Act
+        var response = await GetRecipesAsync(token);
+
+        // Assert
+        await AssertProblemAsync(response, HttpStatusCode.Unauthorized, "auth.unauthenticated");
+    }
+
+    [Fact]
+    public async Task GetAllAsync_WhenValidTokenHasNoEmailClaim_ShouldReturnNotMember()
+    {
+        // Arrange
+        await SeedMemberAsync("ana@example.com");
+        await SeedAsync(SecretRecipeName);
+        var token = MintToken(email: null);
+
+        // Act
+        var response = await GetRecipesAsync(token);
+
+        // Assert
+        await AssertProblemAsync(response, HttpStatusCode.Forbidden, "auth.notMember");
     }
 
     [Fact]

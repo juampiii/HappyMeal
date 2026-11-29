@@ -13,6 +13,11 @@ public sealed class HouseholdMemberAuthorizationHandler(ISender sender)
         AuthorizationHandlerContext context,
         HouseholdMemberRequirement requirement)
     {
+        if (context.User.Identity?.IsAuthenticated != true)
+        {
+            return;
+        }
+
         var email = context.User.FindFirstValue("email") ?? context.User.FindFirstValue(ClaimTypes.Email);
         if (string.IsNullOrWhiteSpace(email))
         {
