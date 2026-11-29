@@ -35,8 +35,7 @@ function setup(session: AuthTokens | null) {
 }
 
 /** The interceptor sends calls asynchronously, so wait for the request to appear. */
-const next = (http: HttpTestingController, url: string) =>
-  vi.waitFor(() => http.expectOne(url));
+const next = (http: HttpTestingController, url: string) => vi.waitFor(() => http.expectOne(url));
 
 const soon = () => new Date(Date.now() + 10_000).toISOString();
 const unauthorized = { status: 401, statusText: 'Unauthorized' };

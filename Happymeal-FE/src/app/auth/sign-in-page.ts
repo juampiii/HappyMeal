@@ -24,17 +24,12 @@ type GoogleState = 'loading' | 'ready' | 'loadFailed';
     <section class="auth-card" aria-labelledby="sign-in-title">
       <h1 id="sign-in-title" #heading tabindex="-1">{{ i18n.t('signIn.title') }}</h1>
       <p>{{ i18n.t('signIn.intro') }}</p>
-      @if (googleState() === 'loading') {
-        <p role="status">{{ i18n.t('signIn.loading') }}</p>
-      }
-      @if (signingIn()) {
-        <p role="status">{{ i18n.t('signIn.signingIn') }}</p>
-      }
+      <div role="status">{{ status() }}</div>
       @if (message(); as text) {
         <div role="alert" class="notice error">
           {{ text }}
           @if (googleState() === 'loadFailed') {
-            <button type="button" class="quiet" (click)="start()">
+            <button type="button" class="quiet" (click)="retry()">
               {{ i18n.t('action.retry') }}
             </button>
           }
@@ -60,10 +55,15 @@ export class SignInPage implements OnInit, AfterViewInit {
   private heading = viewChild.required<ElementRef<HTMLElement>>('heading');
   private googleButton = viewChild.required<ElementRef<HTMLElement>>('googleButton');
   private redirecting = false;
+  private starting = false;
 
   readonly googleState = signal<GoogleState>('loading');
   readonly signingIn = signal(false);
   private failure = signal<SignInFailure | null>(null);
+  readonly status = computed(() => {
+    if (this.signingIn()) return this.i18n.t('signIn.signingIn');
+    return this.googleState() === 'loading' ? this.i18n.t('signIn.loading') : '';
+  });
   readonly message = computed(() => {
     if (this.googleState() === 'loadFailed') return this.i18n.t('signIn.loadFailed');
     switch (this.failure()) {
@@ -91,8 +91,16 @@ export class SignInPage implements OnInit, AfterViewInit {
     void this.start();
   }
 
-  /** Loads Google sign-in and renders its button. Also used to retry after a failed load. */
+  /** Retries after a failed load. The retry button disappears, so focus moves to the heading. */
+  retry() {
+    this.heading().nativeElement.focus();
+    return this.start();
+  }
+
+  /** Loads Google sign-in and renders its button. Ignored while a load is already running. */
   async start() {
+    if (this.starting) return;
+    this.starting = true;
     this.googleState.set('loading');
     try {
       await this.google.initialize((idToken) => void this.signIn(idToken));
@@ -103,6 +111,8 @@ export class SignInPage implements OnInit, AfterViewInit {
       this.googleState.set('ready');
     } catch {
       this.googleState.set('loadFailed');
+    } finally {
+      this.starting = false;
     }
   }
 

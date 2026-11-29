@@ -5,7 +5,7 @@ import { SignInPage } from './sign-in-page';
 import { AuthSession } from './auth-session';
 import { GoogleIdentity } from './google-identity';
 
-function setup(options: { signedIn?: boolean } = {}) {
+function setup(options: { signedIn?: boolean; googleFails?: boolean } = {}) {
   localStorage.clear();
   let credential: (idToken: string) => void = () => undefined;
   const google = {
@@ -16,6 +16,7 @@ function setup(options: { signedIn?: boolean } = {}) {
     renderButton: vi.fn().mockResolvedValue(undefined),
     disableAutoSelect: vi.fn(),
   };
+  if (options.googleFails) google.initialize.mockRejectedValueOnce(new Error('offline'));
   const auth = {
     isSignedIn: vi.fn().mockReturnValue(options.signedIn ?? false),
     signInWithGoogle: vi.fn(),
@@ -124,9 +125,7 @@ describe('SignInPage', () => {
   });
 
   it('shows an alert with a retry when Google cannot be loaded', async () => {
-    const { fixture, google, text } = setup();
-    google.initialize.mockRejectedValueOnce(new Error('offline'));
-    fixture.componentInstance.start();
+    const { fixture, google, text } = setup({ googleFails: true });
     await vi.waitFor(() => {
       fixture.detectChanges();
       expect(fixture.nativeElement.querySelector('[role="alert"]')).not.toBeNull();
@@ -141,6 +140,7 @@ describe('SignInPage', () => {
       fixture.detectChanges();
       expect(fixture.nativeElement.querySelector('[role="alert"]')).toBeNull();
     });
+    expect(document.activeElement).toBe(fixture.nativeElement.querySelector('h1'));
   });
 
   it('redirects to the recipe book when already signed in', () => {
