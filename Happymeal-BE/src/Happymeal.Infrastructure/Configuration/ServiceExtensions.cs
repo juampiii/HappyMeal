@@ -8,6 +8,7 @@ using Happymeal.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Happymeal.Infrastructure.Configuration;
 
@@ -35,6 +36,9 @@ public static class ServiceExtensions
                 .AddScoped<AuditableInterceptor>()
                 .AddScoped<IRecipeRepository, RecipeRepository>()
                 .AddScoped<IHouseholdMemberRepository, HouseholdMemberRepository>()
+                .AddScoped<IRefreshTokenRepository, RefreshTokenRepository>()
+                .AddSingleton<IAccessTokenIssuer, AccessTokenIssuer>()
+                .AddSingleton<IRefreshTokenSettings, JwtRefreshTokenSettings>()
                 .AddScoped<HouseholdMemberSeeder>()
                 .AddSingleton<IGoogleJwtValidator, GoogleJwtValidator>()
                 .AddSingleton<IGoogleTokenVerifier, GoogleTokenVerifier>()
@@ -43,6 +47,11 @@ public static class ServiceExtensions
 
             services.AddOptions<HouseholdOptions>()
                 .Bind(configuration.GetSection(HouseholdOptions.SectionName));
+
+            services.AddSingleton<IValidateOptions<JwtOptions>, JwtOptionsValidator>();
+            services.AddOptions<JwtOptions>()
+                .Bind(configuration.GetSection(JwtOptions.SectionName))
+                .ValidateOnStart();
 
             services.AddOptions<GoogleAuthenticationOptions>()
                 .Bind(configuration.GetSection(GoogleAuthenticationOptions.SectionName));

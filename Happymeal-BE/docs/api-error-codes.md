@@ -43,6 +43,27 @@ values serialize as `{}`. Parameters are data for interpolation, not translated 
 Application prechecks and the database uniqueness fallback return the same code
 for the same conflict. No constraint names or database details are exposed.
 
+## Authentication outcomes
+
+Session endpoints are anonymous. A session is an access token (the API's own JWT, short
+lived) plus an opaque refresh token that is stored hashed and returned only once.
+
+| Endpoint | Outcome | Code | HTTP |
+| --- | --- | --- | --- |
+| `POST /api/auth/google` | Session issued | none | 200 |
+| `POST /api/auth/google` | `idToken` is missing | `validation.failed` (field `idToken`, `validation.required`) | 400 |
+| `POST /api/auth/google` | Google token invalid, expired, wrong audience or email not verified | `auth.invalidGoogleToken` | 401 |
+| `POST /api/auth/google` | Valid Google account that is not a household member (no session issued) | `auth.notMember` | 403 |
+| `POST /api/auth/refresh` | New session issued; the used refresh token stops working (rotation) | none | 200 |
+| `POST /api/auth/refresh` | `refreshToken` is missing | `validation.failed` (field `refreshToken`, `validation.required`) | 400 |
+| `POST /api/auth/refresh` | Refresh token unknown, expired, already used or revoked | `auth.invalidRefreshToken` | 401 |
+| `POST /api/auth/refresh` | Member was removed since sign-in | `auth.notMember` | 403 |
+| `POST /api/auth/sign-out` | Refresh token revoked, or unknown token ignored (idempotent) | none | 204 |
+| `POST /api/auth/sign-out` | `refreshToken` is missing | `validation.failed` (field `refreshToken`, `validation.required`) | 400 |
+
+Presenting a refresh token that was already rotated is always rejected with
+`auth.invalidRefreshToken`; the client must sign in again with Google.
+
 ## Validation rules
 
 Domain validation uses top-level `validation.failed` with one or more field rules.

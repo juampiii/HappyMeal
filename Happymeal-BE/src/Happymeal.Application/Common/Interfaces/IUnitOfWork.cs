@@ -8,6 +8,8 @@ public interface IUnitOfWork
 
     public IRecipeRepository RecipeRepository { get; }
 
+    public IRefreshTokenRepository RefreshTokenRepository { get; }
+
     /// <summary>Stages pending domain events in the outbox and saves everything in one transaction.</summary>
     public Task<bool> SaveEntitiesAsync(CancellationToken cancellationToken = default);
 }

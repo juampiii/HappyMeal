@@ -12,4 +12,15 @@ internal sealed class HouseholdMemberRepository(HappymealDbContext dbContext) : 
         var normalizedEmail = HouseholdMember.NormalizeEmail(email);
         return dbContext.HouseholdMembers.AnyAsync(member => member.Email == normalizedEmail, cancellationToken);
     }
+
+    public Task<HouseholdMember?> GetByEmailAsync(string email, CancellationToken cancellationToken = default)
+    {
+        var normalizedEmail = HouseholdMember.NormalizeEmail(email);
+        return dbContext.HouseholdMembers.FirstOrDefaultAsync(member => member.Email == normalizedEmail, cancellationToken);
+    }
+
+    public Task<HouseholdMember?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default)
+    {
+        return dbContext.HouseholdMembers.FirstOrDefaultAsync(member => member.Id == id, cancellationToken);
+    }
 }

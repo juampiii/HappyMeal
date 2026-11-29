@@ -1,12 +1,14 @@
-using System.Data.Common;
+using Happymeal.Application.Common.Interfaces;
 using Happymeal.Infrastructure.Configuration;
 using Happymeal.Infrastructure.Database;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Respawn;
+using System.Data.Common;
 using Testcontainers.PostgreSql;
 
 namespace Happymeal.IntegrationTests.Infrastructure;
@@ -14,6 +16,8 @@ namespace Happymeal.IntegrationTests.Infrastructure;
 /// <summary>Boots the API against a real PostgreSQL container. One instance is shared by the whole test collection.</summary>
 public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
+    public const string JwtSigningKey = "integration-tests-signing-key-32-bytes-min";
+
     private readonly PostgreSqlContainer _postgresContainer = new PostgreSqlBuilder("postgres:18-alpine")
         .WithDatabase("happymeal")
         .Build();
@@ -56,5 +60,13 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
         builder.UseSetting(
             $"ConnectionStrings:{ServiceExtensions.ConnectionStringName}",
             _postgresContainer.GetConnectionString());
+        builder.UseSetting("Authentication:Jwt:SigningKey", JwtSigningKey);
+        builder.UseSetting("Authentication:Jwt:Issuer", "happymeal-tests");
+        builder.UseSetting("Authentication:Jwt:Audience", "happymeal-tests");
+        builder.ConfigureServices(services =>
+        {
+            services.RemoveAll<IGoogleTokenVerifier>();
+            services.AddSingleton<IGoogleTokenVerifier, FakeGoogleTokenVerifier>();
+        });
     }
 }

@@ -12,6 +12,7 @@ public class HappymealDbContext : DbContext
 
     public DbSet<Recipe> Recipes { get; set; } = null!;
     public DbSet<HouseholdMember> HouseholdMembers { get; set; } = null!;
+    public DbSet<RefreshToken> RefreshTokens { get; set; } = null!;
     public DbSet<OutboxMessage> OutboxMessages { get; set; } = null!;
 
     public HappymealDbContext(DbContextOptions<HappymealDbContext> options) : base(options)
