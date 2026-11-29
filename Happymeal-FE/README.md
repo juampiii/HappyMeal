@@ -1,16 +1,34 @@
 # HappyMeal recipe book
 
 Angular interface in Spanish and English, with Spanish as the default.
-Authentication belongs to story #35; installable PWA support to #36.
+Sign-in with Google is described under Authentication; installable PWA support belongs to #36.
 
 ## Local development
 
 Use Node from `.nvmrc`. Run `npm ci`, then `npm start`. Start the backend separately with `dotnet run --project src/Happymeal.API --urls http://localhost:5094` from `Happymeal-BE`. The development proxy forwards `/api/**` to that local address. No broad CORS policy is needed.
 
 Run `npm test -- --watch=false` and `npm run build` to verify the frontend. The
-production build is ready for the separate packaging delivery. The backend PR is
-merged into `feature/34-manage-recipes`; this frontend branch includes that updated
-integration base. Shared API-image hosting is not included in this branch.
+production build is ready for the separate packaging delivery. The backend now
+requires sign-in for every recipe call, so run it with the authentication settings
+described in the backend README. Shared API-image hosting is not included in this branch.
+
+## Authentication
+
+Every recipe route requires a signed-in household member; the Google button on
+`/sign-in` is the only way in.
+
+- **Google client id.** It is a public identifier, not a secret. Set it in the one tracked
+  constant `googleClientId` in `src/app/auth/auth-config.ts` (it must match the backend's
+  `Authentication__Google__ClientId`). Unit tests override the `GOOGLE_CLIENT_ID` injection token; Playwright sets
+  `window.__HAPPYMEAL_GOOGLE_CLIENT_ID__` before the app starts.
+  While the value is empty or still the placeholder, the sign-in page shows a localized
+  "not configured" alert without a retry button.
+- **Session.** The API tokens are kept in localStorage under `happymeal.session`. Signing
+  in or out in another tab updates the open tabs through the `storage` event.
+- **Ended sessions.** When the session ends (refresh rejected, or sign-out elsewhere) the
+  app redirects to `/sign-in`. Unsaved input in an open recipe form is lost: drafts are
+  not restored and there is no return URL. A 403 `auth.notMember` on a recipe call also
+  clears the local session before showing `/no-access`.
 
 ## Localization
 
@@ -55,6 +73,10 @@ unit tests and production build. Traces and screenshots stay in ignored
 Set `HAPPYMEAL_E2E_PORT` to another port (1024–65535) if 4300 is occupied. The suite
 always starts its own server so it cannot accidentally reuse another worktree's
 preview or an instance being changed by HMR. Do not stop an unrelated server to run it.
+
+`e2e/access.spec.ts` covers sign-in, the no-access notice and sign-out with routed API
+answers and a stubbed Google script (nothing reaches Google); `e2e/auth.ts` seeds a signed-in
+session for the other specs, which now need one because every recipe route requires it.
 
 The live lifecycle suite is opt-in because it writes recipes to the configured
 backend. Start the updated backend on port 5094 with a disposable PostgreSQL
@@ -102,3 +124,10 @@ Unit labels have singular forms for quantities of one. The seven unit codes are
 an explicit API contract in the UI, checked by the live suite; an API endpoint to
 discover future units remains a separate enhancement. Run `npm run format:check`
 to check formatting. CI runs it, with portable line-ending handling on Windows/Linux.
+
+Sign-in (`/sign-in`) renders the Google button through `GoogleIdentity`, exchanges the
+credential with `AuthSession.signInWithGoogle` and maps `auth.invalidGoogleToken` to a
+message and `auth.notMember` to `/no-access`. Both screens and the header sign-out control
+(shown only while signed in) share `createSignOut`, which clears the local session first.
+The live lifecycle suite does not send a bearer token yet, so it needs an authenticated API
+setup before it can run against a protected backend.
