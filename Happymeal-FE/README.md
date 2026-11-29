@@ -56,6 +56,10 @@ Set `HAPPYMEAL_E2E_PORT` to another port (1024–65535) if 4300 is occupied. The
 always starts its own server so it cannot accidentally reuse another worktree's
 preview or an instance being changed by HMR. Do not stop an unrelated server to run it.
 
+`e2e/access.spec.ts` covers sign-in, the no-access notice and sign-out with routed API
+answers and a stubbed Google script (nothing reaches Google); `e2e/auth.ts` seeds a signed-in
+session for the other specs, which now need one because every recipe route requires it.
+
 The live lifecycle suite is opt-in because it writes recipes to the configured
 backend. Start the updated backend on port 5094 with a disposable PostgreSQL
 database, then run in PowerShell:
@@ -102,3 +106,10 @@ Unit labels have singular forms for quantities of one. The seven unit codes are
 an explicit API contract in the UI, checked by the live suite; an API endpoint to
 discover future units remains a separate enhancement. Run `npm run format:check`
 to check formatting. CI runs it, with portable line-ending handling on Windows/Linux.
+
+Sign-in (`/sign-in`) renders the Google button through `GoogleIdentity`, exchanges the
+credential with `AuthSession.signInWithGoogle` and maps `auth.invalidGoogleToken` to a
+message and `auth.notMember` to `/no-access`. Both screens and the header sign-out control
+(shown only while signed in) share `createSignOut`, which clears the local session first.
+The live lifecycle suite does not send a bearer token yet, so it needs an authenticated API
+setup before it can run against a protected backend.

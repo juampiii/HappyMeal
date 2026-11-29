@@ -1,7 +1,7 @@
 import { inject } from '@angular/core';
 import { HttpErrorResponse, HttpEvent, HttpInterceptorFn, HttpRequest } from '@angular/common/http';
 import { Router } from '@angular/router';
-import { Observable, catchError, defer, switchMap, throwError } from 'rxjs';
+import { Observable, catchError, defer, of, switchMap, throwError } from 'rxjs';
 import { AuthSession } from './auth-session';
 import { noAccessPath, signInPath } from './auth-routes';
 
@@ -34,7 +34,9 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
   const auth = inject(AuthSession);
   const router = inject(Router);
 
-  const goTo = (path: string) => void router.navigateByUrl(`/${path}`);
+  const goTo = (path: string) => {
+    void router.navigateByUrl(`/${path}`).catch(() => undefined);
+  };
 
   /** Renews the session. A failed attempt is not thrown: callers check the resulting token. */
   const renew = async () => {
@@ -52,7 +54,11 @@ export const authInterceptor: HttpInterceptorFn = (request, next) => {
         if (isNotMember(error)) {
           goTo(noAccessPath);
         } else if (error.status === 401 && canRetry) {
-          return defer(renew).pipe(
+          // Another call may already have renewed the session: then just retry with that token.
+          const current = auth.accessToken();
+          const renewal: Observable<void> =
+            current !== null && current !== token ? of(undefined) : defer(renew);
+          return renewal.pipe(
             switchMap(() => {
               const renewed = auth.accessToken();
               if (renewed === null) {

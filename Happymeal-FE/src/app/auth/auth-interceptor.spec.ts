@@ -34,6 +34,10 @@ function setup(session: AuthTokens | null) {
   };
 }
 
+/** The interceptor sends calls asynchronously, so wait for the request to appear. */
+const next = (http: HttpTestingController, url: string) =>
+  vi.waitFor(() => http.expectOne(url));
+
 const soon = () => new Date(Date.now() + 10_000).toISOString();
 const unauthorized = { status: 401, statusText: 'Unauthorized' };
 
@@ -46,7 +50,7 @@ describe('authInterceptor', () => {
   it('attaches the bearer token to protected calls', async () => {
     const { client, http } = setup(tokens('1'));
     const result = firstValueFrom(client.get('/api/recipes'));
-    const request = http.expectOne('/api/recipes');
+    const request = await next(http, '/api/recipes');
     expect(request.request.headers.get('Authorization')).toBe('Bearer access-1');
     request.flush([]);
     await result;
@@ -56,7 +60,7 @@ describe('authInterceptor', () => {
   it('does not attach the token to auth endpoints', async () => {
     const { client, http } = setup(tokens('1'));
     const result = firstValueFrom(client.post('/api/auth/google', {}));
-    const request = http.expectOne('/api/auth/google');
+    const request = await next(http, '/api/auth/google');
     expect(request.request.headers.has('Authorization')).toBe(false);
     request.flush({});
     await result;
@@ -65,7 +69,7 @@ describe('authInterceptor', () => {
   it('does not attach the token to calls outside the API', async () => {
     const { client, http } = setup(tokens('1'));
     const result = firstValueFrom(client.get('/assets/data.json'));
-    const request = http.expectOne('/assets/data.json');
+    const request = await next(http, '/assets/data.json');
     expect(request.request.headers.has('Authorization')).toBe(false);
     request.flush({});
     await result;
@@ -74,10 +78,10 @@ describe('authInterceptor', () => {
   it('renews once before the token expires and then makes the call', async () => {
     const { client, http, auth } = setup(tokens('1', soon()));
     const result = firstValueFrom(client.get('/api/recipes'));
-    const refresh = await vi.waitFor(() => http.expectOne('/api/auth/refresh'));
+    const refresh = await next(http, '/api/auth/refresh');
     expect(refresh.request.body).toEqual({ refreshToken: 'refresh-1' });
     refresh.flush(tokens('2'));
-    const request = await vi.waitFor(() => http.expectOne('/api/recipes'));
+    const request = await next(http, '/api/recipes');
     expect(request.request.headers.get('Authorization')).toBe('Bearer access-2');
     request.flush([]);
     await result;
@@ -88,7 +92,7 @@ describe('authInterceptor', () => {
   it('ends the session and goes to sign-in when the renewal is rejected', async () => {
     const { client, http, auth, navigate } = setup(tokens('1', soon()));
     const result = firstValueFrom(client.get('/api/recipes'));
-    const refresh = await vi.waitFor(() => http.expectOne('/api/auth/refresh'));
+    const refresh = await next(http, '/api/auth/refresh');
     refresh.flush({ code: 'auth.invalidRefreshToken' }, unauthorized);
     await expect(result).rejects.toMatchObject({ status: 401 });
     expect(auth.isSignedIn()).toBe(false);
@@ -99,10 +103,10 @@ describe('authInterceptor', () => {
   it('refreshes once after a 401 and retries the call once', async () => {
     const { client, http, navigate } = setup(tokens('1'));
     const result = firstValueFrom(client.get('/api/recipes'));
-    http.expectOne('/api/recipes').flush({ code: 'auth.unauthenticated' }, unauthorized);
-    const refresh = await vi.waitFor(() => http.expectOne('/api/auth/refresh'));
+    (await next(http, '/api/recipes')).flush({ code: 'auth.unauthenticated' }, unauthorized);
+    const refresh = await next(http, '/api/auth/refresh');
     refresh.flush(tokens('2'));
-    const retry = await vi.waitFor(() => http.expectOne('/api/recipes'));
+    const retry = await next(http, '/api/recipes');
     expect(retry.request.headers.get('Authorization')).toBe('Bearer access-2');
     retry.flush([]);
     await result;
@@ -113,10 +117,10 @@ describe('authInterceptor', () => {
   it('does not retry twice when the retried call is still unauthorized', async () => {
     const { client, http } = setup(tokens('1'));
     const result = firstValueFrom(client.get('/api/recipes'));
-    http.expectOne('/api/recipes').flush({}, unauthorized);
-    const refresh = await vi.waitFor(() => http.expectOne('/api/auth/refresh'));
+    (await next(http, '/api/recipes')).flush({}, unauthorized);
+    const refresh = await next(http, '/api/auth/refresh');
     refresh.flush(tokens('2'));
-    const retry = await vi.waitFor(() => http.expectOne('/api/recipes'));
+    const retry = await next(http, '/api/recipes');
     retry.flush({}, unauthorized);
     await expect(result).rejects.toMatchObject({ status: 401 });
     http.verify();
@@ -125,8 +129,8 @@ describe('authInterceptor', () => {
   it('goes to sign-in when the refresh after a 401 ends the session', async () => {
     const { client, http, auth, navigate } = setup(tokens('1'));
     const result = firstValueFrom(client.get('/api/recipes'));
-    http.expectOne('/api/recipes').flush({}, unauthorized);
-    const refresh = await vi.waitFor(() => http.expectOne('/api/auth/refresh'));
+    (await next(http, '/api/recipes')).flush({}, unauthorized);
+    const refresh = await next(http, '/api/auth/refresh');
     refresh.flush({ code: 'auth.invalidRefreshToken' }, unauthorized);
     await expect(result).rejects.toMatchObject({ status: 401 });
     expect(auth.isSignedIn()).toBe(false);
@@ -137,8 +141,8 @@ describe('authInterceptor', () => {
   it('keeps the session and the original error when the refresh fails offline', async () => {
     const { client, http, auth, navigate } = setup(tokens('1'));
     const result = firstValueFrom(client.get('/api/recipes'));
-    http.expectOne('/api/recipes').flush({}, unauthorized);
-    const refresh = await vi.waitFor(() => http.expectOne('/api/auth/refresh'));
+    (await next(http, '/api/recipes')).flush({}, unauthorized);
+    const refresh = await next(http, '/api/auth/refresh');
     refresh.flush({}, { status: 503, statusText: 'Unavailable' });
     await expect(result).rejects.toMatchObject({ status: 401 });
     expect(auth.isSignedIn()).toBe(true);
@@ -149,9 +153,10 @@ describe('authInterceptor', () => {
   it('goes to no-access on a non-member 403 without retrying', async () => {
     const { client, http, navigate } = setup(tokens('1'));
     const result = firstValueFrom(client.get('/api/recipes'));
-    http
-      .expectOne('/api/recipes')
-      .flush({ code: 'auth.notMember' }, { status: 403, statusText: 'Forbidden' });
+    (await next(http, '/api/recipes')).flush(
+      { code: 'auth.notMember' },
+      { status: 403, statusText: 'Forbidden' },
+    );
     await expect(result).rejects.toMatchObject({ status: 403 });
     expect(navigate).toHaveBeenCalledWith('/no-access');
     http.verify();
@@ -160,9 +165,10 @@ describe('authInterceptor', () => {
   it('ignores other 403 answers', async () => {
     const { client, http, navigate } = setup(tokens('1'));
     const result = firstValueFrom(client.get('/api/recipes'));
-    http
-      .expectOne('/api/recipes')
-      .flush({ code: 'other' }, { status: 403, statusText: 'Forbidden' });
+    (await next(http, '/api/recipes')).flush(
+      { code: 'other' },
+      { status: 403, statusText: 'Forbidden' },
+    );
     await expect(result).rejects.toMatchObject({ status: 403 });
     expect(navigate).not.toHaveBeenCalled();
   });
@@ -170,11 +176,37 @@ describe('authInterceptor', () => {
   it('goes to sign-in when an unsigned call is rejected', async () => {
     const { client, http, navigate } = setup(null);
     const result = firstValueFrom(client.get('/api/recipes'));
-    const request = http.expectOne('/api/recipes');
+    const request = await next(http, '/api/recipes');
     expect(request.request.headers.has('Authorization')).toBe(false);
     request.flush({}, unauthorized);
     await expect(result).rejects.toMatchObject({ status: 401 });
     expect(navigate).toHaveBeenCalledWith('/sign-in');
     http.verify();
+  });
+
+  it('retries directly with the newer token when another call already renewed the session', async () => {
+    const { client, http, auth, navigate } = setup(tokens('1'));
+    const result = firstValueFrom(client.get('/api/recipes'));
+    const first = await next(http, '/api/recipes');
+    expect(first.request.headers.get('Authorization')).toBe('Bearer access-1');
+    const renewed = auth.signInWithGoogle('google-token');
+    http.expectOne('/api/auth/google').flush(tokens('2'));
+    await renewed;
+    first.flush({}, unauthorized);
+    const retry = await next(http, '/api/recipes');
+    expect(retry.request.headers.get('Authorization')).toBe('Bearer access-2');
+    retry.flush([]);
+    await result;
+    http.expectNone('/api/auth/refresh');
+    expect(navigate).not.toHaveBeenCalled();
+  });
+
+  it('still fails with the original error when navigation itself fails', async () => {
+    const { client, http, navigate } = setup(null);
+    navigate.mockRejectedValue(new Error('navigation failed'));
+    const result = firstValueFrom(client.get('/api/recipes'));
+    (await next(http, '/api/recipes')).flush({}, unauthorized);
+    await expect(result).rejects.toMatchObject({ status: 401 });
+    expect(navigate).toHaveBeenCalledWith('/sign-in');
   });
 });
