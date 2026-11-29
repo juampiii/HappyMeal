@@ -66,5 +66,5 @@ images; Angular production packaging/hosting is a separate delivery. Publication
 migration and API health in testing must be checked after the final merge before
 the story is closed.
 
-The [story delivery record](docs/issues/34/README.md) links the preserved original
+The [story delivery record](docs/stories/34/README.md) links the preserved original
 plans, decisions, performance evaluation and operational instructions.
