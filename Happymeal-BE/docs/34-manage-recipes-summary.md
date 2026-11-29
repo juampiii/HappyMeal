@@ -73,6 +73,6 @@ not package the Angular application. Household authentication, future recipe
 versions, planner implementation and external event consumers are outside scope.
 
 - [Global feature summary](../../FEATURE-34-SUMMARY.md)
-- [Story record and original decisions](../../docs/issues/34/README.md)
-- [Query performance evidence](../../docs/issues/34/recipe-query-performance.md)
+- [Story record and original decisions](../../docs/stories/34/README.md)
+- [Query performance evidence](../../docs/stories/34/recipe-query-performance.md)
 - [Deployment verification guide](../deploy/README.md)

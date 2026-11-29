@@ -1,3 +1,4 @@
+using Happymeal.Application.Common;
 using Happymeal.Application.Features.Recipes;
 using Happymeal.Common.Results;
 using Microsoft.EntityFrameworkCore;
@@ -13,10 +14,13 @@ namespace Happymeal.Infrastructure.Repositories;
 internal sealed class UnitOfWork(
     HappymealDbContext dbContext,
     TimeProvider timeProvider,
-    IRecipeRepository recipeRepository
+    IRecipeRepository recipeRepository,
+    IRefreshTokenRepository refreshTokenRepository
 ) : IUnitOfWork
 {
     public IRecipeRepository RecipeRepository => recipeRepository;
+
+    public IRefreshTokenRepository RefreshTokenRepository => refreshTokenRepository;
 
     public async Task<bool> SaveEntitiesAsync(CancellationToken cancellationToken = default)
     {
@@ -29,6 +33,12 @@ internal sealed class UnitOfWork(
         try
         {
             return Result.Success(await SaveEntitiesAsync(cancellationToken));
+        }
+        catch (DbUpdateConcurrencyException ex) when (ex.Entries.Count > 0 && ex.Entries.All(entry => entry.Entity is RefreshToken))
+        {
+            // A refresh token changed between reading and saving: it was used or revoked concurrently.
+            dbContext.ChangeTracker.Clear();
+            return Error.Unauthorized("The refresh token is not valid.", AuthErrorCodes.InvalidRefreshToken);
         }
         catch (DbUpdateConcurrencyException)
         {

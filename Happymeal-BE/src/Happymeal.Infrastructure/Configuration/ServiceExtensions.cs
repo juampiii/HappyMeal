@@ -1,11 +1,14 @@
 using Happymeal.Application.Common.Interfaces;
+using Happymeal.Infrastructure.Authentication;
 using Happymeal.Infrastructure.Database;
 using Happymeal.Infrastructure.Database.Interceptors;
+using Happymeal.Infrastructure.Household;
 using Happymeal.Infrastructure.Outbox;
 using Happymeal.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 
 namespace Happymeal.Infrastructure.Configuration;
 
@@ -32,8 +35,28 @@ public static class ServiceExtensions
                 .AddSingleton(TimeProvider.System)
                 .AddScoped<AuditableInterceptor>()
                 .AddScoped<IRecipeRepository, RecipeRepository>()
+                .AddScoped<IHouseholdMemberRepository, HouseholdMemberRepository>()
+                .AddScoped<IRefreshTokenRepository, RefreshTokenRepository>()
+                .AddSingleton<IAccessTokenIssuer, AccessTokenIssuer>()
+                .AddSingleton<IRefreshTokenSettings, JwtRefreshTokenSettings>()
+                .AddScoped<HouseholdMemberSeeder>()
+                .AddSingleton<IGoogleJwtValidator, GoogleJwtValidator>()
+                .AddSingleton<IGoogleTokenVerifier, GoogleTokenVerifier>()
                 .AddScoped<IUnitOfWork, UnitOfWork>()
                 .AddOutbox(configuration);
+
+            services.AddOptions<HouseholdOptions>()
+                .Bind(configuration.GetSection(HouseholdOptions.SectionName));
+
+            services.AddSingleton<IValidateOptions<JwtOptions>, JwtOptionsValidator>();
+            services.AddOptions<JwtOptions>()
+                .Bind(configuration.GetSection(JwtOptions.SectionName))
+                .ValidateOnStart();
+
+            services.AddSingleton<IValidateOptions<GoogleAuthenticationOptions>, GoogleAuthenticationOptionsValidator>();
+            services.AddOptions<GoogleAuthenticationOptions>()
+                .Bind(configuration.GetSection(GoogleAuthenticationOptions.SectionName))
+                .ValidateOnStart();
 
             services.AddHealthChecks()
                 .AddDbContextCheck<HappymealDbContext>();

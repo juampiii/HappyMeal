@@ -25,7 +25,11 @@ public class UnitOfWorkTests
             .UseNpgsql("Host=unused;Database=unused;Username=unused")
             .Options;
         await using var dbContext = new FailingSaveContext(options, databaseError);
-        var unitOfWork = new UnitOfWork(dbContext, TimeProvider.System, Substitute.For<IRecipeRepository>());
+        var unitOfWork = new UnitOfWork(
+            dbContext,
+            TimeProvider.System,
+            Substitute.For<IRecipeRepository>(),
+            Substitute.For<IRefreshTokenRepository>());
 
         // Act
         var save = async () => await unitOfWork.TrySaveEntitiesAsync(TestContext.Current.CancellationToken);

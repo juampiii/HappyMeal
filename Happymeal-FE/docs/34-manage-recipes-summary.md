@@ -70,5 +70,5 @@ recipe versions and recovering hidden recipes are outside this story.
 
 - [Global feature summary](../../FEATURE-34-SUMMARY.md)
 - [Development, localization and test commands](../README.md)
-- [Story record and original decisions](../../docs/issues/34/README.md)
+- [Story record and original decisions](../../docs/stories/34/README.md)
 - [API error contract](../../Happymeal-BE/docs/api-error-codes.md)

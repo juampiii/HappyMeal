@@ -204,6 +204,7 @@ public class ErrorContractTests(HappymealApiFactory factory) : TestBase(factory)
             services.AddScoped<IQueryHandler<GetRecipeByIdFeature.Query, RecipeDto>, FailingQueryHandler>();
         }));
         using var failingClient = failingFactory.CreateClient();
+        Authenticate(failingClient);
 
         // Act
         var response = await failingClient.GetAsync($"api/recipes/{Guid.CreateVersion7()}", CancellationToken);
