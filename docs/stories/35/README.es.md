@@ -5,7 +5,7 @@
 **Historia:** [Azure DevOps #35](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/35) · historia refinada: [story.es.md](./story.es.md)
 **Fecha del plan:** 2026-11-29
 **Estado del plan:** Acordado el 2026-11-29 (decisiones de partida, enfoque de sesión y desglose en cinco pasos)
-**Estado de la historia:** Sin comenzar
+**Estado de la historia:** Implementada y fusionada en `develop` el 2026-11-29; despliegue en el servidor de pruebas pendiente de verificar
 **Última revisión:** 2026-11-29
 **Origen:** Plan previo al trabajo
 
@@ -209,27 +209,122 @@ Sección de cierre de este documento y guías actualizadas.
 
 ## 6. Cierre de la historia
 
-Pendiente de completar al terminar. El plan original se conserva en los apartados anteriores.
+Cerrada el 2026-11-29: los dos pull requests están fusionados en `develop`. Falta
+verificar el despliegue en el servidor de pruebas (ver pendientes). El plan original se
+conserva en los apartados anteriores.
 
 ### Resultado final
 
-Pendiente.
+- **Backend ([PR #31](https://github.com/juampiii/HappyMeal/pull/31)).** La API verifica
+  el token de Google, comprueba el email verificado contra la tabla `HouseholdMembers`
+  (sembrada desde la configuración al arrancar) y emite su propia sesión: un JWT de
+  15 minutos y un refresh token rotativo de 90 días, guardado con hash. Todas las rutas
+  salvo `/health` exigen un token válido **y** una fila de miembro: sin token da `401` y
+  un no miembro recibe `403` sin datos.
+- **Frontend ([PR #32](https://github.com/juampiii/HappyMeal/pull/32)).** Pantalla de
+  acceso con el botón de Google, guarda de rutas, interceptor HTTP que añade el token y lo
+  renueva en silencio, cierre de sesión y pantalla localizada de "sin acceso" (español e
+  inglés).
+- **Despliegue.** Los ficheros Compose, `.env.example`, el script de despliegue y las
+  guías conocen los nuevos ajustes. La API se niega a arrancar sin ellos.
+- Probado a mano con cuentas reales de Google en un entorno local (ver validación).
 
 ### Cambios respecto al plan original
 
-Pendiente.
+| Paso del plan | Previsto | Hecho | Motivo |
+| --- | --- | --- | --- |
+| 1 | Prototipo separado del acceso con Google y la validación del token | Sin prototipo separado. El verificador del token de Google (backend) y el botón de Google (frontend) se construyeron directamente dentro de los pasos 3 y 4 | El primer eslabón quedó demostrado por la implementación real y sus pruebas |
+| 3 | Decidir la clave de firma y dónde se guarda el refresh token | Clave simétrica HS256; refresh token en `localStorage` con rotación | Lo más simple con una sola API. La cookie HttpOnly depende del origen de #42. La firma asimétrica se planifica en #45 antes de que otros servicios validen tokens |
+| 3 | No previsto | Ajustes de despliegue en la rama del backend: variables obligatorias en los tres Compose, `.env.example` y un validador del ID de cliente de Google al arrancar | Sin ello la API se caería en el servidor. Acordado con el usuario |
+| 3 | No previsto | `deploy/happymeal-deploy` comprueba solo `/health` | `/api/recipes` ahora responde `401`, y haría fallar todos los despliegues automáticos |
+| 3 | No previsto | Nuevos tipos de error `Unauthorized` (401) y `Forbidden` (403) en el mapeo de `Result` | Necesarios para el contrato de códigos de error |
+| 4 | No previsto | El ID de cliente es una constante pública versionada (vacía en el repositorio) con un override en tiempo de ejecución; si falta, se muestra un aviso localizado de "no configurado" | Un ID de cliente no es un secreto. Fallar a la vista evita un botón roto sin explicación |
+| 4 | No previsto | Sincronización del cierre de sesión entre pestañas y limpieza de la sesión local ante `auth.notMember` | Detectado en la revisión de la rama completa |
+| 5 | Verificar los seis criterios con dos miembros y una cuenta no autorizada | Ver validación: no se registró la cuenta real no autorizada | Límite reconocido más abajo |
+
+La lista completa de decisiones, quién tomó cada una y cómo deshacerla está en
+[decisions.md](implementation/decisions.md); el contrato público, en
+[contract.md](implementation/contract.md).
 
 ### Validación realizada
 
-Pendiente.
+**Verificado ejecutando las comprobaciones (2026-11-29):**
+- Backend: compilación sin errores, 153 pruebas unitarias y 93 de integración correctas.
+- Frontend: `format:check`, 98 pruebas unitarias, compilación de producción y Playwright
+  con 38 correctas (6 omitidas: la suite en vivo, opcional).
+- Entorno Docker local (PostgreSQL, migración, API): `/health` responde `200`,
+  `/api/recipes` sin token responde `401` y un token de Google inválido responde `401`.
+- El CI del pull request del frontend terminó en verde.
+
+**Comunicado por el usuario, no visto por el agente:** el acceso real con Google
+funcionó en el entorno local con las cuentas de los miembros.
+
+**No verificado:**
+- Una cuenta real de Google que no sea miembro (el `403` y la pantalla de "sin acceso"
+  están cubiertos solo con respuestas controladas y pruebas de integración).
+- El acceso desde un móvil y desde fuera de casa (requiere #42).
+- El despliegue en el servidor de pruebas con los nuevos ajustes.
+- `dotnet format --verify-no-changes` ya estaba en rojo antes de la historia
+  (migraciones generadas); solo se mantuvieron limpios los ficheros nuevos no generados.
+- La suite Playwright en vivo (`HAPPYMEAL_LIVE_API=1`) no envía token, así que falla
+  contra la API protegida. No forma parte de la suite por defecto.
 
 ### Pendientes y limitaciones
 
-Pendiente.
+**Pendiente:**
+- Añadir `JWT_SIGNING_KEY`, `GOOGLE_CLIENT_ID`, `HOUSEHOLD_MEMBER_1` y
+  `HOUSEHOLD_MEMBER_2` a `/etc/happymeal/runtime.env` en el homelab (propiedad de root)
+  y confirmar que el despliegue responde `401` en `/api/recipes` sin token.
+- [#42](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/42): añadir el origen
+  HTTPS real al cliente de Google y decidir el alojamiento del frontend. Pregunta abierta:
+  ¿Google acepta el nombre de DuckDNS como origen?
+- [#45](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/45): firma asimétrica y
+  una forma de que otros servicios conozcan el hogar de quien llama, antes de que el
+  primer servicio distinto de la API valide tokens. Depende del modelo `Household` del
+  roadmap, que ninguna historia cubre todavía.
+
+**Limitaciones aceptadas:**
+- Un cierre de sesión que coincide con una renovación puede dejar vigente el nuevo
+  refresh token hasta que caduque.
+- Los refresh tokens caducados no se purgan de la base de datos.
+- Una pestaña abierta nota el cierre de sesión hecho en otra pestaña en su siguiente
+  acción, no al instante.
+- El refresh token vive en `localStorage`, expuesto a inyección de scripts (decisión 3).
+- Una sesión que termina en mitad de una edición pierde lo que no se había guardado.
 
 ## 7. Referencia técnica final
 
-Pendiente.
+**Endpoints** (contrato en [contract.md](implementation/contract.md), códigos de error en
+[api-error-codes.md](../../../Happymeal-BE/docs/api-error-codes.md)):
+`POST /api/auth/google`, `POST /api/auth/refresh`, `POST /api/auth/sign-out`. Códigos de
+error `auth.unauthenticated` (401), `auth.notMember` (403), `auth.invalidGoogleToken`
+(401), `auth.invalidRefreshToken` (401). El JWT de sesión lleva `sub` (el id del miembro)
+y `email`.
+
+**Base de datos.** Tablas `HouseholdMembers` (email normalizado, único) y `RefreshTokens`
+(hash, rotación, caducidad, sin clave foránea a los miembros), en las migraciones
+`AddHouseholdMembers` y `AddRefreshTokens`.
+
+**Nombres de configuración (nunca los valores).**
+
+| Variable de Compose | Clave de configuración | Para qué sirve |
+| --- | --- | --- |
+| `JWT_SIGNING_KEY` | `Authentication:Jwt:SigningKey` | Firma el JWT de sesión de la API |
+| `GOOGLE_CLIENT_ID` | `Authentication:Google:ClientId` | Audiencia de los tokens de Google |
+| `HOUSEHOLD_MEMBER_1`, `HOUSEHOLD_MEMBER_2` | `Household:Members:0`, `Household:Members:1` | Siembra de los miembros autorizados |
+
+El frontend lee el mismo ID de cliente público de `googleClientId` en
+`Happymeal-FE/src/app/auth/auth-config.ts` o de `window.__HAPPYMEAL_GOOGLE_CLIENT_ID__`.
+La sesión se guarda en `localStorage` bajo `happymeal.session`.
+
+**Dónde mirar.**
+- Preparación del backend y ajustes de acceso: [Happymeal-BE/README.md](../../../Happymeal-BE/README.md);
+  instalación y despliegue en el servidor: [Happymeal-BE/deploy/README.md](../../../Happymeal-BE/deploy/README.md).
+- Autenticación del frontend: [Happymeal-FE/README.md](../../../Happymeal-FE/README.md).
+- Decisiones y contrato público: [decisions.md](implementation/decisions.md),
+  [contract.md](implementation/contract.md).
+- Pull requests: [#31 backend](https://github.com/juampiii/HappyMeal/pull/31),
+  [#32 frontend](https://github.com/juampiii/HappyMeal/pull/32).
 
 ## 8. Palabras clave
 
