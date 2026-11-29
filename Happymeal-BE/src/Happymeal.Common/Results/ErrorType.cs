@@ -18,5 +18,8 @@ public enum ErrorType
     Conflict,
 
     /// <summary>The caller could not be authenticated.</summary>
-    Unauthorized
+    Unauthorized,
+
+    /// <summary>The caller is authenticated but is not allowed to perform the operation.</summary>
+    Forbidden
 }
