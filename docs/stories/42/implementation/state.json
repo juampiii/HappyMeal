@@ -185,7 +185,20 @@
   ],
   "queue": [],
   "wrap_up": {
-    "verify_release": null,
+    "verify_release": {
+      "status": "verified",
+      "deployed_commit": "b98fd53dee67ee62315526212685451e61d721df",
+      "run": "46468887887 (HappyMeal testing, jobs test/publish/deploy all success)",
+      "attempts": 1,
+      "manual_recovery": "none",
+      "checks": [
+        { "request": "GET https://homepilab-juampi.duckdns.org/", "status": 200, "note": "valid TLS, app served" },
+        { "request": "GET http://homepilab-juampi.duckdns.org/", "status": 308, "note": "redirects to https" },
+        { "request": "GET https://homepilab-juampi.duckdns.org/api/recipes (no token)", "status": 401, "note": "API protected, reached through Caddy" },
+        { "request": "GET https://homepilab-juampi.duckdns.org/health", "status": 200, "note": "text/html: the app page, not the API, as expected" }
+      ],
+      "not_checked": "API closed to the LAN on 8091 and http://127.0.0.1:8091/health locally (need server access); Google sign-in from a phone (needs the owner)"
+    },
     "document": null,
     "clean": null
   },
