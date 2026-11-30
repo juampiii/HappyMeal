@@ -144,7 +144,7 @@
       "created_at": "2026-11-30",
       "how_to_remove": "git worktree remove C:/Repos/HappyMeal.worktrees/42",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -153,7 +153,7 @@
       "created_at": "2026-11-30",
       "how_to_remove": "git branch -d feature/42-host-frontend-docker (only after merge)",
       "cleanup": "ask",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "folder",
@@ -162,7 +162,7 @@
       "created_at": "2026-11-30",
       "how_to_remove": "rm -rf (gitignored)",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "image",
@@ -171,7 +171,8 @@
       "created_at": "2026-11-30",
       "how_to_remove": "docker rmi (optional)",
       "cleanup": "ask",
-      "status": "active"
+      "status": "removed",
+      "note": "image no longer present"
     },
     {
       "kind": "image",
@@ -192,24 +193,58 @@
       "attempts": 1,
       "manual_recovery": "none",
       "checks": [
-        { "request": "GET https://homepilab-juampi.duckdns.org/", "status": 200, "note": "valid TLS, app served" },
-        { "request": "GET http://homepilab-juampi.duckdns.org/", "status": 308, "note": "redirects to https" },
-        { "request": "GET https://homepilab-juampi.duckdns.org/api/recipes (no token)", "status": 401, "note": "API protected, reached through Caddy" },
-        { "request": "GET https://homepilab-juampi.duckdns.org/health", "status": 200, "note": "text/html: the app page, not the API, as expected" }
+        {
+          "request": "GET https://homepilab-juampi.duckdns.org/",
+          "status": 200,
+          "note": "valid TLS, app served"
+        },
+        {
+          "request": "GET http://homepilab-juampi.duckdns.org/",
+          "status": 308,
+          "note": "redirects to https"
+        },
+        {
+          "request": "GET https://homepilab-juampi.duckdns.org/api/recipes (no token)",
+          "status": 401,
+          "note": "API protected, reached through Caddy"
+        },
+        {
+          "request": "GET https://homepilab-juampi.duckdns.org/health",
+          "status": 200,
+          "note": "text/html: the app page, not the API, as expected"
+        }
       ],
       "not_checked": "API closed to the LAN on 8091 and http://127.0.0.1:8091/health locally (need server access); Google sign-in from a phone (needs the owner)"
     },
     "document": {
-      "files": ["docs/stories/42/README.md", "docs/stories/42/implementation/state.json"],
+      "files": [
+        "docs/stories/42/README.md",
+        "docs/stories/42/implementation/state.json"
+      ],
       "pull_request": "https://github.com/juampiii/HappyMeal/pull/38",
-      "tracker_written": ["comment on #42", "comment on #36"],
-      "follow_up_items": ["Task #46 (child of #42): recovery, network checks and second phone"],
+      "tracker_written": [
+        "comment on #42",
+        "comment on #36"
+      ],
+      "follow_up_items": [
+        "Task #46 (child of #42): recovery, network checks and second phone"
+      ],
       "guides_changed": "none; no stale statements found",
       "story_state": "closed after owner-reported checks of task 46"
     },
-    "clean": null
+    "clean": {
+      "date": "2026-11-30",
+      "removed": [
+        "worktree 42 with node_modules and dist",
+        "local branch feature/42-host-frontend-docker"
+      ],
+      "kept": [
+        "image caddy:2.11.4-alpine (owner's choice)"
+      ],
+      "failed": []
+    }
   },
-  "phase": "wrap-up",
+  "phase": "done",
   "updated": "2026-11-30",
   "pr": null
 }
