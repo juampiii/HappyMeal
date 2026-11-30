@@ -1,0 +1,11 @@
+node_modules
+dist
+.angular
+.git
+.vscode
+e2e
+test-results
+playwright-report
+npm-debug.log
+Dockerfile
+.dockerignore
