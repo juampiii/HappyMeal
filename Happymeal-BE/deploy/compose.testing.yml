@@ -29,7 +29,21 @@ services:
       Household__Members__0: ${HOUSEHOLD_MEMBER_1:?Set HOUSEHOLD_MEMBER_1 to a household member Google email}
       Household__Members__1: ${HOUSEHOLD_MEMBER_2:?Set HOUSEHOLD_MEMBER_2 to a household member Google email}
     ports:
-      - '8091:8080'
+      - '127.0.0.1:8091:8080'
+    restart: unless-stopped
+  web:
+    image: ghcr.io/juampiii/happymeal-web:${HAPPYMEAL_TAG:?Commit tag required}
+    environment:
+      WEB_HOST: ${WEB_HOST:?Set WEB_HOST to the public host name of the web container}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:?Set GOOGLE_CLIENT_ID to the Google OAuth client id}
+    ports:
+      - '80:80'
+      - '443:443'
+    volumes:
+      - happymeal-web-data:/data
+      - happymeal-web-config:/config
     restart: unless-stopped
 volumes:
   happymeal-postgres-data:
+  happymeal-web-data:
+  happymeal-web-config:
