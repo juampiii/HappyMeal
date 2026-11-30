@@ -38,6 +38,10 @@ con los comandos de la sección de activación.
 | Homelab → systemd | `/etc/systemd/system/docker.service.d/41-public-ssh.conf` | Reinserta las mismas dos reglas tras el `apply.py` que `docker.service.d/40-homepilab-firewall.conf` ejecuta en cada arranque de Docker. Sin él, ese `apply.py` reconstruye `HPL_INPUT` sin el ajuste `20` y el SSH público deja de responder (timeout) hasta el siguiente reinicio del firewall. Las líneas llevan `-` para que un fallo aquí no impida arrancar Docker. |
 | Homelab → sshd | `/etc/ssh/sshd_config.d/50-global-key-only.conf` | `PasswordAuthentication no` y `KbdInteractiveAuthentication no` para todos los usuarios: con el puerto 22 expuesto a internet solo se admiten claves. |
 | Homelab → copias | `/var/backups/happymeal`, retención de tres copias completadas | Permite recuperar datos anteriores a una migración; las copias se generan durante los despliegues. |
+| Router (historia 42) | TCP `80` y `443` externos → `192.168.1.142`, la misma dirección reservada que usa SSH. Hecho el 30 de noviembre de 2026 | Lleva al servidor las conexiones web; Caddy necesita el 80 para demostrar el control del nombre al pedir el certificado. |
+| Homelab → systemd (historia 42) | `/etc/systemd/system/homepilab-firewall.service.d/21-public-web.conf` y `/etc/systemd/system/docker.service.d/42-public-web.conf`, con el mismo patrón que los drop-ins SSH `20` y `41`. Hecho el 30 de noviembre de 2026 | Abren los puertos 80 y 443 de forma persistente, también tras reiniciar Docker. |
+| Google Cloud (historia 42) | `https://homepilab-juampi.duckdns.org` como origen autorizado de JavaScript del cliente OAuth; pantalla de consentimiento en modo de prueba con los dos miembros del hogar como usuarios de prueba. Hecho el 30 de noviembre de 2026 | Permite el inicio de sesión de Google desde la aplicación web. En modo de prueba Google puede mostrar el aviso de «aplicación no verificada» y las autorizaciones caducan a los 7 días: hay que volver a iniciar sesión cada semana. |
+| Duck DNS (historia 42) | El 30 de noviembre de 2026 `homepilab-juampi.duckdns.org` resolvía a la IPv4 pública actual del router y no tenía registro AAAA (IPv6) | El router y el firewall solo cubren IPv4. Si más adelante apareciera un AAAA, la validación del certificado podría fallar por IPv6. |
 
 Para reaplicar la configuración persistente del firewall, usar como administrador
 `systemctl restart homepilab-firewall.service`. No ejecutar directamente el
@@ -52,10 +56,14 @@ ejecutar `apply.py` sin los ajustes `20` y `41`; reaplicar con
 `systemctl restart homepilab-firewall.service`. Esta combinación se verificó con
 un reinicio completo del servidor y un despliegue posterior desde Actions.
 
-**Contenedor web (historia 42), pendiente de configurar.** Todo lo de esta
+**Contenedor web (historia 42), configuración parcial.** Todo lo de esta
 sección y de las siguientes se refiere a la API; el contenedor web añade un tercer
 paquete de GHCR, `happymeal-web`, y pasos del propietario en el router, el firewall
-y Google que **aún no están hechos**. Se describen en
+y Google. El **30 de noviembre de 2026** el propietario comunicó hechos el router,
+el firewall y Google (ver las filas «historia 42» de la tabla). **Siguen pendientes**:
+`WEB_HOST` en `/etc/happymeal/runtime.env`, reinstalar con `install.sh`, hacer público
+el paquete `happymeal-web`, comprobar la accesibilidad externa y el certificado, y
+las pruebas desde el móvil. Se describe todo en
 [Contenedor web y acceso HTTPS](#contenedor-web-y-acceso-https).
 
 Las secciones siguientes explican cómo reproducir y mantener la instalación.
@@ -375,7 +383,9 @@ que el navegador usa un único origen. Los certificados se guardan en volúmenes
 Compose (`happymeal-web-data` y `happymeal-web-config`). El Compose local
 `docker-compose.prod.yml` no cambia con esta historia.
 
-Todo lo siguiente está **pendiente**: este documento no acredita que se haya hecho.
+Los pasos 3, 4 y 5 del propietario están **hechos el 30 de noviembre de 2026** (ver
+abajo). Todo lo demás está **pendiente**, y este documento no acredita que los
+puertos respondan desde fuera ni que exista ya un certificado.
 
 ### Paquete `happymeal-web` público
 
@@ -405,10 +415,12 @@ firewall y los ejecuta el propietario o administrador, no Actions.
 
 2. Tener `WEB_HOST` en `runtime.env` y reinstalados `compose.testing.yml` y
    `happymeal-deploy` (orden seguro de la sección 3).
-3. En el router, redirigir **TCP 80 y TCP 443 externos → `192.168.1.142`**, la misma
-   dirección reservada en DHCP que usa SSH (mismos puertos 80 y 443 internos). Caddy
-   necesita el 80 para demostrar el control del nombre al pedir el certificado.
-4. Abrir 80 y 443 en el firewall del servidor con el **mismo patrón persistente que
+3. **Hecho el 30 de noviembre de 2026.** En el router, redirigir **TCP 80 y TCP 443
+   externos → `192.168.1.142`**, la misma dirección reservada en DHCP que usa SSH
+   (mismos puertos 80 y 443 internos). Caddy necesita el 80 para demostrar el control
+   del nombre al pedir el certificado.
+4. **Hecho el 30 de noviembre de 2026** (`21-public-web.conf` y `42-public-web.conf`,
+   con el patrón de los drop-ins SSH; la comprobación externa sigue pendiente). Abrir 80 y 443 en el firewall del servidor con el **mismo patrón persistente que
    SSH**: conexiones IPv4 TCP nuevas (`ctstate NEW`) en `wlp4s0` y `enp5s0f1`, en dos
    drop-ins de systemd, uno por cada servicio de la tabla del estado actual:
    `/etc/systemd/system/homepilab-firewall.service.d/` y
@@ -430,12 +442,21 @@ firewall y los ejecuta el propietario o administrador, no Actions.
    (`systemctl restart docker`). Si los puertos siguen sin responder desde fuera, el
    administrador debe revisar las cadenas de firewall que Docker usa para los puertos
    publicados, además de `HPL_INPUT`.
-5. En Google Cloud Console > Credenciales > cliente OAuth web, añadir
+5. **Hecho el 30 de noviembre de 2026**: origen añadido y dos usuarios de prueba. En
+   modo de prueba Google puede mostrar el aviso de «aplicación no verificada» y las
+   autorizaciones caducan a los 7 días (volver a iniciar sesión cada semana). En
+   Google Cloud Console > Credenciales > cliente OAuth web, añadir
    `https://homepilab-juampi.duckdns.org` a **Orígenes autorizados de JavaScript** y,
    en la pantalla de consentimiento, revisar que los dos miembros del hogar figuran
    como usuarios de prueba. Si Google rechaza el origen, **parar**: no seguir; la
    decisión la toma el propietario según la historia.
-6. Con todo lo anterior, fusionar a `develop`.
+
+   Sobre el DNS: el 30 de noviembre de 2026 el nombre resolvía a la IPv4 pública del
+   router y no tenía registro AAAA. Como el router y el firewall son solo IPv4, un AAAA
+   posterior podría hacer fallar la validación del certificado por IPv6: si el
+   certificado no se emite, comprobar esto primero.
+6. **Pendiente** (pasos 1 y 2 también: `WEB_HOST`, reinstalación con `install.sh`).
+   Con todo lo anterior, fusionar a `develop`.
 
 ### Comprobar el contenedor web
 
