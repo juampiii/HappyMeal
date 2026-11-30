@@ -1,0 +1,58 @@
+{
+	admin off
+}
+
+# Behaviour shared by the public site and nothing else.
+(app) {
+	encode zstd gzip
+
+	header {
+		X-Content-Type-Options nosniff
+		X-Frame-Options DENY
+	}
+
+	handle /healthz {
+		respond "ok" 200
+	}
+
+	# The API is the only thing behind the proxy; its own /health is not reachable from outside.
+	handle /api/* {
+		reverse_proxy api:8080
+	}
+
+	handle {
+		root * /srv
+
+		# Hashed bundles never change: cache them for a year.
+		@hashed path_regexp ^/[^/]+-[A-Za-z0-9]{8}\.(js|css)$
+		header @hashed Cache-Control "public, max-age=31536000, immutable"
+
+		# Generated at container start; never cache it.
+		@runtime path /runtime-config.js
+		header @runtime Cache-Control "no-store"
+
+		# index.html (also served for app routes) and other unhashed files: always revalidate.
+		@revalidate {
+			not path_regexp ^/[^/]+-[A-Za-z0-9]{8}\.(js|css)$
+			not path /runtime-config.js
+		}
+		header @revalidate Cache-Control "no-cache"
+
+		try_files {path} /index.html
+		file_server
+	}
+}
+
+# WEB_HOST: a real host name enables automatic HTTPS (ports 80 and 443);
+# empty or unset means plain HTTP on port 80 (tests).
+{$WEB_HOST::80} {
+	import app
+}
+
+# Internal health listener for the Docker healthcheck. Not published; plain HTTP in both modes.
+http://127.0.0.1:8081 {
+	bind 127.0.0.1
+	handle /healthz {
+		respond "ok" 200
+	}
+}
