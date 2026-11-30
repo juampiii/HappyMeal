@@ -91,7 +91,7 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-      - name: Publish API and migration images without replacing existing commit tags
+      - name: Publish API, migration and web images without replacing existing commit tags
         env:
           COMMIT_SHA: ${{ github.sha }}
         run: |
@@ -101,7 +101,7 @@ jobs:
         env:
           COMMIT_SHA: ${{ github.sha }}
         run: |
-          printf 'Published API and migration images: `sha-%s`\n' "$COMMIT_SHA" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Published API, migration and web images: `sha-%s`\n' "$COMMIT_SHA" >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
     needs: publish
