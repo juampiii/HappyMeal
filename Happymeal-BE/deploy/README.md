@@ -52,6 +52,12 @@ ejecutar `apply.py` sin los ajustes `20` y `41`; reaplicar con
 `systemctl restart homepilab-firewall.service`. Esta combinación se verificó con
 un reinicio completo del servidor y un despliegue posterior desde Actions.
 
+**Contenedor web (historia 42), pendiente de configurar.** Todo lo de esta
+sección y de las siguientes se refiere a la API; el contenedor web añade un tercer
+paquete de GHCR, `happymeal-web`, y pasos del propietario en el router, el firewall
+y Google que **aún no están hechos**. Se describen en
+[Contenedor web y acceso HTTPS](#contenedor-web-y-acceso-https).
+
 Las secciones siguientes explican cómo reproducir y mantener la instalación.
 
 ## Qué hace cada pieza
@@ -59,8 +65,9 @@ Las secciones siguientes explican cómo reproducir y mantener la instalación.
 | Pieza | Dónde se usa | Para qué sirve |
 |---|---|---|
 | [Workflow de Actions](../../.github/workflows/testing.yml) | GitHub | Prueba las PR y, tras el merge, publica imágenes y solicita el despliegue. |
-| `publish-images.sh` | GitHub Actions | Publica API y migraciones en GHCR, sin sobrescribir las etiquetas de commit existentes. |
-| `happymeal-deploy` y `compose.testing.yml` | Homelab | Descargan imágenes, guardan una copia, aplican migraciones y actualizan la API. |
+| `publish-images.sh` | GitHub Actions | Publica API, migraciones y web en GHCR, sin sobrescribir las etiquetas de commit existentes. |
+| `happymeal-deploy` y `compose.testing.yml` | Homelab | Descargan imágenes, guardan una copia, aplican migraciones, actualizan la API y, ya verificada, el contenedor web. |
+| Contenedor `web` (`Happymeal-FE/docker`) | Homelab | Caddy sirve la aplicación Angular por HTTPS (certificado automático con un nombre real) en los puertos 80 y 443 y, en el mismo origen, solo reenvía `/api/*` a la API. `/health` de la API no es accesible desde fuera. |
 | `happymeal-ssh-dispatch` y `happymeal-deploy.sudoers` | Homelab | Limitan la clave de Actions a una orden de despliegue concreta. |
 | `install.sh` | Sesión de administrador del homelab | Instala la configuración una vez y permite actualizarla tras revisarla. |
 | `test-deploy.sh` y `test-install.sh` | Contenedores desechables | Comprueban fallos del despliegue y la instalación de permisos. |
@@ -81,12 +88,13 @@ La clave restringida admite únicamente esta orden:
 deploy <SHA completo de 40 caracteres> <número de ejecución del workflow>
 ```
 
-Antes deben existir estas dos imágenes públicas para `linux/amd64`:
+Antes deben existir estas tres imágenes públicas para `linux/amd64`:
 
 - `ghcr.io/juampiii/happymeal-api:sha-<SHA>`
 - `ghcr.io/juampiii/happymeal-migrate:sha-<SHA>`
+- `ghcr.io/juampiii/happymeal-web:sha-<SHA>`
 
-Ambas corresponden al mismo commit. El workflow conserva una etiqueta ya
+Las tres corresponden al mismo commit. El workflow conserva una etiqueta ya
 publicada y, si una publicación quedó a medias, publica solo la imagen que falta.
 Hay que proteger `develop` y los permisos de publicación de GHCR: las imágenes
 son código que el servidor acepta ejecutar.
@@ -98,7 +106,9 @@ Actions conserva su número original y puede reintentar la misma versión.
 
 El orden del despliegue es:
 
-1. Descargar las dos imágenes antes de interrumpir el servicio.
+1. Descargar las tres imágenes (API, migraciones y web) antes de interrumpir el
+   servicio. Si falta alguna o `web` sigue privada, el despliegue falla aquí y no
+   se detiene nada.
 2. Comprobar el PostgreSQL existente y detener la API, incluido el outbox.
 3. Crear una copia completa de la base de HappyMeal en formato personalizado de
    PostgreSQL, comprobar el índice del archivo y conservar las últimas tres
@@ -106,6 +116,12 @@ El orden del despliegue es:
 4. Aplicar las migraciones y arrancar la nueva API.
 5. Exigir una respuesta HTTP satisfactoria en `/health`. `/api/recipes` exige un
    token de acceso y responde 401 sin él, así que ya no sirve como prueba de vida.
+   La API solo se publica en `127.0.0.1:8091` del servidor, no en la red local.
+6. Con la API verificada y `needs-recovery` retirado, arrancar el contenedor `web`
+   y esperar a que su comprobación de salud sea correcta. Si falla, el script
+   termina con error, pero **no** crea `needs-recovery`: la API y la base están
+   bien y los despliegues posteriores no se bloquean. Ver
+   [Recuperar un fallo del contenedor web](#recuperar-un-fallo-del-contenedor-web).
 
 El script no recrea ni actualiza PostgreSQL y no gestiona otros proyectos.
 La preparación inicial de una base vacía es manual.
@@ -203,7 +219,9 @@ rama predeterminada actual es `main`; no se cambia como parte de esta instalaci�
 
 En GitHub > perfil > Packages, cambiar a **Public** los paquetes `happymeal-api`
 y `happymeal-migrate`. Los paquetes nuevos de GHCR pueden ser privados aunque el
-repositorio sea público. Comprobar su descarga anónima antes de continuar.
+repositorio sea público. Comprobar su descarga anónima antes de continuar. El
+paquete `happymeal-web` se trata igual, pero solo existe tras la primera
+publicación: ver [Contenedor web y acceso HTTPS](#contenedor-web-y-acceso-https).
 
 ## 3. Configurar acceso externo y secretos
 
@@ -269,6 +287,25 @@ Actions. No hace falta tocar la base de datos si la migración ya se aplicó.
 | `JWT_SIGNING_KEY` | Secreto aleatorio de al menos 32 bytes con el que la API firma sus tokens. Generar uno con `openssl rand -base64 48`. Cambiarlo cierra todas las sesiones. |
 | `GOOGLE_CLIENT_ID` | Client id OAuth de la aplicación web de Google (Google Cloud Console > Credenciales). Los tokens de Google deben haberse emitido para él. |
 | `HOUSEHOLD_MEMBER_1`, `HOUSEHOLD_MEMBER_2` | Correos de Google de los dos miembros del hogar con acceso. Se sincronizan al arrancar. |
+| `WEB_HOST` | (Historia 42, contenedor web.) Nombre público del sitio, por ejemplo `<dominio>`, sin `https://` ni puerto. Un nombre real activa el HTTPS automático de Caddy. No dejarlo vacío en el servidor: vacío solo sirve para pruebas y arranca HTTP en el puerto 80. El contenedor web reutiliza `GOOGLE_CLIENT_ID` y la API ya lo exige. |
+
+Para añadir `WEB_HOST`, como administrador, editar `/etc/happymeal/runtime.env`
+(sin copiar su contenido a ningún sitio) y añadir una línea `WEB_HOST=<nombre>`.
+
+**Orden seguro para el contenedor web** (pendiente de hacer en el servidor):
+
+1. Añadir `WEB_HOST` a `runtime.env`.
+2. Reinstalar **a la vez** `compose.testing.yml` y `happymeal-deploy` con `install.sh`
+   (sección 1; se instalan juntos). El instalador valida el Compose con `runtime.env`.
+3. Preparar la red (ver
+   [Contenedor web y acceso HTTPS](#contenedor-web-y-acceso-https)).
+4. Fusionar a `develop`.
+
+Piezas mezcladas: con el script antiguo y el Compose nuevo, el script nunca arranca
+`web`. Con el script nuevo y el Compose antiguo, falla en `compose pull api migrate web`
+antes de detener nada. Si falta `WEB_HOST`, `install.sh` y `compose config` fallan con
+el mensaje `Set WEB_HOST to the public host name of the web container`; añadirlo y
+reintentar. En todos esos casos el servicio de la API no se ha interrumpido.
 
 El `.env` original de `/home/juampi/happymeal` y su copia protegida
 `/etc/happymeal/runtime.env` pertenecen al servidor. Compose lee esta última para
@@ -318,7 +355,8 @@ sudo find /var/backups/happymeal -maxdepth 1 -type f -name '*.dump' -printf '%f\
 ```
 
 `/health` debe responder correctamente, `/api/recipes` debe responder 401, `current` debe identificar el commit
-desplegado y debe existir la copia previa. La retención dejará como máximo tres
+desplegado y debe existir la copia previa. Las comprobaciones del contenedor web
+están en [Comprobar el contenedor web](#comprobar-el-contenedor-web). La retención dejará como máximo tres
 copias completadas cuando se hayan realizado suficientes despliegues. Ninguna de
 estas comprobaciones equivale a haber ensayado una restauración.
 
@@ -326,6 +364,117 @@ Para suspender nuevos despliegues, poner la variable en `false`. No cancelar una
 migración en curso. Las pruebas y publicaciones pueden seguir funcionando.
 Cambiar el interruptor no detiene un despliegue ya iniciado ni revierte una
 versión: la recuperación se trata en la sección siguiente.
+
+## Contenedor web y acceso HTTPS
+
+Desde la historia 42 el despliegue también ejecuta el contenedor `web` (servicio de
+`compose.testing.yml`, imagen `ghcr.io/juampiii/happymeal-web:sha-<commit>`). Caddy
+sirve la aplicación en los puertos 80 y 443, obtiene y renueva el certificado por sí
+mismo cuando `WEB_HOST` es un nombre real y solo reenvía `/api/*` a la API, de modo
+que el navegador usa un único origen. Los certificados se guardan en volúmenes de
+Compose (`happymeal-web-data` y `happymeal-web-config`). El Compose local
+`docker-compose.prod.yml` no cambia con esta historia.
+
+Todo lo siguiente está **pendiente**: este documento no acredita que se haya hecho.
+
+### Paquete `happymeal-web` público
+
+El primer despliegue que incluya `web` necesita que el paquete exista y sea público.
+El propietario, tras la primera publicación (la ejecución de `develop` que lo
+publica), en GitHub > perfil > Packages > `happymeal-web` > Package settings, lo
+cambia a **Public**. Comprobar sin iniciar sesión en GHCR:
+
+```bash
+docker manifest inspect ghcr.io/juampiii/happymeal-web:sha-<commit>
+```
+
+Si el despliegue de esa misma ejecución llegó antes, fallará al descargar la imagen,
+antes de detener la API; hacer público el paquete y usar **Re-run all jobs**.
+
+### Pasos del propietario: red, firewall y Google
+
+Hacerlos antes de fusionar, en este orden. Los pasos 3 a 5 modifican el router y el
+firewall y los ejecuta el propietario o administrador, no Actions.
+
+1. Comprobar en el servidor que nada escucha ya en 80 ni 443 (no debe haber filas con
+   esos puertos; si las hay, parar y decidir antes de seguir):
+
+   ```bash
+   ss -ltnp | grep -E ':(80|443)\s' || echo 'libres'
+   ```
+
+2. Tener `WEB_HOST` en `runtime.env` y reinstalados `compose.testing.yml` y
+   `happymeal-deploy` (orden seguro de la sección 3).
+3. En el router, redirigir **TCP 80 y TCP 443 externos → `<ip-lan>`**, la misma
+   dirección reservada en DHCP que usa SSH (mismos puertos 80 y 443 internos). Caddy
+   necesita el 80 para demostrar el control del nombre al pedir el certificado.
+4. Abrir 80 y 443 en el firewall del servidor con el **mismo patrón persistente que
+   SSH**: conexiones IPv4 TCP nuevas (`ctstate NEW`) en `wlp4s0` y `enp5s0f1`, en dos
+   drop-ins de systemd, uno por cada servicio de la tabla del estado actual:
+   `/etc/systemd/system/homepilab-firewall.service.d/` y
+   `/etc/systemd/system/docker.service.d/`. El repositorio no contiene el texto de esos
+   archivos. Como administrador, leer en el servidor `20-public-ssh.conf` y
+   `41-public-ssh.conf`, duplicar cada uno con nuevos nombres (por ejemplo
+   `21-public-web.conf` y `42-public-web.conf`), cambiar el puerto 22 por 80 y por 443
+   en cada regla (cuatro reglas por archivo: dos puertos por las dos interfaces) y
+   conservar el prefijo `-` de las líneas, que el archivo de Docker lleva para que un
+   fallo no impida arrancarlo. Aplicar:
+
+   ```bash
+   systemctl daemon-reload
+   systemctl restart homepilab-firewall.service
+   iptables -L HPL_INPUT -n --line-numbers
+   ```
+
+   Debe haber reglas `ACCEPT tcp dpt:80 ctstate NEW` y `dpt:443` para cada interfaz,
+   además de las del puerto 22. Repetir tras reiniciar Docker (`systemctl restart docker`
+   y de nuevo el listado): si desaparecen, falta o es incorrecto el drop-in de
+   `docker.service.d`, como pasó con SSH.
+5. En Google Cloud Console > Credenciales > cliente OAuth web, añadir
+   `https://<dominio>` a **Orígenes autorizados de JavaScript** y,
+   en la pantalla de consentimiento, revisar que los dos miembros del hogar figuran
+   como usuarios de prueba. Si Google rechaza el origen, **parar**: no seguir; la
+   decisión la toma el propietario según la historia.
+6. Con todo lo anterior, fusionar a `develop`.
+
+### Comprobar el contenedor web
+
+Tras el despliegue, desde el servidor (el nombre es el valor de `WEB_HOST`):
+
+```bash
+sudo docker compose --project-name happymeal --project-directory /etc/happymeal --env-file /etc/happymeal/runtime.env -f /etc/happymeal/compose.testing.yml ps web
+curl --silent --head https://<dominio>/ | head -n 1
+curl --silent --output /dev/null --write-out "%{http_code}\n" https://<dominio>/api/recipes
+curl --silent --output /dev/null --write-out "%{http_code}\n" https://<dominio>/health
+```
+
+`web` debe aparecer como `healthy`; la segunda orden debe responder `HTTP/2 200` con
+certificado válido; `/api/recipes` debe dar `401` (la API responde por el nombre
+público); `/health` **no** debe llegar a la API (devuelve la página de la aplicación,
+no el estado de la API). Mantener también la comprobación local
+`curl --fail http://127.0.0.1:8091/health`, ya que la API solo es accesible desde el
+servidor; desde otro equipo de la red local el puerto 8091 ya no responde. La prueba
+desde fuera de casa se hace con datos móviles.
+
+### Recuperar un fallo del contenedor web
+
+Si el despliegue termina con `web failed to start` o `web did not become healthy`,
+la API y la base ya están verificadas y `state/current` apunta al commit nuevo; no
+se crea `needs-recovery` y los despliegues posteriores no se bloquean. Queda el
+contenedor `web` anterior o ninguno. Un administrador revisa la causa en el servidor:
+
+```bash
+docker logs --tail 50 happymeal-web-1
+```
+
+(si el nombre difiere, `docker ps -a --filter name=web`). Causas habituales: `WEB_HOST`
+mal escrito, 80 o 443 ocupados, puerto 80 sin redirigir en el router (el certificado
+no se emite) o nombre que no apunta a la IP pública. Corregirla y reintentar con
+**Re-run all jobs** de la misma ejecución (mismo commit): repite el despliegue
+completo, con la copia y las migraciones, que ya están aplicadas, y vuelve a arrancar
+`web`; si se cambió un archivo instalado, reinstalarlo antes con
+`install.sh`. Un fallo al descargar `happymeal-web` (paquete privado) ocurre antes de
+detener la API y se resuelve igual tras hacerlo público.
 
 ## Estado, copias y recuperación
 

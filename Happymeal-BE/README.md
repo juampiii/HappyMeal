@@ -67,7 +67,7 @@ Build both images with `./build.ps1` from PowerShell. It appends the Git short S
 docker compose -f docker-compose.prod.yml up -d
 docker compose -f docker-compose.prod.yml ps -a
 docker compose -f docker-compose.prod.yml logs --tail 50 migrate api
-curl --fail-with-body http://<ip-lan>:8091/health
+curl --fail-with-body http://127.0.0.1:8091/health   # run on the server; see deploy/README.md for the web checks
 ```
 
 The server `.env` must also define `JWT_SIGNING_KEY`, `GOOGLE_CLIENT_ID`, `HOUSEHOLD_MEMBER_1` and `HOUSEHOLD_MEMBER_2` (see [Access settings](#access-settings)); Compose refuses to start without them. The production file uses prebuilt images, publishes the API on port 8091 and keeps PostgreSQL on the internal network. A successful `migrate` container exits with code 0. Keep the deployment folder (Compose project name) unchanged to reuse the database volume.
