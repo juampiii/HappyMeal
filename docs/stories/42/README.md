@@ -3,7 +3,7 @@
 **Issue:** [#42](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/42) · refined story: [story.en.md](story.en.md) ([Spanish](story.es.md))
 **Plan date:** 2026-11-30
 **Plan status:** Agreed (2026-11-30)
-**Story status:** Partial (code merged, deployed and used from a phone; recovery and network checks of step 5 not recorded)
+**Story status:** Closed (2026-11-30)
 **Last review:** 2026-11-30
 **Origin:** Plan made before the work
 
@@ -331,7 +331,7 @@ The original plan stays in the sections above.
 
 ### Final result
 
-Closed on 2026-11-30 for steps 1-4 and the deployment; step 5 is partial. The owner reports that Google sign-in and use of the app from a phone work.
+Closed on 2026-11-30. The owner reports that Google sign-in, use of the app from a phone and the follow-up checks of task #46 all passed.
 
 The recipe book frontend runs in a Caddy container on the homelab, served at
 `https://homepilab-juampi.duckdns.org` with an automatic certificate. The API is reachable
@@ -339,9 +339,7 @@ only through `/api/*` on that address. Pull request [#37](https://github.com/jua
 (merge commit `b98fd53`) deployed on its first run: the `test`, `publish` and `deploy` jobs
 of run 46468887887 succeeded, with no manual recovery.
 
-Not met yet: the plan asks for a record per phone and flow, the recovery checks and a decision
-about #36. The owner reported the phone check in general terms only (no per-phone, per-flow
-record), and the recovery checks are missing, so the story is not closed.
+Evidence for step 5 is the owner's report, not output seen in this closing; no per-phone, per-flow record was kept.
 
 ### Changes from the original plan
 
@@ -370,13 +368,13 @@ firewall drop-ins, Google origin and test users.
 
 Reported by the owner (not recorded per phone or flow): Google sign-in and use of the app from a phone.
 
-Not verified: API port closed to the local network and `http://127.0.0.1:8091/health` on
-the server; firewall rules after a Docker restart; whether the second household member's phone was also checked; recovery after restarting the web container; the localized
-error when the API is down.
+Reported by the owner after the merge (task #46): API port 8091 not reachable from the LAN, `/health` answers on the server, firewall rules survive a Docker restart, the web container comes back after a restart, the localized error appears with the API stopped, and the second phone was checked. I did not see these results myself.
+
+Not verified by this closing: Playwright, .NET and installer tests ran only in the pull request CI.
 
 ### Pending work and limitations
 
-- Recovery checks of step 5 (web container restart, API-down error), the 8091 LAN and firewall checks, and the decision about reactivating #36 from the phone results.
+- Decision about reactivating #36 from the phone results (the owner's report lists no layout problems; decide in #36).
 - Google consent screen is in test mode: "unverified app" warning and authorization expires
   after 7 days.
 - Container runs as root and base images are pinned by tag, not digest (decision 7).

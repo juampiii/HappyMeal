@@ -205,7 +205,7 @@
       "tracker_written": ["comment on #42", "comment on #36"],
       "follow_up_items": ["Task #46 (child of #42): recovery, network checks and second phone"],
       "guides_changed": "none; no stale statements found",
-      "story_state": "left open (status partial)"
+      "story_state": "closed after owner-reported checks of task 46"
     },
     "clean": null
   },
