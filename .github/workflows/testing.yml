@@ -43,6 +43,9 @@ jobs:
           npm run format:check
           npm test -- --watch=false
           npm run build
+      - name: Frontend production image smoke test
+        working-directory: Happymeal-FE
+        run: bash docker/smoke-test.sh
       - name: Frontend browser regression tests (desktop and mobile)
         working-directory: Happymeal-FE
         run: |

@@ -7,10 +7,25 @@ Sign-in with Google is described under Authentication; installable PWA support b
 
 Use Node from `.nvmrc`. Run `npm ci`, then `npm start`. Start the backend separately with `dotnet run --project src/Happymeal.API --urls http://localhost:5094` from `Happymeal-BE`. The development proxy forwards `/api/**` to that local address. No broad CORS policy is needed.
 
-Run `npm test -- --watch=false` and `npm run build` to verify the frontend. The
-production build is ready for the separate packaging delivery. The backend now
+Run `npm test -- --watch=false` and `npm run build` to verify the frontend. The backend now
 requires sign-in for every recipe call, so run it with the authentication settings
-described in the backend README. Shared API-image hosting is not included in this branch.
+described in the backend README.
+
+## Production packaging
+
+`Dockerfile` builds the Angular app (Node from `.nvmrc`) and serves the result with Caddy, so the
+final image holds only the static files and the web server (`docker/Caddyfile`).
+
+- `WEB_HOST`: public host name; Caddy then obtains HTTPS certificates automatically. Empty or `:80` serves plain HTTP on port 80.
+- `GOOGLE_CLIENT_ID`: public Google OAuth client id. At start the entrypoint writes it to `/runtime-config.js`
+  (never cached), so one image works for any client id; see [Authentication](#authentication). Without it, the build-time default applies.
+- Ports 80 and 443 serve the site. Certificates are kept in the `/data` volume; mount it so they survive restarts.
+- `/api/*` is forwarded to a service named `api` on port 8080 (the API's own `/health` is not reachable through the site).
+- The Docker healthcheck uses an internal listener on `127.0.0.1:8081`, which is not published.
+
+Run the smoke test with `bash docker/smoke-test.sh [image-tag]` (Docker required). It builds
+`happymeal-web:smoke` unless a tag is given, starts it next to a stub API and checks routing,
+runtime settings and the healthcheck. CI runs it in the `test` job.
 
 ## Authentication
 
