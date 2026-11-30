@@ -199,7 +199,14 @@
       ],
       "not_checked": "API closed to the LAN on 8091 and http://127.0.0.1:8091/health locally (need server access); Google sign-in from a phone (needs the owner)"
     },
-    "document": null,
+    "document": {
+      "files": ["docs/stories/42/README.md", "docs/stories/42/implementation/state.json"],
+      "pull_request": "https://github.com/juampiii/HappyMeal/pull/38",
+      "tracker_written": ["comment on #42", "comment on #36"],
+      "follow_up_items": ["Task #46 (child of #42): recovery, network checks and second phone"],
+      "guides_changed": "none; no stale statements found",
+      "story_state": "left open (status partial)"
+    },
     "clean": null
   },
   "phase": "wrap-up",
