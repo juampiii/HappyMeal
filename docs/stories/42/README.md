@@ -3,7 +3,7 @@
 **Issue:** [#42](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/42) · refined story: [story.en.md](story.en.md) ([Spanish](story.es.md))
 **Plan date:** 2026-11-30
 **Plan status:** Agreed (2026-11-30)
-**Story status:** Not started
+**Story status:** Closed (2026-11-30)
 **Last review:** 2026-11-30
 **Origin:** Plan made before the work
 
@@ -327,28 +327,80 @@ The verification record in this folder and the updated guides.
 
 ## 6. Story closing
 
-Pending. The original plan stays in the sections above.
+The original plan stays in the sections above.
 
 ### Final result
 
-Pending.
+Closed on 2026-11-30. The owner reports that Google sign-in, use of the app from a phone and the follow-up checks of task #46 all passed.
+
+The recipe book frontend runs in a Caddy container on the homelab, served at
+`https://homepilab-juampi.duckdns.org` with an automatic certificate. The API is reachable
+only through `/api/*` on that address. Pull request [#37](https://github.com/juampiii/HappyMeal/pull/37)
+(merge commit `b98fd53`) deployed on its first run: the `test`, `publish` and `deploy` jobs
+of run 46468887887 succeeded, with no manual recovery.
+
+Evidence for step 5 is the owner's report, not output seen in this closing; no per-phone, per-flow record was kept.
 
 ### Changes from the original plan
 
-Pending.
+No deviations are recorded in `implementation/decisions.md`. Decisions the plan left open
+(see that file, rows 7-10): images pinned to `node:24.16.0-alpine` and `caddy:2.11.4-alpine`,
+container runs as root, a second volume `happymeal-web-config`, the setting named `WEB_HOST`,
+and `docker-compose.prod.yml` left unchanged (plan step 3, "if it applies").
+
+Step 2 expected the first deploy to fail at pull until the package was made public. It did
+not fail; the package was already downloadable by then.
 
 ### Validation performed
 
-Pending.
+Verified (seen in this closing or linked):
+- CI of the merge commit: test, publish and deploy succeeded (run 46468887887).
+- Read-only requests on 2026-11-30: `/` returned 200 with valid TLS; HTTP on port 80
+  returned 308 to HTTPS; `/api/recipes` without a token returned 401; `/health` returned
+  the app page (200, `text/html`), so it is not forwarded to the API.
+- `docker manifest inspect` of `happymeal-web:sha-b98fd53...` works without signing in.
+- Before the merge (pull request description): frontend format check, 98 unit tests and
+  build; the image smoke test; `test-deploy.sh`; independent review per substep and for the
+  whole branch.
+
+Reported in the deploy guide as done by the owner on 2026-11-30: router forwarding of 80/443,
+firewall drop-ins, Google origin and test users.
+
+Reported by the owner (not recorded per phone or flow): Google sign-in and use of the app from a phone.
+
+Reported by the owner after the merge (task #46): API port 8091 not reachable from the LAN, `/health` answers on the server, firewall rules survive a Docker restart, the web container comes back after a restart, the localized error appears with the API stopped, and the second phone was checked. I did not see these results myself.
+
+Not verified by this closing: Playwright, .NET and installer tests ran only in the pull request CI.
 
 ### Pending work and limitations
 
-Pending.
+- Decision about reactivating #36 from the phone results (the owner's report lists no layout problems; decide in #36).
+- Google consent screen is in test mode: "unverified app" warning and authorization expires
+  after 7 days.
+- Container runs as root and base images are pinned by tag, not digest (decision 7).
+- Minor smoke-test review notes accepted unfixed (decision 8).
+- Playwright, .NET and installer tests ran only in the pull request CI.
+- DuckDNS had no AAAA record on the check date; if one appears, certificate validation may
+  fail over IPv6.
+- A web failure after a healthy API exits with an error but does not block later deployments;
+  rerun with the same commit.
 
 ## 7. Final technical reference
 
-Pending. To be completed at closing: files, settings (names and purpose, never values),
-services, checks and links to the current guides.
+- **Files:** `Happymeal-FE/Dockerfile`, `Happymeal-FE/docker/` (Caddy configuration, entrypoint,
+  `smoke-test.sh`), `Happymeal-FE/.dockerignore`, `Happymeal-FE/src/index.html` (script tag for
+  `/runtime-config.js`), `Happymeal-BE/deploy/publish-images.sh`, `compose.testing.yml`,
+  `happymeal-deploy`, `test-deploy.sh`, `.github/workflows/testing.yml`.
+- **Settings (names only):** `WEB_HOST` (public host name; empty serves plain HTTP for tests) and
+  `GOOGLE_CLIENT_ID` (public id, reused from the API) in `/etc/happymeal/runtime.env`.
+- **Image:** `ghcr.io/juampiii/happymeal-web:sha-<commit>`, public.
+- **Volumes:** `happymeal-web-data` (certificates), `happymeal-web-config` (Caddy configuration).
+- **Ports:** 80 and 443 published by `web`; API only on `127.0.0.1:8091`; web internal health
+  listener on `127.0.0.1:8081`.
+- **Guides:** [Happymeal-BE/deploy/README.md](../../../Happymeal-BE/deploy/README.md) (settings,
+  reinstall order, owner steps, checks, web recovery) and `Happymeal-FE/README.md`.
+- **Records:** [operations.md](implementation/operations.md), [decisions.md](implementation/decisions.md),
+  [state.json](implementation/state.json).
 
 ## 8. Keywords
 
