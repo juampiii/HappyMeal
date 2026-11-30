@@ -413,12 +413,11 @@ firewall y los ejecuta el propietario o administrador, no Actions.
    drop-ins de systemd, uno por cada servicio de la tabla del estado actual:
    `/etc/systemd/system/homepilab-firewall.service.d/` y
    `/etc/systemd/system/docker.service.d/`. El repositorio no contiene el texto de esos
-   archivos. Como administrador, leer en el servidor `20-public-ssh.conf` y
-   `41-public-ssh.conf`, duplicar cada uno con nuevos nombres (por ejemplo
-   `21-public-web.conf` y `42-public-web.conf`), cambiar el puerto 22 por 80 y por 443
-   en cada regla (cuatro reglas por archivo: dos puertos por las dos interfaces) y
-   conservar el prefijo `-` de las líneas, que el archivo de Docker lleva para que un
-   fallo no impida arrancarlo. Aplicar:
+   archivos. Como administrador, comprobar en el servidor el contenido real de
+   `20-public-ssh.conf` y `41-public-ssh.conf`, duplicar cada uno con nuevos nombres
+   (por ejemplo `21-public-web.conf` y `42-public-web.conf`) adaptándolo a los puertos
+   80 y 443 y conservar el prefijo `-` de las líneas del archivo de Docker, que lo lleva
+   para que un fallo no impida arrancarlo. Aplicar:
 
    ```bash
    systemctl daemon-reload
@@ -426,10 +425,11 @@ firewall y los ejecuta el propietario o administrador, no Actions.
    iptables -L HPL_INPUT -n --line-numbers
    ```
 
-   Debe haber reglas `ACCEPT tcp dpt:80 ctstate NEW` y `dpt:443` para cada interfaz,
-   además de las del puerto 22. Repetir tras reiniciar Docker (`systemctl restart docker`
-   y de nuevo el listado): si desaparecen, falta o es incorrecto el drop-in de
-   `docker.service.d`, como pasó con SSH.
+   Comprobar el listado y, sobre todo, la accesibilidad externa de los puertos 80 y 443
+   (desde datos móviles) tras aplicarlo y de nuevo tras reiniciar Docker
+   (`systemctl restart docker`). Si los puertos siguen sin responder desde fuera, el
+   administrador debe revisar las cadenas de firewall que Docker usa para los puertos
+   publicados, además de `HPL_INPUT`.
 5. En Google Cloud Console > Credenciales > cliente OAuth web, añadir
    `https://<dominio>` a **Orígenes autorizados de JavaScript** y,
    en la pantalla de consentimiento, revisar que los dos miembros del hogar figuran
@@ -442,19 +442,23 @@ firewall y los ejecuta el propietario o administrador, no Actions.
 Tras el despliegue, desde el servidor (el nombre es el valor de `WEB_HOST`):
 
 ```bash
-sudo docker compose --project-name happymeal --project-directory /etc/happymeal --env-file /etc/happymeal/runtime.env -f /etc/happymeal/compose.testing.yml ps web
+sudo docker inspect -f '{{.State.Health.Status}}' happymeal-web-1
+sudo docker ps --filter name=happymeal-web-1
 curl --silent --head https://<dominio>/ | head -n 1
 curl --silent --output /dev/null --write-out "%{http_code}\n" https://<dominio>/api/recipes
 curl --silent --output /dev/null --write-out "%{http_code}\n" https://<dominio>/health
 ```
 
-`web` debe aparecer como `healthy`; la segunda orden debe responder `HTTP/2 200` con
+El contenedor `web` debe estar `healthy`; la tercera orden debe responder `HTTP/2 200` con
 certificado válido; `/api/recipes` debe dar `401` (la API responde por el nombre
 público); `/health` **no** debe llegar a la API (devuelve la página de la aplicación,
 no el estado de la API). Mantener también la comprobación local
 `curl --fail http://127.0.0.1:8091/health`, ya que la API solo es accesible desde el
 servidor; desde otro equipo de la red local el puerto 8091 ya no responde. La prueba
-desde fuera de casa se hace con datos móviles.
+desde fuera de casa se hace con datos móviles. Las comprobaciones que usan el
+nombre público pueden fallar desde dentro de la red doméstica si el router no admite
+redirección desde la propia red (hairpin NAT); en ese caso, ejecutarlas desde datos
+móviles.
 
 ### Recuperar un fallo del contenedor web
 
