@@ -1,0 +1,195 @@
+{
+  "story": {
+    "id": "42",
+    "title": "Host the recipe book frontend in a Docker container on the server"
+  },
+  "story_doc": "docs/stories/42/README.md",
+  "mode": "sequential",
+  "contract": "",
+  "operations": "docs/stories/42/implementation/operations.md",
+  "permissions": {
+    "commit": true,
+    "push_and_open_pr": true,
+    "cleanup": "local-auto"
+  },
+  "preflight": {
+    "tools": [
+      {
+        "name": "node 24.16.0",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "docker 29.9.3",
+        "status": "ok",
+        "decision": "user started Docker Desktop; local verification allowed"
+      },
+      {
+        "name": "gh",
+        "status": "ok",
+        "decision": ""
+      }
+    ],
+    "external_data": []
+  },
+  "repos": [
+    {
+      "id": "fe",
+      "role": "frontend",
+      "path": "C:/Repos/HappyMeal.worktrees/42",
+      "scope": [
+        "Happymeal-FE/",
+        ".github/workflows/testing.yml"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "npm run build",
+        "unit_tests": "npm test -- --watch=false",
+        "style": "npm run format:check",
+        "e2e_tests": "npm run test:e2e"
+      },
+      "integration_local": "allowed",
+      "plan_steps": [
+        "1"
+      ],
+      "branch": "feature/42-host-frontend-docker",
+      "worktree": "C:/Repos/HappyMeal.worktrees/42",
+      "substeps": [
+        {
+          "id": "S1",
+          "title": "Dockerfile, Caddy config, .dockerignore, index.html script tag, health endpoint",
+          "status": "pass",
+          "commit": "0c3a5ef",
+          "fix_rounds": 0,
+          "review": {
+            "verdict": "pass"
+          }
+        },
+        {
+          "id": "S2",
+          "title": "CI smoke test with stub API and FE README",
+          "status": "pass",
+          "commit": "4e6feba",
+          "fix_rounds": 0,
+          "review": {
+            "verdict": "pass"
+          }
+        }
+      ],
+      "full_review": {
+        "verdict": "fail->fixed",
+        "report": "one major (guide command without HAPPYMEAL_TAG) and minors fixed in 44282bb and operations.md"
+      }
+    },
+    {
+      "id": "iac",
+      "role": "iac",
+      "path": "C:/Repos/HappyMeal.worktrees/42",
+      "scope": [
+        "Happymeal-BE/deploy/",
+        "Happymeal-BE/docker-compose.prod.yml",
+        ".github/workflows/testing.yml"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "style": "bash -n on scripts",
+        "integration_tests": "bash Happymeal-BE/deploy/test-deploy.sh inside the postgres:18-alpine container as in testing.yml"
+      },
+      "integration_local": "allowed",
+      "plan_steps": [
+        "2",
+        "3"
+      ],
+      "substeps": [
+        {
+          "id": "S3",
+          "title": "publish-images.sh builds and pushes happymeal-web; workflow summary",
+          "status": "pass",
+          "commit": "9c9f950",
+          "review": {
+            "verdict": "pass",
+            "note": "test-deploy.sh publish scenarios (expect 2 builds) must be updated in S4"
+          }
+        },
+        {
+          "id": "S4",
+          "title": "compose.testing.yml web service, API on 127.0.0.1, happymeal-deploy, test-deploy.sh",
+          "status": "pass",
+          "commit": "8be624b",
+          "fix_rounds": 1,
+          "review": {
+            "verdict": "pass after fix 2fe1fbb (vacuous ! grep assertions)"
+          }
+        },
+        {
+          "id": "S5",
+          "title": "Deploy guide (reinstall order, WEB_HOST, owner steps 4-5) and docker-compose.prod.yml",
+          "status": "pass",
+          "commit": "f86c40a",
+          "fix_rounds": 0,
+          "review": {
+            "verdict": "pass in full-branch review; fix 44282bb for guide command"
+          }
+        }
+      ]
+    }
+  ],
+  "created": [
+    {
+      "kind": "worktree",
+      "name": "42",
+      "location": "C:/Repos/HappyMeal.worktrees/42",
+      "created_at": "2026-11-30",
+      "how_to_remove": "git worktree remove C:/Repos/HappyMeal.worktrees/42",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/42-host-frontend-docker",
+      "location": "local",
+      "created_at": "2026-11-30",
+      "how_to_remove": "git branch -d feature/42-host-frontend-docker (only after merge)",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "folder",
+      "name": "node_modules, dist, .angular",
+      "location": "C:/Repos/HappyMeal.worktrees/42/Happymeal-FE",
+      "created_at": "2026-11-30",
+      "how_to_remove": "rm -rf (gitignored)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "node:24.16.0-alpine, caddy:2.11.4-alpine",
+      "location": "local Docker",
+      "created_at": "2026-11-30",
+      "how_to_remove": "docker rmi (optional)",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/juampiii/happymeal-api:sha-aaaa... (local, from a failed push attempt)",
+      "location": "local Docker",
+      "created_at": "2026-11-30",
+      "how_to_remove": "docker rmi <tag>; docker rmi happymeal-web:smoke",
+      "cleanup": "auto",
+      "status": "removed"
+    }
+  ],
+  "queue": [],
+  "wrap_up": {
+    "verify_release": null,
+    "document": null,
+    "clean": null
+  },
+  "phase": "wrap-up",
+  "updated": "2026-11-30",
+  "pr": null
+}
