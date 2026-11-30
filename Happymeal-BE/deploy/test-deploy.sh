@@ -40,6 +40,9 @@ reset_case() {
   : > /calls
   echo "$1" > /scenario
 }
+refute() {
+  if "$@"; then echo "Unexpected success: $*" >&2; exit 1; fi
+}
 expect_fail() {
   if /usr/local/sbin/happymeal-deploy "$@" >/test-output 2>&1; then
     echo 'Expected deployment failure' >&2; exit 1
@@ -77,7 +80,7 @@ for scenario in web-up-fail web-unhealthy; do
   grep -q 'rerun the same commit' /test-output
   [[ -f /var/lib/happymeal-deploy/state/current ]]
   [[ ! -f /var/lib/happymeal-deploy/state/needs-recovery ]]
-  ! grep -q '^start ' /calls
+  refute grep -q '^start ' /calls
   # The same commit and run can be retried, and later runs are not blocked.
   echo success > /scenario
   /usr/local/sbin/happymeal-deploy "$sha" 1 >/test-output
@@ -89,18 +92,18 @@ done
 reset_case web-image-missing
 expect_fail "$sha" 1
 grep -q ' pull api migrate web$' /calls
-! grep -q ' stop ' /calls
+refute grep -q ' stop ' /calls
 echo 'PASS: missing web image does not stop API'
 
 reset_case pull-fail
 expect_fail "$sha" 1
-! grep -q ' stop ' /calls
+refute grep -q ' stop ' /calls
 echo 'PASS: failed download does not stop API'
 
 reset_case backup-fail
 expect_fail "$sha" 1
 grep -q '^start previous-container$' /calls
-! grep -q ' run --rm' /calls
+refute grep -q ' run --rm' /calls
 [[ ! -f /var/lib/happymeal-deploy/state/needs-recovery ]]
 echo 'PASS: failed backup restarts previous API without migrations'
 
@@ -108,7 +111,7 @@ for scenario in migration-fail health-fail; do
   reset_case "$scenario"
   expect_fail "$sha" 1
   [[ -f /var/lib/happymeal-deploy/state/needs-recovery ]]
-  ! grep -q '^start ' /calls
+  refute grep -q '^start ' /calls
   : > /calls
   expect_fail "$sha" 2
   [[ ! -s /calls ]]
@@ -156,17 +159,17 @@ for scenario in missing partial existing; do
   case "$scenario" in
     missing)
       [[ $count == 3 ]]
-      grep '^buildx build ' /publish-calls | grep -q 'happymeal-web:.* /*Happymeal-FE$'
-      [[ $(grep '^buildx build ' /publish-calls | grep -c ' /*Happymeal-BE$') == 2 ]] ;;
+      grep '^buildx build ' /publish-calls | grep -q 'happymeal-web:.* [^ ]*/Happymeal-FE$'
+      [[ $(grep '^buildx build ' /publish-calls | grep -c ' [^ ]*/Happymeal-BE$') == 2 ]] ;;
     partial)
       [[ $count == 2 ]]
-      grep '^buildx build ' /publish-calls | grep -q 'happymeal-migrate:.* /*Happymeal-BE$'
-      grep '^buildx build ' /publish-calls | grep -q 'happymeal-web:.* /*Happymeal-FE$' ;;
+      grep '^buildx build ' /publish-calls | grep -q 'happymeal-migrate:.* [^ ]*/Happymeal-BE$'
+      grep '^buildx build ' /publish-calls | grep -q 'happymeal-web:.* [^ ]*/Happymeal-FE$' ;;
     existing) [[ $count == 0 ]] ;;
   esac
 done
 echo unavailable > /publish-scenario
 : > /publish-calls
 if bash /source/publish-images.sh "$sha" >/test-output 2>&1; then exit 1; fi
-! grep -q '^buildx build ' /publish-calls
+refute grep -q '^buildx build ' /publish-calls
 echo 'PASS: publication preserves commit tags, retries partial uploads and fails closed on registry errors'

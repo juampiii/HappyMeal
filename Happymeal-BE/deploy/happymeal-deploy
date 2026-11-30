@@ -93,7 +93,7 @@ compose up -d --no-deps --pull never web || {
 }
 web_ready=false
 for ((attempt=0; attempt<30; attempt++)); do
-  web_id=$(compose ps -q web)
+  web_id=$(compose ps -q web) || web_id=
   if [[ -n $web_id && $(docker inspect -f '{{.State.Health.Status}}' "$web_id") == healthy ]]; then
     web_ready=true; break
   fi
