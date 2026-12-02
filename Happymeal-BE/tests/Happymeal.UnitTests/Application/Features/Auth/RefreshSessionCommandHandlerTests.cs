@@ -119,7 +119,7 @@ public class RefreshSessionCommandHandlerTests
         result.Error.Code.Should().Be(AuthErrorCodes.NotMember);
         token.UsedOn.Should().BeNull();
         _support.RefreshTokens.Tokens.Should().ContainSingle();
-        _support.AccessTokenIssuer.DidNotReceiveWithAnyArgs().Issue(default, default!);
+        _support.AccessTokenIssuer.DidNotReceiveWithAnyArgs().Issue(default, default!, default);
     }
 
     [Fact]

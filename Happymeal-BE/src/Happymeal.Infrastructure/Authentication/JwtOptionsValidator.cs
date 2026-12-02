@@ -1,6 +1,5 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using System.Text;
 
 namespace Happymeal.Infrastructure.Authentication;
 
@@ -18,14 +17,13 @@ internal sealed class JwtOptionsValidator(IHostEnvironment environment) : IValid
         }
 
         var failures = new List<string>();
-        var keyName = $"{JwtOptions.SectionName}:{nameof(JwtOptions.SigningKey)}";
-        if (string.IsNullOrWhiteSpace(options.SigningKey))
+        if (JwtSigningKey.TryImport(options.PrivateKey, out var key, out var keyFailure))
         {
-            failures.Add($"'{keyName}' is not configured. Set it to a random secret of at least {JwtOptions.MinimumSigningKeyBytes} bytes.");
+            key.Dispose();
         }
-        else if (Encoding.UTF8.GetByteCount(options.SigningKey) < JwtOptions.MinimumSigningKeyBytes)
+        else
         {
-            failures.Add($"'{keyName}' must be at least {JwtOptions.MinimumSigningKeyBytes} bytes long.");
+            failures.Add(keyFailure);
         }
 
         if (string.IsNullOrWhiteSpace(options.Issuer))

@@ -2,9 +2,13 @@ using Happymeal.API.Dtos;
 using Happymeal.Application.Features.Auth;
 using Happymeal.Domain;
 using Happymeal.Domain.Params;
+using Happymeal.Infrastructure.Authentication;
 using Happymeal.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.JsonWebTokens;
 using System.Net;
+using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text.Json;
 
@@ -118,6 +122,72 @@ public class AuthEndpointsTests(HappymealApiFactory factory) : TestBase(factory)
         (await ReadCodeAsync(reuse)).Should().Be("auth.invalidRefreshToken");
         var newRefresh = await Client.PostAsJsonAsync(RefreshRoute, new RefreshSessionRequestDto(renewed.RefreshToken), CancellationToken);
         newRefresh.StatusCode.Should().Be(HttpStatusCode.OK);
+    }
+
+    private async Task AssertSessionTokenAsync(SessionDto session)
+    {
+        var member = await QueryAsync(db => db.HouseholdMembers.SingleAsync(CancellationToken));
+        var signingKey = Factory.Services.GetRequiredService<JwtSigningKey>();
+        var jwt = new JsonWebToken(session.AccessToken);
+        jwt.Alg.Should().Be("ES256");
+        jwt.Kid.Should().Be(signingKey.KeyId);
+        jwt.GetClaim("sub").Value.Should().Be(member.Id.ToString());
+        jwt.GetClaim("email").Value.Should().Be(member.Email);
+        jwt.GetClaim("household_id").Value.Should().Be(Domain.Household.DefaultId.ToString());
+    }
+
+    [Fact]
+    public async Task ExchangeGoogleTokenAsync_WhenAccountIsMember_ShouldReturnAnEs256TokenWithTheHousehold()
+    {
+        // Act
+        var session = await SignInAsync();
+
+        // Assert
+        await AssertSessionTokenAsync(session);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_WhenTokenIsActive_ShouldReturnAnEs256TokenWithTheHousehold()
+    {
+        // Arrange
+        var session = await SignInAsync();
+
+        // Act
+        var refresh = await Client.PostAsJsonAsync(RefreshRoute, new RefreshSessionRequestDto(session.RefreshToken), CancellationToken);
+
+        // Assert
+        refresh.StatusCode.Should().Be(HttpStatusCode.OK);
+        var renewed = (await refresh.Content.ReadFromJsonAsync<SessionDto>(CancellationToken))!;
+        await AssertSessionTokenAsync(renewed);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_WhenRefreshTokenWasStoredBeforeTheKeyChange_ShouldReturnANewSession()
+    {
+        // Arrange: only what the database keeps from an earlier sign-in. No access token survives the change.
+        const string storedRefreshToken = "refresh-token-issued-before-es256";
+        var member = HouseholdMember.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new HouseholdMemberParams("ana@example.com")).Value;
+        await SeedAsync(db => db.HouseholdMembers.AddAsync(member, CancellationToken).AsTask());
+        var refreshToken = RefreshToken.Issue(
+            Guid.CreateVersion7(),
+            member.Id,
+            RefreshTokenSecret.Hash(storedRefreshToken),
+            "Ana",
+            DateTimeOffset.UtcNow.AddDays(30));
+        await SeedAsync(db => db.RefreshTokens.AddAsync(refreshToken, CancellationToken).AsTask());
+
+        // Act
+        var refresh = await Client.PostAsJsonAsync(RefreshRoute, new RefreshSessionRequestDto(storedRefreshToken), CancellationToken);
+
+        // Assert
+        refresh.StatusCode.Should().Be(HttpStatusCode.OK);
+        var session = (await refresh.Content.ReadFromJsonAsync<SessionDto>(CancellationToken))!;
+        session.RefreshToken.Should().NotBe(storedRefreshToken);
+        await AssertSessionTokenAsync(session);
+        using var request = new HttpRequestMessage(HttpMethod.Get, "api/recipes");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", session.AccessToken);
+        var recipes = await Client.SendAsync(request, CancellationToken);
+        recipes.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
     [Fact]
