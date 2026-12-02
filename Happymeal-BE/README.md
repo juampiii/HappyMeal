@@ -12,9 +12,17 @@ The API requires sign-in with Google and only lets household members in. It does
 
 | Variable | Configuration key | What it is |
 |---|---|---|
-| `JWT_SIGNING_KEY` | `Authentication:Jwt:SigningKey` | Random secret of at least 32 bytes that signs the API's access tokens. Generate one with `openssl rand -base64 48`. |
+| `JWT_PRIVATE_KEY` | `Authentication:Jwt:PrivateKey` | EC P-256 private key that signs the API's access tokens (ES256): PKCS#8 DER, base64, on one line. Generate it with the command below. |
 | `GOOGLE_CLIENT_ID` | `Authentication:Google:ClientId` | OAuth client id of the Google web application. Google ID tokens must be issued for it. |
 | `HOUSEHOLD_MEMBER_1`, `HOUSEHOLD_MEMBER_2` | `Household:Members:0`, `Household:Members:1` | Google account emails allowed to sign in. |
+
+Generate the key in Bash (Git Bash on Windows) and put the output after `JWT_PRIVATE_KEY=` in `.env`:
+
+```bash
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt -outform DER | base64 -w0
+```
+
+Outside the `Testing` environment the API also does not start when the value is not a P-256 private key. `JWT_SIGNING_KEY` is no longer read; an existing `.env` needs `JWT_PRIVATE_KEY`. For the testing server, see [the deployment guide](deploy/README.md#clave-de-firma-de-las-sesiones) (release order and key replacement).
 
 Never commit real values.
 
@@ -40,14 +48,14 @@ Requires .NET SDK 10.0.400 or later and Docker. Start only PostgreSQL and pass t
 docker compose up -d postgres
 $dbPassword = Read-Host 'POSTGRES_PASSWORD from .env'
 $env:ConnectionStrings__Happymeal = "Host=localhost;Port=5432;Database=happymeal;Username=happymeal;Password=$dbPassword"
-$env:Authentication__Jwt__SigningKey = '<random secret of at least 32 bytes>'
+$env:Authentication__Jwt__PrivateKey = '<output of the key generation command>'
 $env:Authentication__Google__ClientId = '<google-oauth-client-id>'
 $env:Household__Members__0 = 'first.member@example.com'
 $env:Household__Members__1 = 'second.member@example.com'
 dotnet run --project src/Happymeal.API
 ```
 
-In Bash use `export Authentication__Jwt__SigningKey=...` and the same names. The project has no user-secrets store; use environment variables as shown.
+In Bash use `export Authentication__Jwt__PrivateKey=...` and the same names. The project has no user-secrets store; use environment variables as shown.
 
 In Development the API applies migrations at startup.
 
@@ -70,7 +78,7 @@ docker compose -f docker-compose.prod.yml logs --tail 50 migrate api
 curl --fail-with-body http://127.0.0.1:8091/health   # run on the server; see deploy/README.md for the web checks
 ```
 
-The server `.env` must also define `JWT_SIGNING_KEY`, `GOOGLE_CLIENT_ID`, `HOUSEHOLD_MEMBER_1` and `HOUSEHOLD_MEMBER_2` (see [Access settings](#access-settings)); Compose refuses to start without them. The production file uses prebuilt images, publishes the API on port 8091 and keeps PostgreSQL on the internal network. A successful `migrate` container exits with code 0. Keep the deployment folder (Compose project name) unchanged to reuse the database volume.
+The server `.env` must also define `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `HOUSEHOLD_MEMBER_1` and `HOUSEHOLD_MEMBER_2` (see [Access settings](#access-settings)); Compose refuses to start without them. The production file uses prebuilt images, publishes the API on port 8091 and keeps PostgreSQL on the internal network. A successful `migrate` container exits with code 0. Keep the deployment folder (Compose project name) unchanged to reuse the database volume.
 
 See the [build and deployment guide](docs/learning/02-docker-compose-build-and-deploy.md#deploy-by-hand-to-the-debian-server) for image transfer, backups, migration checks and rollback.
 
@@ -81,13 +89,17 @@ See the [build and deployment guide](docs/learning/02-docker-compose-build-and-d
 | POST | `/api/auth/google` | 200 session, 400, 401, 403 |
 | POST | `/api/auth/refresh` | 200 session, 400, 401, 403 |
 | POST | `/api/auth/sign-out` | 204, 400 |
+| GET | `/.well-known/openid-configuration` | 200 discovery document |
+| GET | `/.well-known/jwks.json` | 200 public key set |
 | GET | `/api/recipes` | 200 list, 401, 403 |
 | GET | `/api/recipes/{id}` | 200, 401, 403, 404 |
 | POST | `/api/recipes` | 201, 400, 401, 403 |
 | PUT | `/api/recipes/{id}` | 200, 400, 401, 403, 404 |
 | DELETE | `/api/recipes/{id}` | 204, 401, 403, 404 |
 
-`/api/auth/*` and `/health` are anonymous. Every `/api/recipes/**` call needs `Authorization: Bearer <accessToken>`: 401 means missing or invalid token, 403 means the account is not a household member. See [API error codes](docs/api-error-codes.md).
+`/api/auth/*`, `/health` and the two `/.well-known` key documents are anonymous. The key documents let other services check sessions; the public web address does not forward them to the API. Every `/api/recipes/**` call needs `Authorization: Bearer <accessToken>`: 401 means missing or invalid token, 403 means the account is not a household member. See [API error codes](docs/api-error-codes.md).
+
+Recipes belong to the household: each recipe route only works on the recipes of the caller's household, a recipe of another household answers 404, and recipe names are unique within a household.
 
 Create, update, publish and hide raise `RecipeCreatedDomainEvent`,
 `RecipeUpdatedDomainEvent`, `RecipePublishedDomainEvent` and `RecipeHiddenDomainEvent`.

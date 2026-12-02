@@ -2,36 +2,31 @@ using Happymeal.Infrastructure.Authentication;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using System.Text;
 
 namespace Happymeal.UnitTests.Infrastructure.Authentication;
 
 public class AccessTokenIssuerTests
 {
-    private const string SigningKey = "unit-test-signing-key-with-at-least-32-bytes";
     private static readonly DateTimeOffset Now = new(2026, 11, 29, 10, 0, 0, TimeSpan.Zero);
 
-    private static AccessTokenIssuer CreateIssuer(string signingKey = SigningKey, int minutes = 15)
-    {
-        var options = new JwtOptions
-        {
-            SigningKey = signingKey,
-            Issuer = "happymeal-test",
-            Audience = "happymeal-test-clients",
-            AccessTokenMinutes = minutes
-        };
-        return new AccessTokenIssuer(Options.Create(options), new FixedTimeProvider(Now));
-    }
-
     [Fact]
-    public async Task Issue_ShouldSignAValidTokenWithSubEmailAndExpiry()
+    public async Task Issue_ShouldSignAValidEs256TokenWithKeyIdMemberHouseholdAndExpiry()
     {
         // Arrange
         var memberId = Guid.CreateVersion7();
-        var sut = CreateIssuer();
+        var householdId = Guid.CreateVersion7();
+        var options = Options.Create(new JwtOptions
+        {
+            PrivateKey = TestKeys.CreatePrivateKey(),
+            Issuer = "happymeal-test",
+            Audience = "happymeal-test-clients",
+            AccessTokenMinutes = 15
+        });
+        using var signingKey = new JwtSigningKey(options);
+        var sut = new AccessTokenIssuer(options, new FixedTimeProvider(Now), signingKey);
 
         // Act
-        var token = sut.Issue(memberId, "ana@example.com");
+        var token = sut.Issue(memberId, "ana@example.com", householdId);
 
         // Assert
         token.ExpiresAt.Should().Be(Now.AddMinutes(15));
@@ -39,35 +34,20 @@ public class AccessTokenIssuerTests
         {
             ValidIssuer = "happymeal-test",
             ValidAudience = "happymeal-test-clients",
-            IssuerSigningKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(SigningKey)),
-            ValidAlgorithms = [SecurityAlgorithms.HmacSha256],
+            IssuerSigningKey = signingKey.PublicKey,
+            ValidAlgorithms = [SecurityAlgorithms.EcdsaSha256],
             ValidateLifetime = false
         });
         validation.IsValid.Should().BeTrue();
         var jwt = (JsonWebToken)validation.SecurityToken;
+        jwt.Alg.Should().Be("ES256");
+        jwt.Kid.Should().Be(signingKey.KeyId);
         jwt.GetClaim("sub").Value.Should().Be(memberId.ToString());
         jwt.GetClaim("email").Value.Should().Be("ana@example.com");
+        jwt.GetClaim("household_id").Value.Should().Be(householdId.ToString());
+        jwt.IssuedAt.Should().Be(Now.UtcDateTime);
+        jwt.ValidFrom.Should().Be(Now.UtcDateTime);
         jwt.ValidTo.Should().Be(Now.AddMinutes(15).UtcDateTime);
-    }
-
-    [Fact]
-    public void Constructor_WhenSigningKeyIsTooShort_ShouldFailClearly()
-    {
-        // Act
-        var create = () => CreateIssuer("too-short");
-
-        // Assert
-        create.Should().Throw<InvalidOperationException>().WithMessage("*Authentication:Jwt:SigningKey*32 bytes*");
-    }
-
-    [Fact]
-    public void Constructor_WhenSigningKeyIsMissing_ShouldFailClearly()
-    {
-        // Act
-        var create = () => CreateIssuer(string.Empty);
-
-        // Assert
-        create.Should().Throw<InvalidOperationException>().WithMessage("*Authentication:Jwt:SigningKey*");
     }
 
     private sealed class FixedTimeProvider(DateTimeOffset now) : TimeProvider

@@ -24,7 +24,7 @@ services:
     image: ghcr.io/juampiii/happymeal-api:${HAPPYMEAL_TAG:?Commit tag required}
     environment:
       ConnectionStrings__Happymeal: "Host=postgres;Port=5432;Database=happymeal;Username=happymeal;Password=${POSTGRES_PASSWORD}"
-      Authentication__Jwt__SigningKey: ${JWT_SIGNING_KEY:?Set JWT_SIGNING_KEY to a random secret of at least 32 bytes}
+      Authentication__Jwt__PrivateKey: ${JWT_PRIVATE_KEY:?Set JWT_PRIVATE_KEY to an EC P-256 private key (PKCS#8 DER, base64, one line)}
       Authentication__Google__ClientId: ${GOOGLE_CLIENT_ID:?Set GOOGLE_CLIENT_ID to the Google OAuth client id}
       Household__Members__0: ${HOUSEHOLD_MEMBER_1:?Set HOUSEHOLD_MEMBER_1 to a household member Google email}
       Household__Members__1: ${HOUSEHOLD_MEMBER_2:?Set HOUSEHOLD_MEMBER_2 to a household member Google email}

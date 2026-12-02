@@ -15,11 +15,11 @@ WebApplication.CreateBuilder
   -> Run
 ```
 
-There is no Aspire, no ServiceDefaults and no MigrationService. Logging is the default ASP.NET Core logging. There is no authentication yet (`// TODO` in `ApiServiceExtensions`).
+There is no Aspire, no ServiceDefaults and no MigrationService. Logging is the default ASP.NET Core logging. Authentication is JWT bearer. The API signs access tokens with ES256 using `Authentication:Jwt:PrivateKey` (EC P-256, PKCS#8 DER, base64) and accepts no other algorithm; outside the `Testing` environment it does not start without a valid key. The anonymous `/.well-known/openid-configuration` and `/.well-known/jwks.json` publish the public key, so other services can check sessions without being able to create them. Caddy forwards only `/api/*`, so they are not public.
 
 ## Local Development
 
-1. Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD` and `HAPPYMEAL_TAG`.
+1. Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`, `HAPPYMEAL_TAG` and the access settings, including `JWT_PRIVATE_KEY` (see the [backend README](../../../README.md#access-settings)).
 2. `docker compose up -d --build` starts PostgreSQL 18, runs the one-shot `migrate` service, then starts the API at `http://localhost:8080`. PostgreSQL is also published on `localhost:5432` (container `happymeal-postgres`, database `happymeal`, named volume `happymeal-postgres-data`).
 3. To use the local SDK instead, start only `docker compose up -d postgres`, set `ConnectionStrings__Happymeal` for `Host=localhost` with the password from `.env`, and run `dotnet run --project src/Happymeal.API`. The .NET process does not load `.env`. In Development it applies pending migrations at startup.
 4. Scalar UI: `/scalar/v1`. OpenAPI document: `/openapi/v1.json`. Both are Development-only. Health: `/health` (includes a DbContext check). The container uses Production by default; check `/health` and `/api/recipes` there.
@@ -34,8 +34,8 @@ Compose reads the database password from `.env`; the password in `appsettings.De
 - `AddDbContext<HappymealDbContext>` is scoped, with retries on (`EnableRetryOnFailure`) and the `AuditableInterceptor`. The outbox dispatcher creates its own scope per batch.
 - `OnModelCreating` configures the audit columns of every `IAuditable` entity (`CreatedBy` required, both user columns max `IAuditable.UserMaxLength`).
 - Recipe names use the `happymeal_recipe_name` ICU collation (`und-u-ks-level1`,
-  non-deterministic) and a partial unique index on `Name` for visible recipes
-  (`IsHidden = FALSE`). Hidden recipes release their name. Trim names in Domain and compare
+  non-deterministic) and a partial unique index on `(HouseholdId, Name)` for visible recipes
+  (`IsHidden = FALSE`), so names are unique per household. Hidden recipes release their name. Trim names in Domain and compare
   them directly in SQL; there is no derived name key. PostgreSQL 18 supports `LIKE`
   with this collation, but not `ILIKE`. Other text columns retain their own collation.
 - The migration role needs `CREATE` on `public` for the recipe collation (the

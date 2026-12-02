@@ -68,7 +68,7 @@ public class UnitOfMeasureTests
             Ingredients: [new("Salt", Unit: "cucharadita")]);
 
         // Act
-        var result = Recipe.Create(Guid.NewGuid(), parameters);
+        var result = Recipe.Create(Guid.NewGuid(), Household.DefaultId, parameters);
 
         // Assert
         result.IsSuccess.Should().BeTrue();
@@ -86,7 +86,7 @@ public class UnitOfMeasureTests
             Ingredients: [new("Salt", Quantity: 2m)]);
 
         // Act
-        var result = Recipe.Create(Guid.NewGuid(), parameters);
+        var result = Recipe.Create(Guid.NewGuid(), Household.DefaultId, parameters);
 
         // Assert
         result.IsSuccess.Should().BeTrue();

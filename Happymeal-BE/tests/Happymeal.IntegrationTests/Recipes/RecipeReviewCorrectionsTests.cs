@@ -18,7 +18,7 @@ public class RecipeReviewCorrectionsTests(HappymealApiFactory factory) : TestBas
     public async Task CreateAsync_WhenPublishedRecipeWasHidden_ShouldReuseNameAndKeepOriginalAccessible()
     {
         // Arrange
-        var original = Recipe.Create(Guid.CreateVersion7(), new RecipeParams(
+        var original = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams(
             Name: "TÓRTILLA",
             Ingredients: [new("Egg")],
             Steps: ["Cook"])).Value;
@@ -48,10 +48,10 @@ public class RecipeReviewCorrectionsTests(HappymealApiFactory factory) : TestBas
     public async Task SaveAsync_WhenHiddenNameIsReusedWithoutPrecheck_ShouldAllowOnlyOneVisibleRecipe()
     {
         // Arrange
-        var hidden = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("SÓPA")).Value;
+        var hidden = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams("SÓPA")).Value;
         hidden.Hide();
         await SeedAsync(db => db.Recipes.AddAsync(hidden, CancellationToken).AsTask());
-        var visible = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("sopa")).Value;
+        var visible = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams("sopa")).Value;
 
         // Act: bypass the repository name precheck to exercise the partial index.
         await SeedAsync(db => db.Recipes.AddAsync(visible, CancellationToken).AsTask());

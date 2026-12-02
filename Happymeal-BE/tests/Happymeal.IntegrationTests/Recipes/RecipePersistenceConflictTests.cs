@@ -20,10 +20,11 @@ public class RecipePersistenceConflictTests(HappymealApiFactory factory) : TestB
     {
         // Arrange: bypass prechecks so the database constraint determines the result.
         var cancellationToken = TestContext.Current.CancellationToken;
-        var original = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("Soup")).Value;
+        var original = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams("Soup")).Value;
         await SeedAsync(db => db.Recipes.AddAsync(original, cancellationToken).AsTask());
         var candidate = Recipe.Create(
             duplicateId ? original.Id : Guid.CreateVersion7(),
+            Domain.Household.DefaultId,
             new RecipeParams(duplicateId ? "Salad" : "SÓUP")).Value;
         using var scope = Factory.Services.CreateScope();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();

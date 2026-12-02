@@ -162,8 +162,8 @@ public class RecipeLifecycleTests(HappymealApiFactory factory) : TestBase(factor
         using var publishingScope = Factory.Services.CreateScope();
         var editingUnitOfWork = editingScope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var publishingUnitOfWork = publishingScope.ServiceProvider.GetRequiredService<IUnitOfWork>();
-        var recipeToEdit = (await editingUnitOfWork.RecipeRepository.GetAsync(draft.Id, CancellationToken))!;
-        var recipeToPublish = (await publishingUnitOfWork.RecipeRepository.GetAsync(draft.Id, CancellationToken))!;
+        var recipeToEdit = (await editingUnitOfWork.RecipeRepository.GetAsync(Domain.Household.DefaultId, draft.Id, CancellationToken))!;
+        var recipeToPublish = (await publishingUnitOfWork.RecipeRepository.GetAsync(Domain.Household.DefaultId, draft.Id, CancellationToken))!;
         var editedContent = new RecipeParams(
             Name: editedName,
             Ingredients: [new("Changed ingredient")],

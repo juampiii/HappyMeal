@@ -42,6 +42,7 @@ public static class ApiServiceExtensions
             services.AddOpenApi();
             services.AddHttpContextAccessor();
             services.AddScoped<ICurrentUser, HttpCurrentUser>();
+            services.AddScoped<ICurrentHousehold, HttpCurrentHousehold>();
 
             services.AddSingleton<IConfigureOptions<JwtBearerOptions>, ConfigureJwtBearerOptions>();
             services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer();

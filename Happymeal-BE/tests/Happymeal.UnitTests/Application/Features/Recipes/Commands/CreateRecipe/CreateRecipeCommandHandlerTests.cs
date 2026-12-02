@@ -9,14 +9,17 @@ namespace Happymeal.UnitTests.Application.Features.Recipes.Commands.CreateRecipe
 
 public class CreateRecipeCommandHandlerTests
 {
+    private static readonly Guid HouseholdId = Guid.CreateVersion7();
     private readonly IUnitOfWork _unitOfWork;
     private readonly CreateRecipeFeature.Handler _sut;
 
     public CreateRecipeCommandHandlerTests()
     {
         _unitOfWork = Substitute.For<IUnitOfWork>();
+        var currentHousehold = Substitute.For<ICurrentHousehold>();
+        currentHousehold.GetIdAsync(Arg.Any<CancellationToken>()).Returns(HouseholdId);
         _unitOfWork.TrySaveEntitiesAsync(Arg.Any<CancellationToken>()).Returns(Result.Success(true));
-        _sut = new CreateRecipeFeature.Handler(_unitOfWork);
+        _sut = new CreateRecipeFeature.Handler(_unitOfWork, currentHousehold);
     }
 
     [Fact]

@@ -35,10 +35,10 @@ and 20 distinct nonempty tags (names up to 50). Limit the incoming tag list to 1
 entries before ignoring blanks or duplicates. Keep limits as named constants.
 Domain validation measures the trimmed text which will actually be stored.
 
-Hiding a recipe releases its name. Visible names remain unique under the recipe
-collation, enforced by both the repository precheck and a partial unique index
-excluding hidden rows. Hidden recipes remain accessible by ID. `Version` stays 1
-until creating a new version is implemented; draft edits do not increment it.
+Every recipe belongs to one household. Hiding a recipe releases its name. Visible
+names remain unique within a household under the recipe collation, enforced by both
+the repository precheck and a partial unique index excluding hidden rows. Hidden
+recipes remain accessible by ID. `Version` stays 1 until creating a new version is implemented; draft edits do not increment it.
 
 ## Persistence should follow the domain clearly
 

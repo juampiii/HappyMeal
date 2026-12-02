@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection.Extensions;
 using Npgsql;
 using Respawn;
 using System.Data.Common;
+using System.Security.Cryptography;
 using Testcontainers.PostgreSql;
 
 namespace Happymeal.IntegrationTests.Infrastructure;
@@ -16,7 +17,8 @@ namespace Happymeal.IntegrationTests.Infrastructure;
 /// <summary>Boots the API against a real PostgreSQL container. One instance is shared by the whole test collection.</summary>
 public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
 {
-    public const string JwtSigningKey = "integration-tests-signing-key-at-least-48-bytes-long-for-hs384";
+    /// <summary>Generated for each test run, in the format of the setting. No private key is committed.</summary>
+    public static readonly string JwtPrivateKey = GeneratePrivateKey();
 
     private readonly PostgreSqlContainer _postgresContainer = new PostgreSqlBuilder("postgres:18-alpine")
         .WithDatabase("happymeal")
@@ -41,7 +43,8 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
         {
             DbAdapter = DbAdapter.Postgres,
             SchemasToInclude = [HappymealDbContext.Schema],
-            TablesToIgnore = ["__EFMigrationsHistory"]
+            // The migration inserts the single household, so its table is cleaned by hand.
+            TablesToIgnore = ["__EFMigrationsHistory", "Households"]
         });
     }
 
@@ -49,10 +52,20 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
     public string CreateAccessToken(string email, Guid? memberId = null)
     {
         var issuer = Services.GetRequiredService<IAccessTokenIssuer>();
-        return issuer.Issue(memberId ?? Guid.CreateVersion7(), email).Value;
+        return issuer.Issue(memberId ?? Guid.CreateVersion7(), email, Domain.Household.DefaultId).Value;
     }
 
-    public Task ResetDatabaseAsync() => _respawner.ResetAsync(_respawnConnection);
+    public async Task ResetDatabaseAsync()
+    {
+        await _respawner.ResetAsync(_respawnConnection);
+
+        // Keeps the household inserted by the migration and removes the ones added by a test.
+        await using var command = _respawnConnection.CreateCommand();
+        command.CommandText = $"""
+            DELETE FROM "{HappymealDbContext.Schema}"."Households" WHERE "Id" <> '{Domain.Household.DefaultId}'
+            """;
+        await command.ExecuteNonQueryAsync();
+    }
 
     public override async ValueTask DisposeAsync()
     {
@@ -61,13 +74,19 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
         await base.DisposeAsync();
     }
 
+    private static string GeneratePrivateKey()
+    {
+        using var key = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        return Convert.ToBase64String(key.ExportPkcs8PrivateKey());
+    }
+
     protected override void ConfigureWebHost(IWebHostBuilder builder)
     {
         builder.UseEnvironment("Testing");
         builder.UseSetting(
             $"ConnectionStrings:{ServiceExtensions.ConnectionStringName}",
             _postgresContainer.GetConnectionString());
-        builder.UseSetting("Authentication:Jwt:SigningKey", JwtSigningKey);
+        builder.UseSetting("Authentication:Jwt:PrivateKey", JwtPrivateKey);
         builder.UseSetting("Authentication:Jwt:Issuer", "happymeal-tests");
         builder.UseSetting("Authentication:Jwt:Audience", "happymeal-tests");
         builder.ConfigureServices(services =>

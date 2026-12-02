@@ -24,6 +24,36 @@ namespace Happymeal.Infrastructure.Database.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Happymeal.Domain.Household", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("CreatedBy")
+                        .IsRequired()
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateTimeOffset>("CreatedOn")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("ModifiedBy")
+                        .HasMaxLength(256)
+                        .HasColumnType("character varying(256)");
+
+                    b.Property<DateTimeOffset?>("ModifiedOn")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("character varying(100)");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("Households", "Happymeal");
+                });
+
             modelBuilder.Entity("Happymeal.Domain.HouseholdMember", b =>
                 {
                     b.Property<Guid>("Id")
@@ -42,6 +72,9 @@ namespace Happymeal.Infrastructure.Database.Migrations
                         .HasMaxLength(254)
                         .HasColumnType("character varying(254)");
 
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
                     b.Property<string>("ModifiedBy")
                         .HasMaxLength(256)
                         .HasColumnType("character varying(256)");
@@ -53,6 +86,8 @@ namespace Happymeal.Infrastructure.Database.Migrations
 
                     b.HasIndex("Email")
                         .IsUnique();
+
+                    b.HasIndex("HouseholdId");
 
                     b.ToTable("HouseholdMembers", "Happymeal");
                 });
@@ -73,6 +108,9 @@ namespace Happymeal.Infrastructure.Database.Migrations
                     b.Property<string>("Description")
                         .HasMaxLength(2000)
                         .HasColumnType("character varying(2000)");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
 
                     b.Property<bool>("IsHidden")
                         .HasColumnType("boolean");
@@ -110,7 +148,7 @@ namespace Happymeal.Infrastructure.Database.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("Name")
+                    b.HasIndex("HouseholdId", "Name")
                         .IsUnique()
                         .HasFilter("\"IsHidden\" = FALSE");
 
@@ -218,8 +256,23 @@ namespace Happymeal.Infrastructure.Database.Migrations
                     b.ToTable("OutboxMessages", "Happymeal");
                 });
 
+            modelBuilder.Entity("Happymeal.Domain.HouseholdMember", b =>
+                {
+                    b.HasOne("Happymeal.Domain.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
             modelBuilder.Entity("Happymeal.Domain.Recipe", b =>
                 {
+                    b.HasOne("Happymeal.Domain.Household", null)
+                        .WithMany()
+                        .HasForeignKey("HouseholdId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+
                     b.OwnsMany("Happymeal.Domain.RecipeIngredient", "Ingredients", b1 =>
                         {
                             b1.Property<Guid>("RecipeId")

@@ -8,21 +8,24 @@ namespace Happymeal.UnitTests.Application.Features.Recipes.Queries.GetRecipeById
 
 public class GetRecipeByIdQueryHandlerTests
 {
+    private static readonly Guid HouseholdId = Guid.CreateVersion7();
     private readonly IUnitOfWork _unitOfWork;
     private readonly GetRecipeByIdFeature.Handler _sut;
 
     public GetRecipeByIdQueryHandlerTests()
     {
         _unitOfWork = Substitute.For<IUnitOfWork>();
-        _sut = new GetRecipeByIdFeature.Handler(_unitOfWork);
+        var currentHousehold = Substitute.For<ICurrentHousehold>();
+        currentHousehold.GetIdAsync(Arg.Any<CancellationToken>()).Returns(HouseholdId);
+        _sut = new GetRecipeByIdFeature.Handler(_unitOfWork, currentHousehold);
     }
 
     [Fact]
     public async Task HandleAsync_WhenRecipeExists_ShouldReturnDto()
     {
         // Arrange
-        var recipe = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("Burger", "With fries")).Value;
-        _unitOfWork.RecipeRepository.GetAsync(recipe.Id, Arg.Any<CancellationToken>()).Returns(recipe);
+        var recipe = Recipe.Create(Guid.CreateVersion7(), HouseholdId, new RecipeParams("Burger", "With fries")).Value;
+        _unitOfWork.RecipeRepository.GetAsync(HouseholdId, recipe.Id, Arg.Any<CancellationToken>()).Returns(recipe);
 
         // Act
         var result = await _sut.HandleAsync(new GetRecipeByIdFeature.Query(recipe.Id), CancellationToken.None);
@@ -40,7 +43,7 @@ public class GetRecipeByIdQueryHandlerTests
     {
         // Arrange
         var id = Guid.CreateVersion7();
-        _unitOfWork.RecipeRepository.GetAsync(id, Arg.Any<CancellationToken>()).Returns((Recipe?)null);
+        _unitOfWork.RecipeRepository.GetAsync(HouseholdId, id, Arg.Any<CancellationToken>()).Returns((Recipe?)null);
 
         // Act
         var result = await _sut.HandleAsync(new GetRecipeByIdFeature.Query(id), CancellationToken.None);

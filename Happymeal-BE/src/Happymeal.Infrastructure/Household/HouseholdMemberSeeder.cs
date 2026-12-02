@@ -33,7 +33,8 @@ public sealed class HouseholdMemberSeeder(
         var createdCount = 0;
         foreach (var email in configuredEmails.Except(existingEmails))
         {
-            var member = HouseholdMember.Create(Guid.CreateVersion7(), new HouseholdMemberParams(email));
+            var member = HouseholdMember.Create(
+                Guid.CreateVersion7(), Domain.Household.DefaultId, new HouseholdMemberParams(email));
             if (member.IsFailure)
             {
                 throw new InvalidOperationException(

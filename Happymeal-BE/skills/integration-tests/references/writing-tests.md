@@ -46,7 +46,7 @@ public class CreateRecipeTests(HappymealApiFactory factory) : TestBase(factory)
 ## Seeding and querying
 
 - Each test starts from an empty database. Seed everything the scenario needs.
-- Seed through the domain API, so the data is valid: `await SeedAsync(db => db.Recipes.AddAsync(Recipe.Create(Guid.CreateVersion7(), new RecipeParams("Burger", null)).Value).AsTask());`.
+- Seed through the domain API, so the data is valid: `await SeedAsync(db => db.Recipes.AddAsync(Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams("Burger", null)).Value).AsTask());`.
 - `SeedAsync` calls `SaveChangesAsync` directly, not `UnitOfWork.SaveEntitiesAsync`, so seeded entities do not create outbox rows. Use the HTTP endpoint when the test needs the event. The `AuditableInterceptor` still runs, and outside a request it stamps `CreatedBy = "system"`.
 - Read the result with `QueryAsync(...)`, which uses a new scope and context, so you do not see a cached entity.
 

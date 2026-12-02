@@ -19,7 +19,7 @@ public class IngredientNameTests
             Ingredients: [new(firstName), new(secondName)]);
 
         // Act
-        var result = Recipe.Create(Guid.CreateVersion7(), parameters);
+        var result = Recipe.Create(Guid.CreateVersion7(), Household.DefaultId, parameters);
 
         // Assert
         result.IsFailure.Should().BeTrue();
