@@ -18,7 +18,7 @@ internal static class SessionIssuing
         string? displayName)
     {
         var now = timeProvider.GetUtcNow();
-        var accessToken = accessTokenIssuer.Issue(member.Id, member.Email);
+        var accessToken = accessTokenIssuer.Issue(member.Id, member.Email, member.HouseholdId);
 
         var rawRefreshToken = RefreshTokenSecret.Generate();
         var refreshTokenExpiresAt = now.Add(refreshTokenSettings.Lifetime);

@@ -15,6 +15,7 @@ public sealed class Recipe : AggregateRoot, IAuditable
     public const int TagsMaxCount = 20;
     public const int TagsMaxInputCount = 100;
 
+    public Guid HouseholdId { get; private set; }
     public string Name { get; private set; } = null!;
     public string? Description { get; private set; }
 
@@ -37,8 +38,10 @@ public sealed class Recipe : AggregateRoot, IAuditable
     public string? ModifiedBy { get; private set; }
 
     /// <summary>Creates a recipe. The caller chooses the id, so a client can send its own one.</summary>
-    public static Result<Recipe> Create(Guid id, RecipeParams parameters)
+    public static Result<Recipe> Create(Guid id, Guid householdId, RecipeParams parameters)
     {
+        ArgumentOutOfRangeException.ThrowIfEqual(householdId, Guid.Empty);
+
         var normalized = Normalize(parameters);
         if (ValidateId(id).Concat(normalized.Validate()).ToValidationError() is { } error)
         {
@@ -47,6 +50,7 @@ public sealed class Recipe : AggregateRoot, IAuditable
 
         var recipe = new Recipe(id)
         {
+            HouseholdId = householdId,
             Name = normalized.Name,
             Description = normalized.Description
         };

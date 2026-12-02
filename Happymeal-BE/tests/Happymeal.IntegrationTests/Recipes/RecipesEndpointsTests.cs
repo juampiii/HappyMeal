@@ -19,7 +19,7 @@ public class RecipesEndpointsTests(HappymealApiFactory factory) : TestBase(facto
 
     private async Task<Recipe> SeedRecipeAsync(string name = "Burger", string? description = null)
     {
-        var recipe = Recipe.Create(Guid.CreateVersion7(), new RecipeParams(name, description)).Value;
+        var recipe = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams(name, description)).Value;
         await SeedAsync(db => db.Recipes.AddAsync(recipe, CancellationToken).AsTask());
         return recipe;
     }

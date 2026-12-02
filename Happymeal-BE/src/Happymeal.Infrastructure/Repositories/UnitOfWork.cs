@@ -50,11 +50,11 @@ internal sealed class UnitOfWork(
             SqlState: PostgresErrorCodes.UniqueViolation,
             SchemaName: HappymealDbContext.Schema,
             TableName: "Recipes",
-            ConstraintName: "IX_Recipes_Name" or "PK_Recipes"
+            ConstraintName: "IX_Recipes_HouseholdId_Name" or "PK_Recipes"
         } violation)
         {
             dbContext.ChangeTracker.Clear();
-            return violation.ConstraintName == "IX_Recipes_Name"
+            return violation.ConstraintName == "IX_Recipes_HouseholdId_Name"
                 ? Error.Conflict("Recipe name already exists.", RecipeErrorCodes.NameAlreadyExists)
                 : Error.Conflict("Recipe id already exists.", RecipeErrorCodes.IdAlreadyExists);
         }

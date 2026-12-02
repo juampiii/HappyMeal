@@ -2,13 +2,16 @@ using Happymeal.Application.Common.Interfaces;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
-using System.Text;
 
 namespace Happymeal.Infrastructure.Authentication;
 
-/// <summary>Issues HS256 JWT access tokens with the claims <c>sub</c> (member id) and <c>email</c>.</summary>
+/// <summary>
+/// Issues ES256 JWT access tokens with the claims <c>sub</c> (member id), <c>email</c> and <c>household_id</c>.
+/// </summary>
 internal sealed class AccessTokenIssuer : IAccessTokenIssuer
 {
+    private const string HouseholdIdClaimName = "household_id";
+
     private readonly JwtOptions _options;
     private readonly TimeProvider _timeProvider;
     private readonly SigningCredentials _signingCredentials;
@@ -16,22 +19,18 @@ internal sealed class AccessTokenIssuer : IAccessTokenIssuer
 
     public AccessTokenIssuer(
         IOptions<JwtOptions> options,
-        TimeProvider timeProvider)
+        TimeProvider timeProvider,
+        JwtSigningKey signingKey)
     {
         _options = options.Value;
         _timeProvider = timeProvider;
-
-        var keyBytes = Encoding.UTF8.GetBytes(_options.SigningKey ?? string.Empty);
-        if (keyBytes.Length < JwtOptions.MinimumSigningKeyBytes)
-        {
-            throw new InvalidOperationException(
-                $"'{JwtOptions.SectionName}:{nameof(JwtOptions.SigningKey)}' must be configured with at least {JwtOptions.MinimumSigningKeyBytes} bytes.");
-        }
-
-        _signingCredentials = new SigningCredentials(_options.CreateSigningKey(), SecurityAlgorithms.HmacSha256);
+        _signingCredentials = new SigningCredentials(signingKey.PrivateKey, JwtSigningKey.Algorithm);
     }
 
-    public AccessToken Issue(Guid memberId, string email)
+    public AccessToken Issue(
+        Guid memberId,
+        string email,
+        Guid householdId)
     {
         var now = _timeProvider.GetUtcNow();
         var expiresAt = now.AddMinutes(_options.AccessTokenMinutes);
@@ -46,7 +45,8 @@ internal sealed class AccessTokenIssuer : IAccessTokenIssuer
             Claims = new Dictionary<string, object>
             {
                 [JwtRegisteredClaimNames.Sub] = memberId.ToString(),
-                [JwtRegisteredClaimNames.Email] = email
+                [JwtRegisteredClaimNames.Email] = email,
+                [HouseholdIdClaimName] = householdId.ToString()
             },
             SigningCredentials = _signingCredentials
         };

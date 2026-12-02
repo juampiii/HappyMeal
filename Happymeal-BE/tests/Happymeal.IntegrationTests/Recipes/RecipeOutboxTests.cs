@@ -80,7 +80,7 @@ public class RecipeOutboxTests(HappymealApiFactory factory) : TestBase(factory)
     public async Task UpdateAsync_WhenRequestIsValid_ShouldStageRecipeUpdatedMessageInOutbox()
     {
         // Arrange
-        var recipe = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("Burger", null)).Value;
+        var recipe = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams("Burger", null)).Value;
         await SeedAsync(db => db.Recipes.AddAsync(recipe, CancellationToken).AsTask());
 
         // Act
@@ -97,7 +97,7 @@ public class RecipeOutboxTests(HappymealApiFactory factory) : TestBase(factory)
     public async Task HideAsync_WhenRecipeExists_ShouldStageRecipeHiddenMessageInOutbox()
     {
         // Arrange
-        var recipe = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("Burger", null)).Value;
+        var recipe = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams("Burger", null)).Value;
         await SeedAsync(db => db.Recipes.AddAsync(recipe, CancellationToken).AsTask());
 
         // Act

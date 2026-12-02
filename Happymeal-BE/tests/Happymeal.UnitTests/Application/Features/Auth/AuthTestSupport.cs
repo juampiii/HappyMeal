@@ -21,7 +21,7 @@ internal sealed class AuthTestSupport
     public AuthTestSupport()
     {
         RefreshTokenSettings.Lifetime.Returns(RefreshLifetime);
-        AccessTokenIssuer.Issue(Arg.Any<Guid>(), Arg.Any<string>())
+        AccessTokenIssuer.Issue(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<Guid>())
             .Returns(call => new AccessToken("access-token", Now.AddMinutes(15)));
         UnitOfWork.RefreshTokenRepository.Returns(RefreshTokens);
         UnitOfWork.TrySaveEntitiesAsync(Arg.Any<CancellationToken>()).Returns(Result.Success(true));
@@ -29,7 +29,7 @@ internal sealed class AuthTestSupport
 
     public HouseholdMember AddMember(string email = "ana@example.com")
     {
-        var member = HouseholdMember.Create(Guid.CreateVersion7(), new HouseholdMemberParams(email)).Value;
+        var member = HouseholdMember.Create(Guid.CreateVersion7(), Happymeal.Domain.Household.DefaultId, new HouseholdMemberParams(email)).Value;
         Members.GetByEmailAsync(email, Arg.Any<CancellationToken>()).Returns(member);
         Members.GetByIdAsync(member.Id, Arg.Any<CancellationToken>()).Returns(member);
         return member;

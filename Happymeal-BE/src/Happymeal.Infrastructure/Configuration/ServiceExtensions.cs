@@ -37,6 +37,7 @@ public static class ServiceExtensions
                 .AddScoped<IRecipeRepository, RecipeRepository>()
                 .AddScoped<IHouseholdMemberRepository, HouseholdMemberRepository>()
                 .AddScoped<IRefreshTokenRepository, RefreshTokenRepository>()
+                .AddSingleton<JwtSigningKey>()
                 .AddSingleton<IAccessTokenIssuer, AccessTokenIssuer>()
                 .AddSingleton<IRefreshTokenSettings, JwtRefreshTokenSettings>()
                 .AddScoped<HouseholdMemberSeeder>()
