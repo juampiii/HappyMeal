@@ -3,8 +3,8 @@
 **Issue:** [#45](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/45) · refined story: [story.en.md](story.en.md) ([Spanish](story.es.md))
 **Plan date:** 2026-12-02
 **Plan status:** Agreed (2026-12-02)
-**Story status:** Not started
-**Last review:** 2026-12-02
+**Story status:** Closed (2026-12-02)
+**Last review:** 2026-12-02 (closing)
 **Origin:** Plan made before the work
 
 ## 1. Objective
@@ -237,11 +237,96 @@ A recorded result of the checks.
 
 ## 6. Closing the story
 
-Pending until the work ends. The original plan is preserved in the sections above.
+The original plan stays in the sections above.
+
+### Final result
+
+Delivered and deployed on 2026-12-02. Other parts of HappyMeal can check a member's session and
+read their household with the public key of the API, and cannot create sessions. The owner
+reports that the open session kept working after the release, with no new sign-in, and that the
+earlier recipes are there.
+
+Pull requests: [#42](https://github.com/juampiii/HappyMeal/pull/42) (backend),
+[#43](https://github.com/juampiii/HappyMeal/pull/43) (deployment) and
+[#44](https://github.com/juampiii/HappyMeal/pull/44) (into `develop`, merge commit `428839e`).
+The deployment succeeded on its first run
+([run 46876131113](https://github.com/juampiii/HappyMeal/actions/runs/46876131113)), with no
+manual recovery.
+
+After the checks, the owner removed `JWT_SIGNING_KEY` from `runtime.env` (reported).
+
+Follow-up: [task 47](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/47) holds the minor
+findings listed below.
+
+### Changes from the original plan
+
+| Plan step | Planned | Done | Reason |
+| --- | --- | --- | --- |
+| 1 | A household table with one household | The household also has a name (`Home`) | Owner's decision before implementation |
+| 4 | `compose.testing.yml` and `docker-compose.prod.yml` | Also `docker-compose.yml` | It reads the same setting |
+
+The first key generation command agreed for step 4 produced SEC1 instead of PKCS#8, so the API
+would not have started with it. It was corrected before any code used it. Other choices the plan
+left open are in [implementation/decisions.md](implementation/decisions.md); the most visible one
+is that the API takes the caller's household from the member record, and the `household_id`
+claim is for other services.
+
+### Validation performed
+
+Verified:
+
+- CI of the final pull request and of the merge commit: tests (including .NET on Linux and the
+  frontend tests), publication and deployment succeeded.
+- Before the merge, locally: build with code style, 161 unit and 118 integration tests; web
+  smoke test and deployment and installation tests; an upgrade rehearsal over a database with
+  data, where the old access token got 401, the old refresh token obtained an ES256 session with
+  `household_id` and the earlier recipe remained.
+- Independent review of each substep and of each whole branch.
+- Read-only requests after the deployment: `/` 200; `/api/recipes` without a token 401; on the
+  public address `/.well-known/jwks.json`, `/.well-known/openid-configuration` and `/health`
+  return the application page and not the API; `/health` inside the server 200.
+
+Reported by the owner, not seen in this closing:
+
+- `JWT_PRIVATE_KEY` added to the server and the Compose file reinstalled before the merge.
+- On the server: the key documents hold one EC P-256 key with `kid` and no private member, the
+  migration log ends with `Done.`, the deployed commit is `428839e` and its backup exists.
+- The session opened before the release kept working and the earlier recipes are listed.
+- `JWT_SIGNING_KEY` was removed from `runtime.env` after the verification.
+
+Not verified: replacing the key on the server (planned or after a leak), the recovery steps of
+the guide, and a new Google sign-in after the release. Rejection of forged, altered and expired
+sessions is shown by the test checker, not against the server.
+
+### Pending work and limitations
+
+- A service that checks sessions rejects the first request with a new `kid` before reading the
+  documents again, reads them again at most every 5 minutes, and without a restart still
+  accepted tokens of the old key. Restart those services after a suspected leak (matters for #38).
+- A member whose access was removed keeps access to other services until the session expires
+  (at most 15 minutes), as agreed.
+- The issuer is `happymeal`, not a URL. A strict OIDC library outside .NET may reject it.
+- Going back to the previous image needs a reviewed recovery: it does not write the household
+  columns.
+- Guide: `openssl` is not listed among the server tools, and the procedure after a leak does not
+  say what to do while `needs-recovery` exists.
+- Code: `Household.Create` guards its arguments instead of returning `Result`;
+  `JwtSigningKey.PrivateKey` could be internal; decoded key bytes are not zeroed.
+- The architecture skill says every recipe read takes the household id; the id existence check
+  does not.
 
 ## 7. Final technical reference
 
-Pending.
+| Topic | Reference |
+| --- | --- |
+| Public contract (token, key documents, recipes, data model) | [implementation/contract.md](implementation/contract.md) |
+| Setting | `Authentication:Jwt:PrivateKey` (`JWT_PRIVATE_KEY`): private key that signs session tokens |
+| Endpoints | `GET /.well-known/openid-configuration`, `GET /.well-known/jwks.json` (anonymous, inside the server only) |
+| Database | `Households`; `HouseholdId` on `HouseholdMembers` and `Recipes`; migration `20261202105445_AddHousehold` |
+| Key code | `JwtSigningKey`, `AccessTokenIssuer`, `KeyDocumentsController`, `ICurrentHousehold` |
+| Example of a service that checks sessions | `tests/Happymeal.IntegrationTests/Auth/SessionCheckerService.cs` |
+| Install and replace the key, release order, recovery | [deployment guide](../../../Happymeal-BE/deploy/README.md) |
+| Operational requirements of the release | [implementation/operations.md](implementation/operations.md) |
 
 ## 8. Keywords
 
