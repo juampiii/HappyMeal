@@ -11,7 +11,7 @@ public class RecipeLifecycleTests
     public void Publish_WhenDraftIsIncomplete_ShouldKeepDraftAndNotRaiseEvents()
     {
         // Arrange
-        var recipe = Recipe.Create(Guid.NewGuid(), new RecipeParams("Tortilla")).Value;
+        var recipe = Recipe.Create(Guid.NewGuid(), Household.DefaultId, new RecipeParams("Tortilla")).Value;
         recipe.PullDomainEvents();
 
         // Act
@@ -115,6 +115,6 @@ public class RecipeLifecycleTests
             Ingredients: [new("Sal", 0.5m, "cucharada")],
             Steps: ["Mezclar", "Cocinar"]);
 
-        return Recipe.Create(Guid.NewGuid(), content).Value;
+        return Recipe.Create(Guid.NewGuid(), Household.DefaultId, content).Value;
     }
 }

@@ -17,5 +17,10 @@ internal sealed class HouseholdMemberConfiguration : IEntityTypeConfiguration<Ho
             .HasMaxLength(HouseholdMember.EmailMaxLength)
             .IsRequired();
         builder.HasIndex(member => member.Email).IsUnique();
+
+        builder.HasOne<Domain.Household>()
+            .WithMany()
+            .HasForeignKey(member => member.HouseholdId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

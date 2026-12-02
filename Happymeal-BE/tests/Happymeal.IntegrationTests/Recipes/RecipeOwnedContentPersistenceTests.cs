@@ -19,7 +19,7 @@ public class RecipeOwnedContentPersistenceTests(HappymealApiFactory factory) : T
     public async Task GetAsync_WhenStepsWereStoredOutOfOrder_ShouldReturnThemByPositionInDetailsAndListing()
     {
         // Arrange: insertion order deliberately differs from preparation order.
-        var recipe = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("Soup")).Value;
+        var recipe = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams("Soup")).Value;
         await SeedAsync(db => db.Recipes.AddAsync(recipe, CancellationToken).AsTask());
         await QueryAsync(db => db.Database.ExecuteSqlInterpolatedAsync($"""
             INSERT INTO "Happymeal"."RecipeSteps" ("RecipeId", "Position", "Content")
@@ -46,7 +46,7 @@ public class RecipeOwnedContentPersistenceTests(HappymealApiFactory factory) : T
         var recipe = await SeedCompleteDraftAsync();
         using var editingScope = Factory.Services.CreateScope();
         var unitOfWork = editingScope.ServiceProvider.GetRequiredService<IUnitOfWork>();
-        var draft = (await unitOfWork.RecipeRepository.GetAsync(recipe.Id, CancellationToken))!;
+        var draft = (await unitOfWork.RecipeRepository.GetAsync(Domain.Household.DefaultId, recipe.Id, CancellationToken))!;
         var originalRevision = draft.Revision;
 
         // Act: reuse the same tracker and keys while changing, removing and adding elements.
@@ -94,8 +94,8 @@ public class RecipeOwnedContentPersistenceTests(HappymealApiFactory factory) : T
         using var publishingScope = Factory.Services.CreateScope();
         var editingUnitOfWork = editingScope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var publishingUnitOfWork = publishingScope.ServiceProvider.GetRequiredService<IUnitOfWork>();
-        var draftToEdit = (await editingUnitOfWork.RecipeRepository.GetAsync(recipe.Id, CancellationToken))!;
-        var draftToPublish = (await publishingUnitOfWork.RecipeRepository.GetAsync(recipe.Id, CancellationToken))!;
+        var draftToEdit = (await editingUnitOfWork.RecipeRepository.GetAsync(Domain.Household.DefaultId, recipe.Id, CancellationToken))!;
+        var draftToPublish = (await publishingUnitOfWork.RecipeRepository.GetAsync(Domain.Household.DefaultId, recipe.Id, CancellationToken))!;
         var editResult = draftToEdit.Update(new RecipeParams(
             Name: "Soup",
             Ingredients: [new("Water")],
@@ -130,7 +130,7 @@ public class RecipeOwnedContentPersistenceTests(HappymealApiFactory factory) : T
             Ingredients: [new("Water")],
             Steps: ["Boil", "Serve"],
             Tags: ["quick"]);
-        var recipe = Recipe.Create(Guid.CreateVersion7(), content).Value;
+        var recipe = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, content).Value;
         await SeedAsync(db => db.Recipes.AddAsync(recipe, CancellationToken).AsTask());
         return recipe;
     }

@@ -22,7 +22,7 @@ public class AuthEndpointsTests(HappymealApiFactory factory) : TestBase(factory)
 
     private Task SeedMemberAsync(string email)
     {
-        var member = HouseholdMember.Create(Guid.CreateVersion7(), new HouseholdMemberParams(email)).Value;
+        var member = HouseholdMember.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new HouseholdMemberParams(email)).Value;
         return SeedAsync(db => db.HouseholdMembers.AddAsync(member, CancellationToken).AsTask());
     }
 

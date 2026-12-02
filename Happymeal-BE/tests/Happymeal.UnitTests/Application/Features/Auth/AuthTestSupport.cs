@@ -29,7 +29,7 @@ internal sealed class AuthTestSupport
 
     public HouseholdMember AddMember(string email = "ana@example.com")
     {
-        var member = HouseholdMember.Create(Guid.CreateVersion7(), new HouseholdMemberParams(email)).Value;
+        var member = HouseholdMember.Create(Guid.CreateVersion7(), Happymeal.Domain.Household.DefaultId, new HouseholdMemberParams(email)).Value;
         Members.GetByEmailAsync(email, Arg.Any<CancellationToken>()).Returns(member);
         Members.GetByIdAsync(member.Id, Arg.Any<CancellationToken>()).Returns(member);
         return member;

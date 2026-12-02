@@ -45,7 +45,7 @@ public class ErrorContractTests(HappymealApiFactory factory) : TestBase(factory)
     public async Task UpdateAsync_WhenNameIsMissingOrNull_ShouldReturnRequiredCodeAndKeepName(string json)
     {
         // Arrange
-        var recipe = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("Soup")).Value;
+        var recipe = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams("Soup")).Value;
         await SeedAsync(db => db.Recipes.AddAsync(recipe, CancellationToken).AsTask());
         using var content = new StringContent(json, Encoding.UTF8, "application/json");
 
@@ -140,7 +140,7 @@ public class ErrorContractTests(HappymealApiFactory factory) : TestBase(factory)
         string expectedCode)
     {
         // Arrange
-        var recipe = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("Soup")).Value;
+        var recipe = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams("Soup")).Value;
         await SeedAsync(db => db.Recipes.AddAsync(recipe, CancellationToken).AsTask());
         var request = new CreateRecipeRequestDto(
             Id: duplicateId ? recipe.Id : null,
@@ -159,7 +159,7 @@ public class ErrorContractTests(HappymealApiFactory factory) : TestBase(factory)
     public async Task PublishAsync_WhenDraftIsIncomplete_ShouldReturnMinimumCollectionParameters()
     {
         // Arrange
-        var recipe = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("Soup")).Value;
+        var recipe = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams("Soup")).Value;
         await SeedAsync(db => db.Recipes.AddAsync(recipe, CancellationToken).AsTask());
 
         // Act

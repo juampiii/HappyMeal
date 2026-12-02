@@ -41,7 +41,8 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
         {
             DbAdapter = DbAdapter.Postgres,
             SchemasToInclude = [HappymealDbContext.Schema],
-            TablesToIgnore = ["__EFMigrationsHistory"]
+            // The migration inserts the single household, so its table is cleaned by hand.
+            TablesToIgnore = ["__EFMigrationsHistory", "Households"]
         });
     }
 
@@ -52,7 +53,17 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
         return issuer.Issue(memberId ?? Guid.CreateVersion7(), email).Value;
     }
 
-    public Task ResetDatabaseAsync() => _respawner.ResetAsync(_respawnConnection);
+    public async Task ResetDatabaseAsync()
+    {
+        await _respawner.ResetAsync(_respawnConnection);
+
+        // Keeps the household inserted by the migration and removes the ones added by a test.
+        await using var command = _respawnConnection.CreateCommand();
+        command.CommandText = $"""
+            DELETE FROM "{HappymealDbContext.Schema}"."Households" WHERE "Id" <> '{Domain.Household.DefaultId}'
+            """;
+        await command.ExecuteNonQueryAsync();
+    }
 
     public override async ValueTask DisposeAsync()
     {

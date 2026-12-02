@@ -7,9 +7,10 @@ namespace Happymeal.Infrastructure.Repositories;
 
 internal sealed class RecipeRepository(HappymealDbContext dbContext) : IRecipeRepository
 {
-    public Task<Recipe?> GetAsync(Guid id, CancellationToken cancellationToken = default)
+    public Task<Recipe?> GetAsync(Guid householdId, Guid id, CancellationToken cancellationToken = default)
     {
-        return dbContext.Recipes.AsTracking().FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
+        return dbContext.Recipes.AsTracking()
+            .FirstOrDefaultAsync(r => r.HouseholdId == householdId && r.Id == id, cancellationToken);
     }
 
     public Task<bool> ExistsAsync(Guid id, CancellationToken cancellationToken = default)
@@ -17,10 +18,10 @@ internal sealed class RecipeRepository(HappymealDbContext dbContext) : IRecipeRe
         return dbContext.Recipes.AnyAsync(r => r.Id == id, cancellationToken);
     }
 
-    public async Task<IReadOnlyList<Recipe>> GetAllAsync(CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<Recipe>> GetAllAsync(Guid householdId, CancellationToken cancellationToken = default)
     {
         return await dbContext.Recipes
-            .Where(r => !r.IsHidden)
+            .Where(r => r.HouseholdId == householdId && !r.IsHidden)
             .AsNoTracking()
             .AsSplitQuery()
             .OrderBy(r => r.Name)
@@ -32,6 +33,8 @@ internal sealed class RecipeRepository(HappymealDbContext dbContext) : IRecipeRe
         dbContext.Recipes.Add(recipe);
     }
 
-    public Task<bool> NameExistsAsync(string name, Guid exceptId, CancellationToken cancellationToken = default)
-        => dbContext.Recipes.AnyAsync(r => !r.IsHidden && r.Id != exceptId && r.Name == name, cancellationToken);
+    public Task<bool> NameExistsAsync(Guid householdId, string name, Guid exceptId, CancellationToken cancellationToken = default)
+        => dbContext.Recipes.AnyAsync(
+            r => r.HouseholdId == householdId && !r.IsHidden && r.Id != exceptId && r.Name == name,
+            cancellationToken);
 }
