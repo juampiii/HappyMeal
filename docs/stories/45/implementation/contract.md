@@ -1,6 +1,8 @@
 # Contract · 45 · Household authentication for multiple services
 
 Approved by the owner on 2026-12-02. Changing it needs a new approval.
+The generation command was corrected the same day, with approval: the first one produced SEC1
+instead of PKCS#8.
 
 ## Access token
 
@@ -72,7 +74,7 @@ and `email` and the household from `household_id`.
 Generation (Bash):
 
 ```bash
-openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 -outform DER | base64 -w0
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt -outform DER | base64 -w0
 ```
 
 `Authentication:Jwt:SigningKey` and `JWT_SIGNING_KEY` are no longer read. Outside the `Testing`
