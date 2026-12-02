@@ -295,7 +295,7 @@
     }
   ],
   "queue": [],
-  "phase": "deliver",
+  "phase": "wrap-up",
   "updated": "2026-12-02",
   "baseline": {
     "build": "0 errors, 7 warnings",
@@ -317,5 +317,16 @@
       "Google sign-in",
       "anything on the homelab"
     ]
+  },
+  "final_pull_request": "https://github.com/juampiii/HappyMeal/pull/44",
+  "wrap_up": {
+    "verify_release": {
+      "status": "before-merge",
+      "item_1_key": "added, reported by the owner on 2026-12-02",
+      "item_2_compose_reinstall": "not confirmed",
+      "item_3_open_session": "not confirmed",
+      "repository_files": "compose.testing.yml passes JWT_PRIVATE_KEY; PR lists the same items",
+      "baseline": "homepilab status before merge: /health 200, /api/recipes no value"
+    }
   }
 }
