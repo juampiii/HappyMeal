@@ -7,10 +7,10 @@ description: Consult when testing entity factories and mutators, params validati
 
 Create entities through their public API (`Recipe.Create(...)`, `recipe.Update(...)`). Never use reflection or `Activator.CreateInstance` to bypass it. If an entity cannot be built through its API, fix the API when that is in scope, or leave a `// TODO`.
 
-Assert the `Result<T>` and, when observable, the entity state:
+Assert the `Result<T>` and, when observable, the entity state (`householdId` is any non-empty id):
 
 ```csharp
-var result = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("  Burger ", "  "));
+var result = Recipe.Create(Guid.CreateVersion7(), householdId, new RecipeParams("  Burger ", "  "));
 
 result.IsSuccess.Should().BeTrue();
 result.Value.Name.Should().Be("Burger");
@@ -20,7 +20,7 @@ result.Value.Description.Should().BeNull();
 Invalid input returns a failure, not an exception:
 
 ```csharp
-var result = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("", null));
+var result = Recipe.Create(Guid.CreateVersion7(), householdId, new RecipeParams("", null));
 
 result.Error!.Type.Should().Be(ErrorType.Validation);
 result.Error.ValidationErrors.Should().ContainKey(nameof(RecipeParams.Name));
@@ -31,7 +31,7 @@ Paths in the domain are C# names (`Name`). The camelCase conversion happens in t
 A failed `Update` must leave the entity untouched and raise no event:
 
 ```csharp
-var recipe = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("Burger", null)).Value;
+var recipe = Recipe.Create(Guid.CreateVersion7(), householdId, new RecipeParams("Burger", null)).Value;
 recipe.PullDomainEvents();
 
 var result = recipe.Update(new RecipeParams("", null));
@@ -46,7 +46,7 @@ recipe.GetDomainEvents().Should().BeEmpty();
 Inspect `GetDomainEvents()` right after the action. Assert type and relevant fields, not the full object:
 
 ```csharp
-var recipe = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("Burger", null)).Value;
+var recipe = Recipe.Create(Guid.CreateVersion7(), householdId, new RecipeParams("Burger", null)).Value;
 
 var recipeCreated = recipe.GetDomainEvents().Should().ContainSingle()
     .Which.Should().BeOfType<RecipeCreatedDomainEvent>().Subject;

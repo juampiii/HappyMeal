@@ -32,7 +32,7 @@ public sealed record RecipeParams(string Name, string? Description) : IValidatab
 }
 
 // Recipe.cs
-public static Result<Recipe> Create(Guid id, RecipeParams parameters)
+public static Result<Recipe> Create(Guid id, Guid householdId, RecipeParams parameters)
 {
     var normalized = Normalize(parameters);
     if (ValidateId(id).Concat(normalized.Validate()).ToValidationError() is { } error)
@@ -40,7 +40,7 @@ public static Result<Recipe> Create(Guid id, RecipeParams parameters)
         return error;
     }
 
-    var recipe = new Recipe(Guid.CreateVersion7()) { Name = normalized.Name, Description = normalized.Description };
+    var recipe = new Recipe(Guid.CreateVersion7()) { HouseholdId = householdId, Name = normalized.Name, Description = normalized.Description };
     recipe.AddDomainEvent(new RecipeCreatedDomainEvent(recipe.Id, recipe.Name));
     return Result.Success(recipe);
 }
@@ -138,11 +138,12 @@ public static class UpdateRecipeFeature
 {
     public sealed record Command(Guid Id, string Name, string? Description) : ICommand<RecipeDto>;
 
-    public sealed class Handler(IUnitOfWork unitOfWork) : ICommandHandler<Command, RecipeDto>
+    public sealed class Handler(IUnitOfWork unitOfWork, ICurrentHousehold currentHousehold) : ICommandHandler<Command, RecipeDto>
     {
         public async Task<Result<RecipeDto>> HandleAsync(Command command, CancellationToken cancellationToken = default)
         {
-            var recipe = await unitOfWork.RecipeRepository.GetAsync(command.Id, cancellationToken);
+            var householdId = await currentHousehold.GetIdAsync(cancellationToken);
+            var recipe = await unitOfWork.RecipeRepository.GetAsync(householdId, command.Id, cancellationToken);
             if (recipe is null)
             {
                 return Error.NotFound($"Recipe {command.Id} was not found.");
@@ -172,7 +173,7 @@ Handlers use guard clauses, delegate invariants to Domain, return `Result` for e
 - `Outbox/`: `OutboxMessage`, `OutboxSerializer`, `OutboxOptions`, `OutboxDispatcher`.
 - `Configuration/ServiceExtensions.AddInfrastructure(configuration)`.
 
-`GetAsync` returns a tracked entity, so changes and events are seen by `SaveEntitiesAsync`. List queries (`GetAllAsync`) use `AsNoTracking()`. `Add` and `Delete` are synchronous and only change the tracker. Only `UnitOfWork.SaveEntitiesAsync` and the outbox dispatcher call `SaveChanges`.
+`GetAsync` returns a tracked entity, so changes and events are seen by `SaveEntitiesAsync`. List queries (`GetAllAsync`) use `AsNoTracking()`. Recipe reads take the household id, which handlers get from `ICurrentHousehold`. `Add` and `Delete` are synchronous and only change the tracker. Only `UnitOfWork.SaveEntitiesAsync` and the outbox dispatcher call `SaveChanges`.
 
 ## API Layer
 
@@ -198,14 +199,14 @@ HTTP request
 
 ## Identifiers
 
-The domain receives the id; it never generates it. `Recipe.Create(Guid id, ...)` rejects `Guid.Empty`. The command handler picks the source:
+The domain receives the id; it never generates it. `Recipe.Create(Guid id, Guid householdId, ...)` rejects an empty id. The command handler picks the source:
 
 ```csharp
 var id = command.Id ?? Guid.CreateVersion7();
 ```
 
 - A client may send its own id (`CreateRecipeRequestDto.Id`). This makes creation idempotent for retries and allows optimistic UI.
-- When the id already exists, the handler returns `Error.Conflict` (409). When resources become per user, keep returning 409 for ids of other users, so the API does not reveal that they exist.
+- When the id already exists, the handler returns `Error.Conflict` (409). Recipe ids are unique across households: an id used by another household also returns 409, with the same code.
 - The existence check and the insert are not atomic. Two concurrent requests with the same id can both pass the check; the second fails on the primary key (500). There is a `// TODO` in `CreateRecipeFeature.Handler`.
 - Guid v7 is time ordered and PostgreSQL compares `uuid` byte by byte, so v7 keys do not fragment the index.
 
