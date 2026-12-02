@@ -10,7 +10,7 @@ Substitute interfaces and framework collaborators. Never substitute domain entit
 `IUnitOfWork` exposes repositories as properties. NSubstitute returns a recursive substitute for them, so configure the repository through the unit of work:
 
 ```csharp
-_unitOfWork.RecipeRepository.GetAsync(recipe.Id, Arg.Any<CancellationToken>()).Returns(recipe);
+_unitOfWork.RecipeRepository.GetAsync(householdId, recipe.Id, Arg.Any<CancellationToken>()).Returns(recipe);
 _unitOfWork.SaveEntitiesAsync(Arg.Any<CancellationToken>()).Returns(true);
 ```
 

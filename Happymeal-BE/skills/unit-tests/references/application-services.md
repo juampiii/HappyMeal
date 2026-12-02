@@ -17,9 +17,9 @@ A thorough command handler test checks up to four things. Include a part when it
 public async Task HandleAsync_WhenRecipeExists_ShouldUpdateAndRaiseRecipeUpdatedDomainEvent()
 {
     // Arrange
-    var recipe = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("Burger", null)).Value;
+    var recipe = Recipe.Create(Guid.CreateVersion7(), HouseholdId, new RecipeParams("Burger", null)).Value;
     recipe.PullDomainEvents();
-    _unitOfWork.RecipeRepository.GetAsync(recipe.Id, Arg.Any<CancellationToken>()).Returns(recipe);
+    _unitOfWork.RecipeRepository.GetAsync(HouseholdId, recipe.Id, Arg.Any<CancellationToken>()).Returns(recipe);
     _unitOfWork.SaveEntitiesAsync(Arg.Any<CancellationToken>()).Returns(true);
 
     // Act
@@ -43,6 +43,7 @@ await _unitOfWork.DidNotReceive().SaveEntitiesAsync(Arg.Any<CancellationToken>()
 
 Notes:
 
+- Recipe handlers also take `ICurrentHousehold`: substitute it so `GetIdAsync` returns the `HouseholdId` that the test uses.
 - Instantiate `<UseCase>Feature.Handler` and call `HandleAsync` directly with `<UseCase>Feature.Command` or `<UseCase>Feature.Query`. Import the use-case namespace; the Feature suffix avoids namespace collisions without aliases. Do not go through a real `ISender` in a unit test.
 - `SaveEntitiesAsync` is substituted, so the outbox staging is not exercised. Domain events stay on the entity, which is what makes part 3 possible.
 - `UnitOfWork` outbox staging and the dispatcher are covered by integration tests.
