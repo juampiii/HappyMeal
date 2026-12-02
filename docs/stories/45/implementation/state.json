@@ -192,7 +192,8 @@
       "created_at": "2026-12-02",
       "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-refine",
       "cleanup": "auto",
-      "status": "active"
+      "status": "failed",
+      "note": "git worktree removed; empty folder busy (held by another process)"
     },
     {
       "kind": "worktree",
@@ -201,7 +202,7 @@
       "created_at": "2026-12-02",
       "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-plan",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -246,7 +247,7 @@
       "created_at": "2026-12-02",
       "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-be",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -264,7 +265,7 @@
       "created_at": "2026-12-02",
       "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-iac",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -282,7 +283,7 @@
       "created_at": "2026-12-02",
       "how_to_remove": "docker rmi happymeal-web:smoke",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -292,6 +293,24 @@
       "how_to_remove": "git worktree remove",
       "cleanup": "auto",
       "status": "removed"
+    },
+    {
+      "kind": "worktree",
+      "name": "45-close",
+      "location": "C:/Repos/HappyMeal-worktrees/45-close",
+      "created_at": "2026-12-02",
+      "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-close",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "docs/45-close-story",
+      "location": "local and origin",
+      "created_at": "2026-12-02",
+      "how_to_remove": "after PR 45 is merged",
+      "cleanup": "ask",
+      "status": "active"
     }
   ],
   "queue": [],
@@ -383,6 +402,19 @@
       ],
       "not_written": [
         "comment on epic #33: not approved"
+      ]
+    },
+    "clean": {
+      "date": "2026-12-02",
+      "removed": [
+        "worktrees 45-be, 45-iac, 45-plan, 45-int",
+        "image happymeal-web:smoke"
+      ],
+      "kept": [
+        "waiting for the owner: 45-story and 45-close worktrees, story and role branches"
+      ],
+      "failed": [
+        "empty folder C:/Repos/HappyMeal-worktrees/45-refine: device busy"
       ]
     }
   }
