@@ -531,7 +531,8 @@ interrumpe brevemente.
    grep -q '^JWT_PRIVATE_KEY=' /etc/happymeal/runtime.env
    key=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt -outform DER | base64 -w0)
    [ -n "$key" ]
-   sed -i "s|^JWT_PRIVATE_KEY=.*|JWT_PRIVATE_KEY=$key|" /etc/happymeal/runtime.env
+   # printf es interno de Bash: la clave no aparece en los argumentos de ningún proceso.
+   sed -i -f <(printf 's|^JWT_PRIVATE_KEY=.*|JWT_PRIVATE_KEY=%s|\n' "$key") /etc/happymeal/runtime.env
    env -i PATH="$PATH" HOME=/root HAPPYMEAL_TAG="sha-$sha" \
      docker compose --project-name happymeal --project-directory /etc/happymeal \
      --env-file /etc/happymeal/runtime.env -f /etc/happymeal/compose.testing.yml \
