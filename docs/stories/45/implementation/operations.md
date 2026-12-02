@@ -13,7 +13,7 @@ deployment to the homelab through a restricted SSH command. The server runs a ro
 
 | # | Requirement | Applies to | Who | When | How to check |
 | --- | --- | --- | --- | --- | --- |
-| 1 | Add `JWT_PRIVATE_KEY` (private key that signs session tokens) to `/etc/happymeal/runtime.env`. Keep `JWT_SIGNING_KEY` | Homelab | Administrator (owner) | Before merging the final PR into `develop` | `grep -c '^JWT_PRIVATE_KEY=' /etc/happymeal/runtime.env` prints `1` |
+| 1 | Add `JWT_PRIVATE_KEY` (private key that signs session tokens) to `/etc/happymeal/runtime.env`. Keep `JWT_SIGNING_KEY`. Generating it needs `openssl` where it is generated | Homelab | Administrator (owner) | Before merging the final PR into `develop` | `grep -c '^JWT_PRIVATE_KEY=' /etc/happymeal/runtime.env` prints `1` |
 | 2 | Reinstall `compose.testing.yml` with `install.sh`, from the story branch, with no other deployment in between | Homelab | Administrator (owner) | After item 1, before merging into `develop` | `install.sh` ends with `Installed.`; `grep -c JWT_PRIVATE_KEY /etc/happymeal/compose.testing.yml` is not `0` |
 | 3 | Keep a session open in the web application before the release | Browser of a member | Owner | Before merging into `develop` | After the deployment the member keeps using the application without signing in |
 | 4 | Database migration that adds the household and assigns members and recipes | Homelab database | CI deployment | During deployment | `state/migration.log` ends with `Done.`; the earlier recipes are listed |

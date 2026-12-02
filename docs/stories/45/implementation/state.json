@@ -1,18 +1,45 @@
 {
-  "story": { "id": "45", "title": "Prepare household authentication for multiple services" },
+  "story": {
+    "id": "45",
+    "title": "Prepare household authentication for multiple services"
+  },
   "story_doc": "docs/stories/45/README.md",
   "story_branch": "feature/45-multi-service-household-auth",
   "mode": "parallel",
   "contract": "docs/stories/45/implementation/contract.md",
   "operations": "docs/stories/45/implementation/operations.md",
-  "permissions": { "commit": true, "push_and_open_pr": true, "cleanup": "local-auto" },
+  "permissions": {
+    "commit": true,
+    "push_and_open_pr": true,
+    "cleanup": "local-auto"
+  },
   "preflight": {
     "tools": [
-      { "name": "dotnet 10.0.404", "status": "ok", "decision": "" },
-      { "name": "docker 29.9.3", "status": "ok", "decision": "user started Docker Desktop; integration tests allowed" },
-      { "name": "node 24.16.0", "status": "ok", "decision": "" },
-      { "name": "openssl 3.5.9 (Git Bash)", "status": "ok", "decision": "" },
-      { "name": "gh 2.106.0", "status": "ok", "decision": "" }
+      {
+        "name": "dotnet 10.0.404",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "docker 29.9.3",
+        "status": "ok",
+        "decision": "user started Docker Desktop; integration tests allowed"
+      },
+      {
+        "name": "node 24.16.0",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "openssl 3.5.9 (Git Bash)",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "gh 2.106.0",
+        "status": "ok",
+        "decision": ""
+      }
     ],
     "external_data": [],
     "conflicts": "no containers, no volumes, ports 5432/8080/8091 free",
@@ -23,7 +50,10 @@
       "id": "be",
       "role": "backend",
       "path": "C:/Repos/HappyMeal",
-      "scope": ["Happymeal-BE/src", "Happymeal-BE/tests"],
+      "scope": [
+        "Happymeal-BE/src",
+        "Happymeal-BE/tests"
+      ],
       "base_branch": "develop",
       "host": "github",
       "branch": "feature/45-multi-service-household-auth-be",
@@ -34,14 +64,59 @@
         "style": "dotnet build Happymeal.slnx -p:EnforceCodeStyleInBuild=true",
         "integration_tests": "dotnet test --project tests/Happymeal.IntegrationTests"
       },
-      "bootstrap": ["dotnet restore Happymeal.slnx", "dotnet tool restore"],
+      "bootstrap": [
+        "dotnet restore Happymeal.slnx",
+        "dotnet tool restore"
+      ],
       "integration_local": "allowed",
-      "plan_steps": ["1", "2", "3"],
+      "plan_steps": [
+        "1",
+        "2",
+        "3"
+      ],
       "substeps": [
-        { "id": "B1", "title": "Household in domain, persistence, migration, seeder and recipe filtering, with tests", "status": "pending" },
-        { "id": "B2", "title": "ES256 tokens with household_id, startup validation of the key, test setup", "status": "pending" },
-        { "id": "B3", "title": "Discovery and JWKS documents, test checker, key replacement tests", "status": "pending" }
-      ]
+        {
+          "id": "B1",
+          "title": "Household in domain, persistence, migration, seeder and recipe filtering, with tests",
+          "status": "pass",
+          "commit": "5e3782c",
+          "fix_rounds": 0,
+          "review": {
+            "verdict": "pass",
+            "minor": [
+              "Household.Create uses argument guards instead of params + Result"
+            ]
+          }
+        },
+        {
+          "id": "B2",
+          "title": "ES256 tokens with household_id, startup validation of the key, test setup",
+          "status": "pass",
+          "commit": "d2128f0",
+          "fix_rounds": 0,
+          "review": {
+            "verdict": "pass",
+            "minor": [
+              "JwtSigningKey.PrivateKey is public, could be internal",
+              "decoded key bytes not zeroed"
+            ]
+          }
+        },
+        {
+          "id": "B3",
+          "title": "Discovery and JWKS documents, test checker, key replacement tests",
+          "status": "pass",
+          "commit": "311e281",
+          "fix_rounds": 0,
+          "review": {
+            "verdict": "pass"
+          }
+        }
+      ],
+      "full_review": {
+        "verdict": "pass",
+        "reviewed": "311e281"
+      }
     },
     {
       "id": "iac",
@@ -54,6 +129,7 @@
         "Happymeal-BE/.env.example",
         "Happymeal-BE/README.md",
         "Happymeal-BE/docs",
+        "Happymeal-BE/skills",
         "Happymeal-FE/docker/smoke-test.sh"
       ],
       "base_branch": "develop",
@@ -66,22 +142,178 @@
       },
       "bootstrap": [],
       "integration_local": "allowed",
-      "plan_steps": ["4"],
+      "plan_steps": [
+        "4"
+      ],
       "substeps": [
-        { "id": "I1", "title": "Compose files, .env.example and smoke-test check for /.well-known", "status": "pending" },
-        { "id": "I2", "title": "Guides: key generation, release order, planned and emergency replacement, fix wrong statement", "status": "pending" }
-      ]
+        {
+          "id": "I1",
+          "title": "Compose files, .env.example and smoke-test check for /.well-known",
+          "status": "pass",
+          "commit": "9d9c290",
+          "fix_rounds": 1,
+          "review": {
+            "verdict": "needs_decision -> fixed",
+            "note": "key command produced SEC1; owner approved the corrected command"
+          }
+        },
+        {
+          "id": "I2",
+          "title": "Guides: key generation, release order, planned and emergency replacement, fix wrong statement",
+          "status": "pass",
+          "commit": "3101bbb",
+          "fix_rounds": 1,
+          "review": {
+            "verdict": "fail",
+            "major": "new key in sed argv",
+            "minor": [
+              "openssl not in guide tool list",
+              "recipe reads sentence imprecise"
+            ]
+          }
+        }
+      ],
+      "full_review": {
+        "verdict": "pass",
+        "reviewed": "3101bbb",
+        "minor": [
+          "leak procedure does not say what to do when needs-recovery exists"
+        ]
+      }
     }
   ],
   "created": [
-    { "kind": "worktree", "name": "45-refine", "location": "C:/Repos/HappyMeal-worktrees/45-refine", "created_at": "2026-12-02", "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-refine", "cleanup": "auto", "status": "active" },
-    { "kind": "worktree", "name": "45-plan", "location": "C:/Repos/HappyMeal-worktrees/45-plan", "created_at": "2026-12-02", "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-plan", "cleanup": "auto", "status": "active" },
-    { "kind": "worktree", "name": "45-story", "location": "C:/Repos/HappyMeal-worktrees/45-story", "created_at": "2026-12-02", "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-story", "cleanup": "auto", "status": "active" },
-    { "kind": "branch", "name": "feature/45-multi-service-household-auth-refine", "location": "local and origin", "created_at": "2026-12-02", "how_to_remove": "git branch -d; git push origin --delete", "cleanup": "ask", "status": "active" },
-    { "kind": "branch", "name": "feature/45-multi-service-household-auth-plan", "location": "local and origin", "created_at": "2026-12-02", "how_to_remove": "git branch -d; git push origin --delete", "cleanup": "ask", "status": "active" },
-    { "kind": "branch", "name": "feature/45-multi-service-household-auth", "location": "local and origin", "created_at": "2026-12-02", "how_to_remove": "after the final merge", "cleanup": "ask", "status": "active" }
+    {
+      "kind": "worktree",
+      "name": "45-refine",
+      "location": "C:/Repos/HappyMeal-worktrees/45-refine",
+      "created_at": "2026-12-02",
+      "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-refine",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "45-plan",
+      "location": "C:/Repos/HappyMeal-worktrees/45-plan",
+      "created_at": "2026-12-02",
+      "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-plan",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "45-story",
+      "location": "C:/Repos/HappyMeal-worktrees/45-story",
+      "created_at": "2026-12-02",
+      "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-story",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/45-multi-service-household-auth-refine",
+      "location": "local and origin",
+      "created_at": "2026-12-02",
+      "how_to_remove": "git branch -d; git push origin --delete",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/45-multi-service-household-auth-plan",
+      "location": "local and origin",
+      "created_at": "2026-12-02",
+      "how_to_remove": "git branch -d; git push origin --delete",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/45-multi-service-household-auth",
+      "location": "local and origin",
+      "created_at": "2026-12-02",
+      "how_to_remove": "after the final merge",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "45-be",
+      "location": "C:/Repos/HappyMeal-worktrees/45-be",
+      "created_at": "2026-12-02",
+      "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-be",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/45-multi-service-household-auth-be",
+      "location": "local (origin after push)",
+      "created_at": "2026-12-02",
+      "how_to_remove": "git branch -d; git push origin --delete",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "45-iac",
+      "location": "C:/Repos/HappyMeal-worktrees/45-iac",
+      "created_at": "2026-12-02",
+      "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-iac",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/45-multi-service-household-auth-iac",
+      "location": "local (origin after push)",
+      "created_at": "2026-12-02",
+      "how_to_remove": "git branch -d; git push origin --delete",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "happymeal-web:smoke",
+      "location": "local Docker",
+      "created_at": "2026-12-02",
+      "how_to_remove": "docker rmi happymeal-web:smoke",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "45-int",
+      "location": "C:/Repos/HappyMeal-worktrees/45-int",
+      "created_at": "2026-12-02",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "removed"
+    }
   ],
   "queue": [],
-  "phase": "execute",
-  "updated": "2026-12-02"
+  "phase": "deliver",
+  "updated": "2026-12-02",
+  "baseline": {
+    "build": "0 errors, 7 warnings",
+    "unit": "153/153",
+    "integration": "93/93"
+  },
+  "integration": {
+    "date": "2026-12-02",
+    "merged": "be 311e281 + iac 3101bbb (temporary worktree, no conflicts)",
+    "results": [
+      "build 0 errors, unit 161/161, integration 118/118 (be)",
+      "compose stack with a key from the documented command: healthy, key documents 200, recipes 401",
+      "upgrade rehearsal over the same database: old HS256 access token 401, refresh returns ES256 with household_id, earlier recipe kept, 2 members",
+      "smoke test, test-deploy.sh, test-install.sh (iac)"
+    ],
+    "not_run": [
+      "frontend unit and e2e tests (no frontend source change; CI of the final PR)",
+      "Linux run of .NET tests (CI of the final PR)",
+      "Google sign-in",
+      "anything on the homelab"
+    ]
+  }
 }
