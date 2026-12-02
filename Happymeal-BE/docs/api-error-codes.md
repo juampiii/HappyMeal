@@ -32,8 +32,8 @@ values serialize as `{}`. Parameters are data for interpolation, not translated 
 
 | Code | HTTP | Meaning |
 | --- | --- | --- |
-| `recipe.notFound` | 404 | Requested recipe does not exist. |
-| `recipe.nameAlreadyExists` | 409 | Another visible recipe reserves the name. |
+| `recipe.notFound` | 404 | Requested recipe does not exist in the caller's household. |
+| `recipe.nameAlreadyExists` | 409 | Another visible recipe of the household reserves the name. |
 | `recipe.idAlreadyExists` | 409 | The requested recipe ID already exists. |
 | `recipe.notEditable` | 409 | Published or hidden content cannot be edited. |
 | `recipe.hidden` | 409 | A hidden recipe cannot be published. |
@@ -67,8 +67,8 @@ Presenting a refresh token that was already rotated is always rejected with
 ## Access to the recipe API
 
 Every `/api/recipes/**` endpoint requires `Authorization: Bearer <accessToken>` and that the
-token's email belongs to a household member at the time of the request. `/health` and
-`/api/auth/*` stay anonymous. Neither response carries recipe data.
+token's email belongs to a household member at the time of the request. `/health`,
+`/api/auth/*` and the `/.well-known` key documents stay anonymous. Neither response carries recipe data.
 
 | Outcome | Code | HTTP |
 | --- | --- | --- |

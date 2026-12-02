@@ -58,7 +58,7 @@ fi
 docker network create "$network" >/dev/null
 
 echo "Starting stub API ..."
-stub_caddyfile=$'{\n\tadmin off\n}\n:8080 {\n\thandle /api/recipes {\n\t\trespond "STUB-API-RECIPES" 200\n\t}\n\thandle /health {\n\t\trespond "STUB-API-HEALTH" 200\n\t}\n}\n'
+stub_caddyfile=$'{\n\tadmin off\n}\n:8080 {\n\thandle /api/recipes {\n\t\trespond "STUB-API-RECIPES" 200\n\t}\n\thandle /health {\n\t\trespond "STUB-API-HEALTH" 200\n\t}\n\thandle /.well-known/* {\n\t\trespond "STUB-API-WELL-KNOWN" 200\n\t}\n}\n'
 docker run -d --name "$api" --network "$network" --network-alias api \
   -e STUB_CADDYFILE="$stub_caddyfile" --entrypoint sh "$STUB_IMAGE" \
   -c 'printf "%s" "$STUB_CADDYFILE" > /tmp/Caddyfile && exec caddy run --config /tmp/Caddyfile --adapter caddyfile' >/dev/null
@@ -84,6 +84,17 @@ case "$BODY" in *STUB-API-RECIPES*) echo "ok: /api/recipes reaches the API";; *)
 fetch "$web" /health
 case "$BODY" in *STUB-API-HEALTH*) fail "/health reached the API health endpoint; it must not be proxied";; esac
 echo "ok: /health is not forwarded to the API"
+
+# The key documents are for services inside the server only.
+for path in /.well-known/openid-configuration /.well-known/jwks.json; do
+  # The stub must answer them, or the check below could never fail.
+  stub_body=$(docker exec "$api" wget -q -O - "http://127.0.0.1:8080$path") || fail "the stub API does not answer $path"
+  case "$stub_body" in *STUB-API-WELL-KNOWN*) ;; *) fail "the stub API did not return its marker for $path";; esac
+  fetch "$web" "$path"
+  [ -n "$STATUS" ] || fail "$path got no response from the web container"
+  case "$BODY" in *STUB-API-WELL-KNOWN*) fail "$path reached the API; it must not be proxied";; esac
+  echo "ok: $path is not forwarded to the API"
+done
 
 fetch "$web" /runtime-config.js
 [ "$STATUS" = "200" ] || fail "/runtime-config.js returned status '${STATUS:-none}', expected 200"

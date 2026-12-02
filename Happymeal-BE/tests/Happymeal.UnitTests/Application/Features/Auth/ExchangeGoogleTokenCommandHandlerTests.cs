@@ -48,7 +48,7 @@ public class ExchangeGoogleTokenCommandHandlerTests
         session.RefreshToken.Should().NotBeNullOrWhiteSpace();
         session.RefreshTokenExpiresAt.Should().Be(AuthTestSupport.Now.Add(AuthTestSupport.RefreshLifetime));
         session.Member.Should().Be(new SessionMemberDto("ana@example.com", "Ana"));
-        _support.AccessTokenIssuer.Received(1).Issue(member.Id, "ana@example.com");
+        _support.AccessTokenIssuer.Received(1).Issue(member.Id, "ana@example.com", member.HouseholdId);
         await _support.UnitOfWork.Received(1).TrySaveEntitiesAsync(Arg.Any<CancellationToken>());
     }
 
@@ -85,7 +85,7 @@ public class ExchangeGoogleTokenCommandHandlerTests
         result.Error!.Type.Should().Be(ErrorType.Forbidden);
         result.Error.Code.Should().Be(AuthErrorCodes.NotMember);
         _support.RefreshTokens.Tokens.Should().BeEmpty();
-        _support.AccessTokenIssuer.DidNotReceiveWithAnyArgs().Issue(default, default!);
+        _support.AccessTokenIssuer.DidNotReceiveWithAnyArgs().Issue(default, default!, default);
         await _support.UnitOfWork.DidNotReceive().TrySaveEntitiesAsync(Arg.Any<CancellationToken>());
     }
 

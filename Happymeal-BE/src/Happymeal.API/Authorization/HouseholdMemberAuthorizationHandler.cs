@@ -1,7 +1,7 @@
+using Happymeal.API.Extensions;
 using Happymeal.Application.Common.Messaging;
 using Happymeal.Application.Features.Household.Queries.IsHouseholdMember;
 using Microsoft.AspNetCore.Authorization;
-using System.Security.Claims;
 
 namespace Happymeal.API.Authorization;
 
@@ -18,7 +18,7 @@ public sealed class HouseholdMemberAuthorizationHandler(ISender sender)
             return;
         }
 
-        var email = context.User.FindFirstValue("email") ?? context.User.FindFirstValue(ClaimTypes.Email);
+        var email = context.User.FindEmail();
         if (string.IsNullOrWhiteSpace(email))
         {
             return;

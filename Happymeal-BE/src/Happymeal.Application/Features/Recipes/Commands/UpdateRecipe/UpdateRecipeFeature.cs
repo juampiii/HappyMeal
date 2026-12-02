@@ -19,19 +19,21 @@ public static class UpdateRecipeFeature
         int? PreparationMinutes = null,
         IReadOnlyList<string>? Tags = null) : ICommand<RecipeDto>;
 
-    public sealed class Handler(IUnitOfWork unitOfWork) : ICommandHandler<Command, RecipeDto>
+    public sealed class Handler(IUnitOfWork unitOfWork, ICurrentHousehold currentHousehold) : ICommandHandler<Command, RecipeDto>
     {
         public async Task<Result<RecipeDto>> HandleAsync(
             Command command,
             CancellationToken cancellationToken = default)
         {
-            var recipe = await unitOfWork.RecipeRepository.GetAsync(command.Id, cancellationToken);
+            var householdId = await currentHousehold.GetIdAsync(cancellationToken);
+            var recipe = await unitOfWork.RecipeRepository.GetAsync(householdId, command.Id, cancellationToken);
             if (recipe is null)
             {
                 return Error.NotFound($"Recipe {command.Id} was not found.", RecipeErrorCodes.NotFound);
             }
 
-            if (await unitOfWork.RecipeRepository.NameExistsAsync(command.Name?.Trim() ?? string.Empty, command.Id, cancellationToken))
+            if (await unitOfWork.RecipeRepository.NameExistsAsync(
+                    householdId, command.Name?.Trim() ?? string.Empty, command.Id, cancellationToken))
             {
                 return Error.Conflict("Recipe name already exists.", RecipeErrorCodes.NameAlreadyExists);
             }

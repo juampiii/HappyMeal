@@ -29,6 +29,10 @@ public class HouseholdMemberSeedingTests(HappymealApiFactory factory) : TestBase
             .Select(member => member.Email)
             .ToListAsync(CancellationToken));
         emails.Should().Equal("ana@example.com", "luis@example.com");
+        var householdIds = await QueryAsync(db => db.HouseholdMembers
+            .Select(member => member.HouseholdId)
+            .ToListAsync(CancellationToken));
+        householdIds.Should().Equal(Domain.Household.DefaultId, Domain.Household.DefaultId);
     }
 
     [Fact]
@@ -50,7 +54,7 @@ public class HouseholdMemberSeedingTests(HappymealApiFactory factory) : TestBase
     {
         // Arrange
         await SeedConfiguredMembersAsync("ana@example.com");
-        var duplicate = HouseholdMember.Create(Guid.CreateVersion7(), new HouseholdMemberParams("ANA@example.com")).Value;
+        var duplicate = HouseholdMember.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new HouseholdMemberParams("ANA@example.com")).Value;
 
         // Act
         var save = () => SeedAsync(db =>

@@ -292,7 +292,7 @@ Actions. No hace falta tocar la base de datos si la migración ya se aplicó.
 
 | Variable | Qué es |
 |---|---|
-| `JWT_SIGNING_KEY` | Secreto aleatorio de al menos 32 bytes con el que la API firma sus tokens. Generar uno con `openssl rand -base64 48`. Cambiarlo cierra todas las sesiones. |
+| `JWT_PRIVATE_KEY` | (Desde la historia 45; sustituye a `JWT_SIGNING_KEY`.) Clave privada EC P-256 con la que la API firma sus tokens: PKCS#8 DER, base64, una línea. Generar una con el comando de [Clave de firma de las sesiones](#clave-de-firma-de-las-sesiones). Cambiarla **no** cierra las sesiones: la web las renueva con el token de renovación, que no depende de la clave. |
 | `GOOGLE_CLIENT_ID` | Client id OAuth de la aplicación web de Google (Google Cloud Console > Credenciales). Los tokens de Google deben haberse emitido para él. |
 | `HOUSEHOLD_MEMBER_1`, `HOUSEHOLD_MEMBER_2` | Correos de Google de los dos miembros del hogar con acceso. Se sincronizan al arrancar. |
 | `WEB_HOST` | (Historia 42, contenedor web.) Nombre público del sitio, por ejemplo `homepilab-juampi.duckdns.org`, sin `https://` ni puerto. Un nombre real activa el HTTPS automático de Caddy. No dejarlo vacío en el servidor: vacío solo sirve para pruebas y arranca HTTP en el puerto 80. El contenedor web reutiliza `GOOGLE_CLIENT_ID` y la API ya lo exige. |
@@ -372,6 +372,201 @@ Para suspender nuevos despliegues, poner la variable en `false`. No cancelar una
 migración en curso. Las pruebas y publicaciones pueden seguir funcionando.
 Cambiar el interruptor no detiene un despliegue ya iniciado ni revierte una
 versión: la recuperación se trata en la sección siguiente.
+
+## Clave de firma de las sesiones
+
+(Historia 45.) La API firma los tokens de acceso con ES256 y una clave privada EC
+P-256 que solo ella tiene. La clave es la línea `JWT_PRIVATE_KEY` de
+`/etc/happymeal/runtime.env`: PKCS#8 DER en base64, en una sola línea. No va en
+GitHub, en el repositorio ni en el chat. La clave pública se publica sin
+autenticación en `/.well-known/openid-configuration` y `/.well-known/jwks.json`,
+accesibles solo desde el servidor (`127.0.0.1:8091`) y no por la dirección web
+pública.
+
+**Estado a 2 de diciembre de 2026: pendiente.** Nada de esta sección se ha hecho
+todavía en el servidor.
+
+El comando que genera una clave (Bash) es:
+
+```bash
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt -outform DER | base64 -w0
+```
+
+Los bloques siguientes lo usan para escribir la clave directamente en
+`runtime.env`, sin mostrarla en pantalla. Se ejecutan en la sesión SSH del
+servidor **como root**.
+
+### Orden de la publicación
+
+El orden importa: la API nueva no arranca sin la clave, y la API anterior no
+arranca con el Compose nuevo. Hacer los pasos 1 y 2 **antes de fusionar la historia
+en `develop`**, y entre el paso 2 y la fusión no lanzar ningún otro despliegue (ni
+fusionar otra PR en `develop`, ni reejecutar Actions). Antes de empezar, iniciar
+sesión en la aplicación web y dejar esa sesión abierta para comprobarla al final.
+
+1. **Añadir la clave, conservando `JWT_SIGNING_KEY`.**
+
+   ```bash
+   (
+   set -euo pipefail
+   file=/etc/happymeal/runtime.env
+   if grep -q '^JWT_PRIVATE_KEY=' "$file"; then echo 'JWT_PRIVATE_KEY ya existe'; exit 1; fi
+   key=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt -outform DER | base64 -w0)
+   [ -n "$key" ]
+   printf '\nJWT_PRIVATE_KEY=%s\n' "$key" >> "$file"
+   )
+   grep -c '^JWT_PRIVATE_KEY=' /etc/happymeal/runtime.env   # debe imprimir 1
+   ```
+
+2. **Reinstalar el Compose desde la rama de la historia**
+   (`feature/45-multi-service-household-auth`, ya subida y con todos sus cambios).
+   Desde **PowerShell en el ordenador**; empaqueta la rama de `origin`, sin cambiar
+   la rama local, y conserva los finales de línea LF:
+
+   ```powershell
+   git -C C:\Repos\HappyMeal fetch origin
+   git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-deploy-setup.tgz" "origin/feature/45-multi-service-household-auth:Happymeal-BE" deploy
+   scp "$env:TEMP\happymeal-deploy-setup.tgz" juampi@192.168.1.142:/home/juampi/
+   ```
+
+   En el servidor, como root:
+
+   ```bash
+   install -d -m 700 /root/happymeal-deploy-setup
+   tar -xzf /home/juampi/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
+   bash /root/happymeal-deploy-setup/deploy/install.sh   # debe terminar con "Installed."
+   grep -c JWT_PRIVATE_KEY /etc/happymeal/compose.testing.yml   # no debe ser 0
+   ```
+
+   Reinstalar no reinicia la API: sigue funcionando la anterior.
+3. **Fusionar en `develop`** y seguir la ejecución de Actions.
+4. **Verificar**, en el servidor como root:
+
+   ```bash
+   curl --fail http://127.0.0.1:8091/health
+   curl --fail --silent http://127.0.0.1:8091/.well-known/jwks.json; echo
+   tail -n 1 /var/lib/happymeal-deploy/state/migration.log   # Done.
+   cat /var/lib/happymeal-deploy/state/current
+   ls /var/backups/happymeal   # una copia con el commit desplegado
+   ```
+
+   El JWKS debe contener una clave `EC` `P-256` con su `kid` y ningún campo `d`.
+   Desde fuera (por ejemplo, con datos móviles),
+   `https://homepilab-juampi.duckdns.org/.well-known/jwks.json` debe devolver la
+   página de la aplicación, no la clave. En la sesión que estaba abierta se debe
+   poder seguir trabajando **sin volver a iniciar sesión** y ver las recetas que ya
+   existían. El token anterior (HS256) deja de aceptarse: la primera petición recibe
+   un `401` y la web renueva la sesión sola con el token de renovación.
+5. **Retirar el secreto antiguo**, solo cuando la publicación esté verificada:
+
+   ```bash
+   sed -i '/^JWT_SIGNING_KEY=/d' /etc/happymeal/runtime.env
+   grep -c '^JWT_SIGNING_KEY=' /etc/happymeal/runtime.env   # debe imprimir 0
+   ```
+
+   El siguiente despliegue debe terminar correctamente.
+
+### Si no se sigue el orden
+
+| Qué ocurre | Consecuencia |
+|---|---|
+| Se ejecuta `install.sh` sin haber añadido la clave | Se detiene con `Set JWT_PRIVATE_KEY ...` sin sustituir el Compose. No se interrumpe nada: hacer el paso 1 y repetir. |
+| Se fusiona sin la clave, sin reinstalar el Compose o con una clave no válida | La migración se aplica, la API nueva no arranca, el despliegue falla con `needs-recovery`, la aplicación queda sin API y se rechazan los despliegues siguientes. |
+| Hay otro despliegue entre el paso 2 y la fusión | La API anterior no recibe `JWT_SIGNING_KEY` del Compose nuevo y no arranca: `needs-recovery`. |
+
+**Recuperar una fusión sin el orden correcto.** Volver a la imagen anterior no
+basta: no conoce las columnas de hogar que crea la migración. La salida es corregir
+la configuración y repetir el despliegue.
+
+1. **Antes de reintentar**, guardar aparte la copia previa a la migración, porque
+   cada reintento crea otra copia y solo se conservan tres:
+
+   ```bash
+   install -m 600 "$(sed -n 's/^backup=//p' /var/lib/happymeal-deploy/state/needs-recovery)" /root/happymeal-pre-45.dump
+   ```
+
+2. Comprobar que `migration.log` termina con `Done.` y revisar
+   `docker logs --tail 50 happymeal-api-1`: si el problema es la clave, el mensaje
+   nombra `Authentication:Jwt:PrivateKey`. Si la migración no terminó, seguir
+   [Estado, copias y recuperación](#estado-copias-y-recuperación).
+3. Añadir o corregir `JWT_PRIVATE_KEY` (paso 1; si hay una línea no válida,
+   borrarla antes con `sed -i '/^JWT_PRIVATE_KEY=/d' /etc/happymeal/runtime.env`) y
+   reinstalar el Compose si faltaba (paso 2; si la historia ya está fusionada, vale
+   `origin/develop:Happymeal-BE`).
+4. Borrar `/var/lib/happymeal-deploy/state/needs-recovery` y usar **Re-run all jobs**
+   en la misma ejecución. Después, verificar como en el paso 4.
+
+**Recuperar un despliegue intercalado entre el paso 2 y la fusión.** Reinstalar el
+Compose anterior con los comandos del paso 2, usando `origin/develop:Happymeal-BE`
+(vuelve a pasar `JWT_SIGNING_KEY`, por eso se conserva); comprobar `migration.log`,
+borrar `needs-recovery` y usar **Re-run all jobs** en esa ejecución. Con la API sana,
+repetir el paso 2 con la rama de la historia antes de fusionar.
+
+### Sustituir la clave de forma planificada
+
+Solo se publica y se acepta la clave actual. Los miembros **no vuelven a iniciar
+sesión**: el token firmado con la clave anterior recibe un `401` y la web renueva la
+sesión sola, porque el token de renovación no depende de la clave. La API se
+interrumpe brevemente.
+
+1. Anotar el `kid` actual:
+
+   ```bash
+   curl --fail --silent http://127.0.0.1:8091/.well-known/jwks.json; echo
+   ```
+
+2. Como root, escribir una clave nueva y recrear la API con la versión desplegada.
+   `docker restart` no sirve: no vuelve a leer `runtime.env`. El bloque espera si hay
+   un despliegue en curso y no cambia nada si existe `needs-recovery`.
+
+   ```bash
+   (
+   set -euo pipefail
+   state=/var/lib/happymeal-deploy/state
+   exec 9>"$state/lock"
+   flock -w 600 9
+   [ ! -e "$state/needs-recovery" ] || { echo 'Resolver antes needs-recovery'; exit 1; }
+   sha=$(sed -n 's/^sha=//p' "$state/current")
+   [ -n "$sha" ]
+   grep -q '^JWT_PRIVATE_KEY=' /etc/happymeal/runtime.env
+   key=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt -outform DER | base64 -w0)
+   [ -n "$key" ]
+   # printf es interno de Bash: la clave no aparece en los argumentos de ningún proceso.
+   sed -i -f <(printf 's|^JWT_PRIVATE_KEY=.*|JWT_PRIVATE_KEY=%s|\n' "$key") /etc/happymeal/runtime.env
+   env -i PATH="$PATH" HOME=/root HAPPYMEAL_TAG="sha-$sha" \
+     docker compose --project-name happymeal --project-directory /etc/happymeal \
+     --env-file /etc/happymeal/runtime.env -f /etc/happymeal/compose.testing.yml \
+     up -d --no-deps --pull never api
+   )
+   ```
+
+3. Comprobar el resultado:
+
+   ```bash
+   curl --fail --silent --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8091/health; echo
+   curl --fail --silent http://127.0.0.1:8091/.well-known/jwks.json; echo
+   ```
+
+   `/health` debe responder y el `kid` debe ser distinto del anotado. Abrir la
+   aplicación: debe seguir funcionando sin pedir el inicio de sesión. Si la API no
+   arranca, revisar `docker logs --tail 50 happymeal-api-1`.
+
+Un servicio que compruebe sesiones guarda la clave pública en caché y **puede tardar
+unos minutos en aceptar la nueva**, salvo que se reinicie.
+
+### Sustituir la clave tras una posible filtración
+
+Quien tenga la clave privada puede crear sesiones, así que no hay que esperar.
+
+1. Hacer los tres pasos de la sustitución planificada.
+2. En cuanto el JWKS muestre el `kid` nuevo, **reiniciar todos los servicios que
+   comprueban sesiones** (`docker restart <contenedor>`). Hasta entonces pueden
+   seguir aceptando tokens firmados con la clave filtrada, porque la tienen en caché.
+   La historia 45 no despliega ninguno; añadir aquí cada uno cuando exista.
+
+Los miembros tampoco vuelven a iniciar sesión. Cambiar la clave no revoca los tokens
+de renovación: si la filtración pudo alcanzar también la base de datos o el resto de
+`runtime.env`, tratarlo aparte.
 
 ## Contenedor web y acceso HTTPS
 
