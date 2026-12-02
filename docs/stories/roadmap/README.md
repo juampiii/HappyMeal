@@ -17,6 +17,12 @@ will be refined individually before technical planning.
 
 ## Current revision · 2026-11-26
 
+**Update 2026-12-02 ([#45](../45/README.md)).** Household membership is not replicated through
+`HouseholdMembershipChanged`: the session token carries `household_id`, and a service checks it
+with the public key it reads from the API. Replication can be added later if a service needs the
+list of members without a request in progress. How recipes reach the menu planner is still
+decided in #38.
+
 The technical planning skill is now named `plan-feature` (formerly
 `issue-planning`); business refinement continues to use `refine-feature`.
 References to the old skill name in the historical baseline retain that name as

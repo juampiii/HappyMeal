@@ -18,6 +18,12 @@ antes de la planificación técnica.
 
 ## Revisión vigente · 2026-11-26
 
+**Actualización del 2026-12-02 ([#45](../45/README.md)).** La pertenencia al hogar no se replica
+con `HouseholdMembershipChanged`: el token de sesión lleva `household_id` y cada servicio lo
+comprueba con la clave pública que lee de la API. La réplica puede añadirse más adelante si un
+servicio necesita la lista de miembros sin una petición en curso. Cómo llegan las recetas al
+planificador de menús se sigue decidiendo en #38.
+
 La skill de planificación técnica pasa a llamarse `plan-feature` (antes
 `issue-planning`); el refinamiento de negocio sigue usando `refine-feature`.
 Las referencias al nombre anterior en el plan histórico conservan ese nombre

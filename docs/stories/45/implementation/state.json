@@ -192,7 +192,8 @@
       "created_at": "2026-12-02",
       "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-refine",
       "cleanup": "auto",
-      "status": "active"
+      "status": "failed",
+      "note": "git worktree removed; empty folder busy (held by another process)"
     },
     {
       "kind": "worktree",
@@ -201,7 +202,7 @@
       "created_at": "2026-12-02",
       "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-plan",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -210,7 +211,7 @@
       "created_at": "2026-12-02",
       "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-story",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -219,7 +220,7 @@
       "created_at": "2026-12-02",
       "how_to_remove": "git branch -d; git push origin --delete",
       "cleanup": "ask",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -228,7 +229,7 @@
       "created_at": "2026-12-02",
       "how_to_remove": "git branch -d; git push origin --delete",
       "cleanup": "ask",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -237,7 +238,7 @@
       "created_at": "2026-12-02",
       "how_to_remove": "after the final merge",
       "cleanup": "ask",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -246,7 +247,7 @@
       "created_at": "2026-12-02",
       "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-be",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -255,7 +256,7 @@
       "created_at": "2026-12-02",
       "how_to_remove": "git branch -d; git push origin --delete",
       "cleanup": "ask",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -264,7 +265,7 @@
       "created_at": "2026-12-02",
       "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-iac",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -273,7 +274,7 @@
       "created_at": "2026-12-02",
       "how_to_remove": "git branch -d; git push origin --delete",
       "cleanup": "ask",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "image",
@@ -282,7 +283,7 @@
       "created_at": "2026-12-02",
       "how_to_remove": "docker rmi happymeal-web:smoke",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -292,10 +293,28 @@
       "how_to_remove": "git worktree remove",
       "cleanup": "auto",
       "status": "removed"
+    },
+    {
+      "kind": "worktree",
+      "name": "45-close",
+      "location": "C:/Repos/HappyMeal-worktrees/45-close",
+      "created_at": "2026-12-02",
+      "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/45-close",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "docs/45-close-story",
+      "location": "local and origin",
+      "created_at": "2026-12-02",
+      "how_to_remove": "after PR 45 is merged",
+      "cleanup": "ask",
+      "status": "active"
     }
   ],
   "queue": [],
-  "phase": "wrap-up",
+  "phase": "closed",
   "updated": "2026-12-02",
   "baseline": {
     "build": "0 errors, 7 warnings",
@@ -321,12 +340,84 @@
   "final_pull_request": "https://github.com/juampiii/HappyMeal/pull/44",
   "wrap_up": {
     "verify_release": {
-      "status": "before-merge",
+      "status": "verified",
       "item_1_key": "added, reported by the owner on 2026-12-02",
-      "item_2_compose_reinstall": "not confirmed",
-      "item_3_open_session": "not confirmed",
+      "item_2_compose_reinstall": "done, reported by the owner (resolved with another agent)",
+      "item_3_open_session": "owner reports: still signed in after the release and earlier recipes listed",
       "repository_files": "compose.testing.yml passes JWT_PRIVATE_KEY; PR lists the same items",
-      "baseline": "homepilab status before merge: /health 200, /api/recipes no value"
+      "baseline": "homepilab status before merge: /health 200, /api/recipes no value",
+      "deployed_commit": "428839e53375d160e6cd05504ca230a67ee620d6",
+      "run": "46876131113 (HappyMeal testing #50: test, publish, deploy success)",
+      "attempts": 1,
+      "manual_recovery": "none",
+      "checks": [
+        {
+          "request": "GET https://<dominio>/",
+          "status": 200,
+          "note": "app served"
+        },
+        {
+          "request": "GET /api/recipes without token",
+          "status": 401
+        },
+        {
+          "request": "GET /.well-known/jwks.json (public)",
+          "status": 200,
+          "note": "text/html app page, no key"
+        },
+        {
+          "request": "GET /.well-known/openid-configuration (public)",
+          "status": 200,
+          "note": "text/html app page"
+        },
+        {
+          "request": "GET /health (public)",
+          "status": 200,
+          "note": "text/html app page"
+        },
+        {
+          "request": "homepilab happymeal_status /health (server loopback)",
+          "status": 200
+        }
+      ],
+      "not_checked": "none of the planned checks; the deployment after removing JWT_SIGNING_KEY is checked by the merge of the closing pull request",
+      "owner_checks": "on the server: JWKS has an EC P-256 key with kid and no d; migration.log ends with Done.; state/current is 428839e; a backup of 428839e exists",
+      "old_secret": "JWT_SIGNING_KEY removed, reported by the owner on 2026-12-02"
+    },
+    "document": {
+      "files": [
+        "docs/stories/45/README.md",
+        "docs/stories/45/implementation/state.json",
+        "Happymeal-BE/deploy/README.md",
+        "docs/stories/roadmap/README.md",
+        "docs/stories/roadmap/README.es.md"
+      ],
+      "tracker_written": [
+        "comment on #45",
+        "comment on #38",
+        "#45 state Closed"
+      ],
+      "follow_up_items": [
+        "Task #47 (child of #45): minor findings"
+      ],
+      "not_written": [
+        "comment on epic #33: not approved"
+      ]
+    },
+    "clean": {
+      "date": "2026-12-02",
+      "removed": [
+        "worktrees 45-be, 45-iac, 45-plan, 45-int",
+        "image happymeal-web:smoke",
+        "worktree 45-story",
+        "branches feature/45-multi-service-household-auth and -refine, -plan, -be, -iac, local and origin (confirmed by the owner)"
+      ],
+      "kept": [
+        "worktree 45-close and branch docs/45-close-story until pull request 45 is merged"
+      ],
+      "failed": [
+        "empty folder C:/Repos/HappyMeal-worktrees/45-refine: device busy"
+      ]
     }
   }
 }
