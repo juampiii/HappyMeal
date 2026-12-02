@@ -6,7 +6,7 @@ using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 using System.Net;
 using System.Net.Http.Headers;
-using System.Text;
+using System.Security.Cryptography;
 using System.Text.Json;
 
 namespace Happymeal.IntegrationTests.Auth;
@@ -32,14 +32,32 @@ public class RecipeAccessTests(HappymealApiFactory factory) : TestBase(factory)
         return SeedAsync(db => db.HouseholdMembers.AddAsync(member, CancellationToken).AsTask());
     }
 
+    private static ECDsa LoadApiKey()
+    {
+        var key = ECDsa.Create();
+        key.ImportPkcs8PrivateKey(Convert.FromBase64String(HappymealApiFactory.JwtPrivateKey), out _);
+        return key;
+    }
+
+    private static SigningCredentials CreateEs256Credentials(ECDsa key)
+    {
+        // Without the shared cache, a signature provider cannot outlive the key it uses.
+        var securityKey = new ECDsaSecurityKey(key)
+        {
+            CryptoProviderFactory = new CryptoProviderFactory { CacheSignatureProviders = false }
+        };
+        return new SigningCredentials(securityKey, SecurityAlgorithms.EcdsaSha256);
+    }
+
+    /// <summary>Signs with <paramref name="credentials"/>, or with the API's own key when there are none.</summary>
     private static string MintToken(
         string issuer = "happymeal-tests",
         string audience = "happymeal-tests",
-        string signingKey = HappymealApiFactory.JwtSigningKey,
         TimeSpan? lifetime = null,
         string? email = "ana@example.com",
-        string algorithm = SecurityAlgorithms.HmacSha256)
+        SigningCredentials? credentials = null)
     {
+        using var apiKey = LoadApiKey();
         var now = DateTime.UtcNow;
         var expires = now.Add(lifetime ?? TimeSpan.FromMinutes(5));
         var descriptor = new SecurityTokenDescriptor
@@ -50,9 +68,7 @@ public class RecipeAccessTests(HappymealApiFactory factory) : TestBase(factory)
             NotBefore = now.AddMinutes(-30),
             Expires = expires,
             Claims = new Dictionary<string, object> { ["sub"] = Guid.CreateVersion7().ToString() },
-            SigningCredentials = new SigningCredentials(
-                new SymmetricSecurityKey(Encoding.UTF8.GetBytes(signingKey)),
-                algorithm)
+            SigningCredentials = credentials ?? CreateEs256Credentials(apiKey)
         };
         if (email is not null)
         {
@@ -122,17 +138,15 @@ public class RecipeAccessTests(HappymealApiFactory factory) : TestBase(factory)
     }
 
     [Theory]
-    [InlineData("other-issuer", "happymeal-tests", HappymealApiFactory.JwtSigningKey)]
-    [InlineData("happymeal-tests", "other-audience", HappymealApiFactory.JwtSigningKey)]
-    [InlineData("happymeal-tests", "happymeal-tests", "another-signing-key-that-is-32-bytes-long")]
-    public async Task GetAllAsync_WhenTokenHasWrongIssuerAudienceOrKey_ShouldReturnUnauthenticated(
+    [InlineData("other-issuer", "happymeal-tests")]
+    [InlineData("happymeal-tests", "other-audience")]
+    public async Task GetAllAsync_WhenTokenHasWrongIssuerOrAudience_ShouldReturnUnauthenticated(
         string issuer,
-        string audience,
-        string signingKey)
+        string audience)
     {
         // Arrange
         await SeedMemberAsync("ana@example.com");
-        var token = MintToken(issuer, audience, signingKey);
+        var token = MintToken(issuer, audience);
 
         // Act
         var response = await GetRecipesAsync(token);
@@ -142,12 +156,31 @@ public class RecipeAccessTests(HappymealApiFactory factory) : TestBase(factory)
     }
 
     [Fact]
-    public async Task GetAllAsync_WhenTokenIsSignedWithAnotherAlgorithm_ShouldReturnUnauthenticated()
+    public async Task GetAllAsync_WhenTokenIsSignedWithAnotherEcKey_ShouldReturnUnauthenticated()
     {
         // Arrange
         await SeedMemberAsync("ana@example.com");
-        // Same secret as the API (long enough for HS384), so only the algorithm differs.
-        var token = MintToken(algorithm: SecurityAlgorithms.HmacSha384);
+        using var otherKey = ECDsa.Create(ECCurve.NamedCurves.nistP256);
+        var token = MintToken(credentials: CreateEs256Credentials(otherKey));
+
+        // Act
+        var response = await GetRecipesAsync(token);
+
+        // Assert
+        await AssertProblemAsync(response, HttpStatusCode.Unauthorized, "auth.unauthenticated");
+    }
+
+    [Fact]
+    public async Task GetAllAsync_WhenTokenIsSignedWithHs256_ShouldReturnUnauthenticated()
+    {
+        // Arrange
+        await SeedMemberAsync("ana@example.com");
+        // The public key is not a secret, so using it as the HMAC secret is the forgery to reject.
+        using var apiKey = LoadApiKey();
+        var credentials = new SigningCredentials(
+            new SymmetricSecurityKey(apiKey.ExportSubjectPublicKeyInfo()),
+            SecurityAlgorithms.HmacSha256);
+        var token = MintToken(credentials: credentials);
 
         // Act
         var response = await GetRecipesAsync(token);

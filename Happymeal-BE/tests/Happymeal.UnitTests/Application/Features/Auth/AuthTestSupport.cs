@@ -21,7 +21,7 @@ internal sealed class AuthTestSupport
     public AuthTestSupport()
     {
         RefreshTokenSettings.Lifetime.Returns(RefreshLifetime);
-        AccessTokenIssuer.Issue(Arg.Any<Guid>(), Arg.Any<string>())
+        AccessTokenIssuer.Issue(Arg.Any<Guid>(), Arg.Any<string>(), Arg.Any<Guid>())
             .Returns(call => new AccessToken("access-token", Now.AddMinutes(15)));
         UnitOfWork.RefreshTokenRepository.Returns(RefreshTokens);
         UnitOfWork.TrySaveEntitiesAsync(Arg.Any<CancellationToken>()).Returns(Result.Success(true));

@@ -5,8 +5,13 @@ using Microsoft.IdentityModel.Tokens;
 
 namespace Happymeal.API.Authorization;
 
-/// <summary>Validates incoming tokens with the same <see cref="JwtOptions"/> the token issuer signs with.</summary>
-internal sealed class ConfigureJwtBearerOptions(IOptions<JwtOptions> jwtOptions)
+/// <summary>
+/// Accepts only ES256 tokens that verify with the public half of the <see cref="JwtSigningKey"/> the token issuer
+/// signs with.
+/// </summary>
+internal sealed class ConfigureJwtBearerOptions(
+    IOptions<JwtOptions> jwtOptions,
+    JwtSigningKey signingKey)
     : IConfigureNamedOptions<JwtBearerOptions>
 {
     public static readonly TimeSpan ClockSkew = TimeSpan.FromSeconds(30);
@@ -35,8 +40,8 @@ internal sealed class ConfigureJwtBearerOptions(IOptions<JwtOptions> jwtOptions)
             RequireExpirationTime = true,
             ClockSkew = ClockSkew,
             ValidateIssuerSigningKey = true,
-            IssuerSigningKey = jwt.CreateSigningKey(),
-            ValidAlgorithms = [SecurityAlgorithms.HmacSha256]
+            IssuerSigningKey = signingKey.PublicKey,
+            ValidAlgorithms = [JwtSigningKey.Algorithm]
         };
         options.Events = new JwtBearerEvents
         {

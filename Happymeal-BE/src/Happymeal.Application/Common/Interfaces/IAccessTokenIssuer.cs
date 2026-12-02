@@ -3,7 +3,10 @@ namespace Happymeal.Application.Common.Interfaces;
 /// <summary>Issues the API's own short-lived access tokens.</summary>
 public interface IAccessTokenIssuer
 {
-    AccessToken Issue(Guid memberId, string email);
+    AccessToken Issue(
+        Guid memberId,
+        string email,
+        Guid householdId);
 }
 
 /// <param name="Value">The signed token. Never log it.</param>
