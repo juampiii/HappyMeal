@@ -383,8 +383,12 @@ autenticación en `/.well-known/openid-configuration` y `/.well-known/jwks.json`
 accesibles solo desde el servidor (`127.0.0.1:8091`) y no por la dirección web
 pública.
 
-**Estado a 2 de diciembre de 2026: pendiente.** Nada de esta sección se ha hecho
-todavía en el servidor.
+**Estado a 2 de diciembre de 2026: publicada.** El propietario comunicó añadida
+`JWT_PRIVATE_KEY` y reinstalado el Compose antes de la fusión, y el despliegue
+([ejecución 50](https://github.com/juampiii/HappyMeal/actions/runs/46876131113))
+terminó correctamente. El propietario comunicó retirada `JWT_SIGNING_KEY` tras la
+verificación (paso 5). La sustitución de la clave y los pasos de recuperación no
+se han ensayado en el servidor.
 
 El comando que genera una clave (Bash) es:
 
