@@ -20,7 +20,11 @@ internal sealed class RecipeConfiguration : IEntityTypeConfiguration<Recipe>
 
         builder.Property(r => r.Description)
             .HasMaxLength(Recipe.DescriptionMaxLength);
-        builder.HasIndex(r => r.Name)
+        builder.HasOne<Domain.Household>()
+            .WithMany()
+            .HasForeignKey(r => r.HouseholdId)
+            .OnDelete(DeleteBehavior.Restrict);
+        builder.HasIndex(r => new { r.HouseholdId, r.Name })
             .IsUnique()
             .HasFilter("\"IsHidden\" = FALSE");
         builder.Property(r => r.Revision).IsRowVersion();

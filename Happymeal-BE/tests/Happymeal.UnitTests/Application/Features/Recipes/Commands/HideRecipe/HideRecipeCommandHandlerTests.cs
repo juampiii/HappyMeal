@@ -9,19 +9,22 @@ namespace Happymeal.UnitTests.Application.Features.Recipes.Commands.HideRecipe;
 
 public class HideRecipeCommandHandlerTests
 {
+    private static readonly Guid HouseholdId = Guid.CreateVersion7();
     private readonly IUnitOfWork _unitOfWork;
     private readonly HideRecipeFeature.Handler _sut;
 
     public HideRecipeCommandHandlerTests()
     {
         _unitOfWork = Substitute.For<IUnitOfWork>();
+        var currentHousehold = Substitute.For<ICurrentHousehold>();
+        currentHousehold.GetIdAsync(Arg.Any<CancellationToken>()).Returns(HouseholdId);
         _unitOfWork.TrySaveEntitiesAsync(Arg.Any<CancellationToken>()).Returns(Result.Success(true));
-        _sut = new HideRecipeFeature.Handler(_unitOfWork);
+        _sut = new HideRecipeFeature.Handler(_unitOfWork, currentHousehold);
     }
 
     private static Recipe CreateRecipe()
     {
-        var recipe = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("Burger", null)).Value;
+        var recipe = Recipe.Create(Guid.CreateVersion7(), HouseholdId, new RecipeParams("Burger", null)).Value;
         recipe.PullDomainEvents();
         return recipe;
     }
@@ -31,7 +34,7 @@ public class HideRecipeCommandHandlerTests
     {
         // Arrange
         var recipe = CreateRecipe();
-        _unitOfWork.RecipeRepository.GetAsync(recipe.Id, Arg.Any<CancellationToken>()).Returns(recipe);
+        _unitOfWork.RecipeRepository.GetAsync(HouseholdId, recipe.Id, Arg.Any<CancellationToken>()).Returns(recipe);
         _unitOfWork.TrySaveEntitiesAsync(Arg.Any<CancellationToken>()).Returns(Result.Success(true));
 
         // Act
@@ -49,7 +52,7 @@ public class HideRecipeCommandHandlerTests
     {
         // Arrange
         var id = Guid.CreateVersion7();
-        _unitOfWork.RecipeRepository.GetAsync(id, Arg.Any<CancellationToken>()).Returns((Recipe?)null);
+        _unitOfWork.RecipeRepository.GetAsync(HouseholdId, id, Arg.Any<CancellationToken>()).Returns((Recipe?)null);
 
         // Act
         var result = await _sut.HandleAsync(new HideRecipeFeature.Command(id), CancellationToken.None);
@@ -66,7 +69,7 @@ public class HideRecipeCommandHandlerTests
     {
         // Arrange
         var recipe = CreateRecipe();
-        _unitOfWork.RecipeRepository.GetAsync(recipe.Id, Arg.Any<CancellationToken>()).Returns(recipe);
+        _unitOfWork.RecipeRepository.GetAsync(HouseholdId, recipe.Id, Arg.Any<CancellationToken>()).Returns(recipe);
         _unitOfWork.TrySaveEntitiesAsync(Arg.Any<CancellationToken>()).Returns(Result.Success(false));
 
         // Act

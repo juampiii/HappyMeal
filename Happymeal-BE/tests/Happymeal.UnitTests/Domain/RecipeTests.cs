@@ -9,7 +9,7 @@ public class RecipeTests
 {
     private static Recipe CreateRecipe(string name = "Burger", string? description = null)
     {
-        var recipe = Recipe.Create(Guid.CreateVersion7(), new RecipeParams(name, description)).Value;
+        var recipe = Recipe.Create(Guid.CreateVersion7(), Household.DefaultId, new RecipeParams(name, description)).Value;
         recipe.PullDomainEvents();
         return recipe;
     }
@@ -21,7 +21,7 @@ public class RecipeTests
         var id = Guid.CreateVersion7();
 
         // Act
-        var result = Recipe.Create(id, new RecipeParams("Burger", "With fries"));
+        var result = Recipe.Create(id, Household.DefaultId, new RecipeParams("Burger", "With fries"));
 
         // Assert
         result.IsSuccess.Should().BeTrue();
@@ -44,7 +44,7 @@ public class RecipeTests
             Steps: ["  Chop  ", "  Cook  ", "Serve"]);
 
         // Act
-        var result = Recipe.Create(Guid.CreateVersion7(), content);
+        var result = Recipe.Create(Guid.CreateVersion7(), Household.DefaultId, content);
 
         // Assert
         result.IsSuccess.Should().BeTrue();
@@ -61,7 +61,7 @@ public class RecipeTests
             Tags: ["  quick  ", "", " ", "QUICK", "Quick", "vegan"]);
 
         // Act
-        var result = Recipe.Create(Guid.CreateVersion7(), content);
+        var result = Recipe.Create(Guid.CreateVersion7(), Household.DefaultId, content);
 
         // Assert
         result.IsSuccess.Should().BeTrue();
@@ -71,7 +71,7 @@ public class RecipeTests
     [Fact]
     public void Create_WhenNameAndDescriptionHaveExtraSpaces_ShouldTrimThem()
     {
-        var result = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("  Burger ", "  With fries  "));
+        var result = Recipe.Create(Guid.CreateVersion7(), Household.DefaultId, new RecipeParams("  Burger ", "  With fries  "));
 
         result.Value.Name.Should().Be("Burger");
         result.Value.Description.Should().Be("With fries");
@@ -80,7 +80,7 @@ public class RecipeTests
     [Fact]
     public void Create_WhenDescriptionIsWhitespace_ShouldStoreNullDescription()
     {
-        var result = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("Burger", "   "));
+        var result = Recipe.Create(Guid.CreateVersion7(), Household.DefaultId, new RecipeParams("Burger", "   "));
 
         result.Value.Description.Should().BeNull();
     }
@@ -88,7 +88,7 @@ public class RecipeTests
     [Fact]
     public void Create_WhenIdIsEmpty_ShouldReturnValidationFailure()
     {
-        var result = Recipe.Create(Guid.Empty, new RecipeParams("Burger", null));
+        var result = Recipe.Create(Guid.Empty, Household.DefaultId, new RecipeParams("Burger", null));
 
         result.IsFailure.Should().BeTrue();
         result.Error!.Type.Should().Be(ErrorType.Validation);
@@ -98,7 +98,7 @@ public class RecipeTests
     [Fact]
     public void Create_WhenNameIsEmpty_ShouldReturnValidationFailure()
     {
-        var result = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("", null));
+        var result = Recipe.Create(Guid.CreateVersion7(), Household.DefaultId, new RecipeParams("", null));
 
         result.IsFailure.Should().BeTrue();
         result.Error!.Type.Should().Be(ErrorType.Validation);
@@ -108,7 +108,7 @@ public class RecipeTests
     [Fact]
     public void Create_WhenIdAndNameAreInvalid_ShouldReturnBothValidationFailures()
     {
-        var result = Recipe.Create(Guid.Empty, new RecipeParams("", null));
+        var result = Recipe.Create(Guid.Empty, Household.DefaultId, new RecipeParams("", null));
 
         result.Error!.ValidationErrors.Keys
             .Should().BeEquivalentTo([nameof(Recipe.Id), nameof(RecipeParams.Name)]);

@@ -5,10 +5,12 @@ using Happymeal.Domain.Params;
 
 namespace Happymeal.Domain;
 
-/// <summary>A person authorized to use the shared household recipe book, identified by their Google email.</summary>
+/// <summary>A person authorized to use the recipe book of a household, identified by their Google email.</summary>
 public sealed class HouseholdMember : Entity, IAuditable
 {
     public const int EmailMaxLength = 254;
+
+    public Guid HouseholdId { get; private set; }
 
     /// <summary>The email in its normalized form (trimmed, lower case), so uniqueness ignores case.</summary>
     public string Email { get; private set; } = null!;
@@ -18,8 +20,10 @@ public sealed class HouseholdMember : Entity, IAuditable
     public DateTimeOffset? ModifiedOn { get; private set; }
     public string? ModifiedBy { get; private set; }
 
-    public static Result<HouseholdMember> Create(Guid id, HouseholdMemberParams parameters)
+    public static Result<HouseholdMember> Create(Guid id, Guid householdId, HouseholdMemberParams parameters)
     {
+        ArgumentOutOfRangeException.ThrowIfEqual(householdId, Guid.Empty);
+
         if (ValidateId(id).Concat(parameters.Validate()).ToValidationError() is { } error)
         {
             return error;
@@ -27,6 +31,7 @@ public sealed class HouseholdMember : Entity, IAuditable
 
         return Result.Success(new HouseholdMember(id)
         {
+            HouseholdId = householdId,
             Email = NormalizeEmail(parameters.Email)
         });
     }

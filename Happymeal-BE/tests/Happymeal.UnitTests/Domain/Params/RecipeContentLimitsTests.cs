@@ -35,7 +35,7 @@ public class RecipeContentLimitsTests
                 .Select(index => $" {index:D3}{new string('t', RecipeTag.NameMaxLength - 3)} ")]);
 
         // Act
-        var result = Recipe.Create(Guid.CreateVersion7(), parameters);
+        var result = Recipe.Create(Guid.CreateVersion7(), Household.DefaultId, parameters);
 
         // Assert
         result.IsSuccess.Should().BeTrue();
@@ -75,7 +75,7 @@ public class RecipeContentLimitsTests
             Tags: [.. tags, .. tags.Select(tag => tag.ToUpperInvariant()), "", " ", null!]);
 
         // Act
-        var result = Recipe.Create(Guid.CreateVersion7(), parameters);
+        var result = Recipe.Create(Guid.CreateVersion7(), Household.DefaultId, parameters);
 
         // Assert
         result.IsSuccess.Should().BeTrue();
@@ -91,7 +91,7 @@ public class RecipeContentLimitsTests
             Tags: [.. Enumerable.Repeat("", Recipe.TagsMaxInputCount - 2), "quick", "QUICK"]);
 
         // Act
-        var result = Recipe.Create(Guid.CreateVersion7(), parameters);
+        var result = Recipe.Create(Guid.CreateVersion7(), Household.DefaultId, parameters);
 
         // Assert
         result.IsSuccess.Should().BeTrue();
@@ -118,7 +118,7 @@ public class RecipeContentLimitsTests
     {
         // Arrange
         var original = new RecipeParams("Soup", Tags: ["quick"]);
-        var recipe = Recipe.Create(Guid.CreateVersion7(), original).Value;
+        var recipe = Recipe.Create(Guid.CreateVersion7(), Household.DefaultId, original).Value;
         recipe.PullDomainEvents();
         var invalid = original with { Name = "Changed", Tags = [new string('t', RecipeTag.NameMaxLength + 1)] };
 
