@@ -24,7 +24,7 @@ public class RecipeNameCollationTests(HappymealApiFactory factory) : TestBase(fa
         string requestedName)
     {
         // Arrange
-        var recipe = Recipe.Create(Guid.CreateVersion7(), new RecipeParams(existingName)).Value;
+        var recipe = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams(existingName)).Value;
         await SeedAsync(db => db.Recipes.AddAsync(recipe, CancellationToken).AsTask());
 
         // Act
@@ -43,8 +43,8 @@ public class RecipeNameCollationTests(HappymealApiFactory factory) : TestBase(fa
     public async Task UpdateAsync_WhenNameIsEquivalentToAnotherRecipe_ShouldRejectDuplicate()
     {
         // Arrange
-        var soup = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("SÓPA")).Value;
-        var salad = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("Salad")).Value;
+        var soup = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams("SÓPA")).Value;
+        var salad = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams("Salad")).Value;
         await SeedAsync(db =>
         {
             db.Recipes.AddRange(soup, salad);
@@ -70,9 +70,9 @@ public class RecipeNameCollationTests(HappymealApiFactory factory) : TestBase(fa
     public async Task SaveAsync_WhenPrecheckIsBypassed_ShouldEnforceUniqueNameInDatabase()
     {
         // Arrange
-        var original = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("SÓPA")).Value;
+        var original = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams("SÓPA")).Value;
         await SeedAsync(db => db.Recipes.AddAsync(original, CancellationToken).AsTask());
-        var duplicate = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("sopa")).Value;
+        var duplicate = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams("sopa")).Value;
 
         // Act
         var saveDuplicate = async () => await SeedAsync(db =>
@@ -88,14 +88,14 @@ public class RecipeNameCollationTests(HappymealApiFactory factory) : TestBase(fa
     public async Task NameExistsAsync_WhenExcludingCurrentRecipe_ShouldAllowSameNameAndSupportLike()
     {
         // Arrange
-        var recipe = Recipe.Create(Guid.CreateVersion7(), new RecipeParams("SÓPA")).Value;
+        var recipe = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams("SÓPA")).Value;
         await SeedAsync(db => db.Recipes.AddAsync(recipe, CancellationToken).AsTask());
         using var scope = Factory.Services.CreateScope();
         var repository = scope.ServiceProvider.GetRequiredService<IRecipeRepository>();
 
         // Act
-        var ownNameExists = await repository.NameExistsAsync("sopa", recipe.Id, CancellationToken);
-        var duplicateExists = await repository.NameExistsAsync("sopa", Guid.Empty, CancellationToken);
+        var ownNameExists = await repository.NameExistsAsync(Domain.Household.DefaultId, "sopa", recipe.Id, CancellationToken);
+        var duplicateExists = await repository.NameExistsAsync(Domain.Household.DefaultId, "sopa", Guid.Empty, CancellationToken);
         var matches = await QueryAsync(db => db.Recipes
             .Where(candidate => EF.Functions.Like(candidate.Name, "so%"))
             .Select(candidate => candidate.Name)

@@ -22,13 +22,13 @@ public class RecipeAccessTests(HappymealApiFactory factory) : TestBase(factory)
 
     private Task SeedAsync(string recipeName)
     {
-        var recipe = Recipe.Create(Guid.CreateVersion7(), new RecipeParams(recipeName, null)).Value;
+        var recipe = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams(recipeName, null)).Value;
         return SeedAsync(db => db.Recipes.AddAsync(recipe, CancellationToken).AsTask());
     }
 
     private Task SeedMemberAsync(string email)
     {
-        var member = HouseholdMember.Create(Guid.CreateVersion7(), new HouseholdMemberParams(email)).Value;
+        var member = HouseholdMember.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new HouseholdMemberParams(email)).Value;
         return SeedAsync(db => db.HouseholdMembers.AddAsync(member, CancellationToken).AsTask());
     }
 

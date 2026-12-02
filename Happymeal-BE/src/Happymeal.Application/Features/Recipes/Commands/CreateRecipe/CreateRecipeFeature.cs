@@ -20,7 +20,7 @@ public static class CreateRecipeFeature
         int? PreparationMinutes = null,
         IReadOnlyList<string>? Tags = null) : ICommand<RecipeDto>;
 
-    public sealed class Handler(IUnitOfWork unitOfWork) : ICommandHandler<Command, RecipeDto>
+    public sealed class Handler(IUnitOfWork unitOfWork, ICurrentHousehold currentHousehold) : ICommandHandler<Command, RecipeDto>
     {
         public async Task<Result<RecipeDto>> HandleAsync(
             Command command,
@@ -29,7 +29,8 @@ public static class CreateRecipeFeature
             var id = command.Id ?? Guid.CreateVersion7();
 
             var parameters = RecipeMapper.MapToParams(command);
-            var createResult = Recipe.Create(id, parameters);
+            var householdId = await currentHousehold.GetIdAsync(cancellationToken);
+            var createResult = Recipe.Create(id, householdId, parameters);
             if (createResult.IsFailure)
             {
                 return createResult.Error!;
@@ -40,7 +41,7 @@ public static class CreateRecipeFeature
                 return Error.Conflict($"Recipe {id} already exists.", RecipeErrorCodes.IdAlreadyExists);
             }
 
-            if (await unitOfWork.RecipeRepository.NameExistsAsync(createResult.Value.Name, id, cancellationToken))
+            if (await unitOfWork.RecipeRepository.NameExistsAsync(householdId, createResult.Value.Name, id, cancellationToken))
             {
                 return Error.Conflict("Recipe name already exists.", RecipeErrorCodes.NameAlreadyExists);
             }

@@ -10,7 +10,7 @@ public class HouseholdMemberTests
     public void Create_WhenEmailHasSpacesAndUpperCase_ShouldNormalizeEmail()
     {
         // Act
-        var result = HouseholdMember.Create(Guid.CreateVersion7(), new HouseholdMemberParams("  Ana@Example.COM "));
+        var result = HouseholdMember.Create(Guid.CreateVersion7(), Household.DefaultId, new HouseholdMemberParams("  Ana@Example.COM "));
 
         // Assert
         result.IsSuccess.Should().BeTrue();
@@ -28,7 +28,7 @@ public class HouseholdMemberTests
     public void Create_WhenEmailIsInvalid_ShouldReturnValidationError(string email)
     {
         // Act
-        var result = HouseholdMember.Create(Guid.CreateVersion7(), new HouseholdMemberParams(email));
+        var result = HouseholdMember.Create(Guid.CreateVersion7(), Household.DefaultId, new HouseholdMemberParams(email));
 
         // Assert
         result.IsFailure.Should().BeTrue();
@@ -42,7 +42,7 @@ public class HouseholdMemberTests
         var email = new string('a', HouseholdMember.EmailMaxLength) + "@example.com";
 
         // Act
-        var result = HouseholdMember.Create(Guid.CreateVersion7(), new HouseholdMemberParams(email));
+        var result = HouseholdMember.Create(Guid.CreateVersion7(), Household.DefaultId, new HouseholdMemberParams(email));
 
         // Assert
         result.IsFailure.Should().BeTrue();
@@ -52,7 +52,7 @@ public class HouseholdMemberTests
     public void Create_WhenIdIsEmpty_ShouldReturnValidationError()
     {
         // Act
-        var result = HouseholdMember.Create(Guid.Empty, new HouseholdMemberParams("ana@example.com"));
+        var result = HouseholdMember.Create(Guid.Empty, Household.DefaultId, new HouseholdMemberParams("ana@example.com"));
 
         // Assert
         result.IsFailure.Should().BeTrue();

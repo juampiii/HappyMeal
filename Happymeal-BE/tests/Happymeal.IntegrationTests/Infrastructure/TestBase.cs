@@ -31,7 +31,7 @@ public abstract class TestBase(HappymealApiFactory factory) : IAsyncLifetime
         if (AuthenticateAsMember)
         {
             await SeedAsync(db => db.HouseholdMembers
-                .AddAsync(HouseholdMember.Create(DefaultMemberId, new HouseholdMemberParams(DefaultMemberEmail)).Value)
+                .AddAsync(HouseholdMember.Create(DefaultMemberId, Domain.Household.DefaultId, new HouseholdMemberParams(DefaultMemberEmail)).Value)
                 .AsTask());
             Authenticate(Client, DefaultMemberEmail);
         }
