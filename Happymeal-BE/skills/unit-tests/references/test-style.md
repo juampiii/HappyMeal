@@ -24,7 +24,8 @@ public class UpdateRecipeCommandHandlerTests
     public UpdateRecipeCommandHandlerTests()
     {
         _unitOfWork = Substitute.For<IUnitOfWork>();
-        _sut = new UpdateRecipeFeature.Handler(_unitOfWork);
+        var currentHousehold = Substitute.For<ICurrentHousehold>();
+        _sut = new UpdateRecipeFeature.Handler(_unitOfWork, currentHousehold);
     }
 }
 ```
