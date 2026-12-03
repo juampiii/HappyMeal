@@ -1,0 +1,85 @@
+#!/bin/bash
+# Installed and owned by root. Dumps every database of the list; the list is data, never code.
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+umask 077
+[[ $EUID == 0 && $# == 0 ]] || { echo 'Usage (as root): happymeal-backup' >&2; exit 2; }
+config=/etc/happymeal/backup/databases.conf
+state=/var/lib/happymeal-deploy/state
+backups=/var/backups/happymeal
+scheduled=$backups/scheduled
+
+# Read and validate the whole list before touching anything: one database per line as
+# "name container user database". Blank lines and lines starting with # are ignored.
+[[ -f $config && -r $config ]] || { echo "Database list not found: $config" >&2; exit 1; }
+databases=()
+declare -A names=()
+number=0
+while IFS= read -r line || [[ -n $line ]]; do
+  number=$((number + 1))
+  read -r -a fields <<< "$line" || true
+  [[ ${#fields[@]} != 0 && ${fields[0]} != '#'* ]] || continue
+  # The name is a folder below the backup root; no value may look like a path, an option
+  # or a PostgreSQL connection string.
+  [[ ${#fields[@]} == 4 &&
+     ${fields[0]} =~ ^[a-z0-9][a-z0-9_-]{0,62}$ &&
+     ${fields[1]} =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ &&
+     ${fields[2]} =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ &&
+     ${fields[3]} =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]] || {
+    echo "Invalid database list: line $number of $config" >&2; exit 1;
+  }
+  [[ -z ${names[${fields[0]}]:-} ]] || {
+    echo "Invalid database list: repeated name on line $number of $config" >&2; exit 1;
+  }
+  names[${fields[0]}]=1
+  databases+=("${fields[*]}")
+done < "$config"
+(( ${#databases[@]} > 0 )) || { echo "No databases listed in $config" >&2; exit 1; }
+
+temporary=''
+discard_temporary() {
+  if [[ -n $temporary ]]; then rm -f -- "$temporary"; fi
+  temporary=''
+}
+trap discard_temporary EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Called as a condition, where errexit does not apply: every step returns explicitly.
+dump_database() {
+  local name=$1 container=$2 user=$3 database=$4 directory=$scheduled/$1 target
+  install -d -o root -g root -m 700 "$directory" || return 1
+  # Left by a run that could not clean up (power loss, SIGKILL). Safe under the lock.
+  rm -f -- "$directory"/.pending-* || return 1
+  temporary=$(mktemp "$directory/.pending-XXXXXXXX") || return 1
+  docker exec "$container" pg_dump -U "$user" -d "$database" -Fc > "$temporary" || return 1
+  [[ -s $temporary ]] || return 1
+  docker exec -i "$container" pg_restore --list < "$temporary" >/dev/null || return 1
+  target=$directory/$(date -u +%Y%m%dT%H%M%S%N).dump
+  mv -- "$temporary" "$target" || return 1
+  temporary=''
+  echo "Backup of $name: $target"
+}
+
+# The deployment lock is held only while dumping, so no dump is taken during a migration.
+# A pending deployment recovery does not stop the backup.
+install -d -o root -g root -m 700 "$state" "$backups" "$scheduled"
+exec 9>"$state/lock"
+flock -w 600 9 || { echo 'Deployment lock not obtained; no backup was taken' >&2; exit 1; }
+status=0
+for entry in "${databases[@]}"; do
+  read -r name container user database <<< "$entry"
+  dump_database "$name" "$container" "$user" "$database" || {
+    discard_temporary
+    echo "Backup of $name failed" >&2
+    status=1
+  }
+done
+flock -u 9
+exec 9>&-
+
+# Work that does not need the databases goes here, after the lock is released.
+
+exit "$status"
