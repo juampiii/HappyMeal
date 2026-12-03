@@ -307,12 +307,65 @@
       "how_to_remove": "docker image rm postgres:18-alpine",
       "cleanup": "ask",
       "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "49-close",
+      "location": "C:/Repos/HappyMeal-worktrees/49-close",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "docs/49-close-story",
+      "location": "C:/Repos/HappyMeal",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "docs/49-close-story",
+      "location": "origin",
+      "how_to_remove": "git push origin --delete",
+      "cleanup": "ask",
+      "status": "active"
     }
   ],
   "queue": [],
   "wrap_up": {
-    "verify_release": null,
-    "document": null,
+    "verify_release": {
+      "status": "verified",
+      "commit": "83bcce25d6606dd67fca65e8e82fc0acf781e0b4",
+      "run": "https://github.com/juampiii/HappyMeal/actions/runs/47130736063",
+      "attempts": 1,
+      "checks": {
+        "GET /": 200,
+        "GET /api/recipes (no token)": 401
+      },
+      "manual_recovery": "none"
+    },
+    "document": {
+      "files": [
+        "docs/stories/49/README.md",
+        "docs/adr/0001-database-backups.md",
+        "Happymeal-BE/deploy/backups.md",
+        "Happymeal-BE/deploy/README.md"
+      ],
+      "branch": "docs/49-close-story",
+      "tracker": {
+        "created": [
+          "task 50",
+          "user story 51"
+        ],
+        "moved_under_51": [
+          "task 47",
+          "task 50"
+        ],
+        "pending": "state of work item 49, wiki pages"
+      }
+    },
     "clean": null
   },
   "phase": "wrap-up",
