@@ -409,11 +409,16 @@ ls /var/backups/happymeal/scheduled/happymeal/
 rclone --config /etc/happymeal/backup/rclone.conf lsf happymeal-crypt:happymeal
 ```
 
+Crear primero la carpeta donde apartarlas:
+
+```bash
+install -d -m 700 /root/apartadas
+```
+
 Apartar las locales erróneas con `mv` a `/root/apartadas/`. Para una de Drive,
 descargarla antes si puede ser valiosa y quitarla (va a la papelera):
 
 ```bash
-install -d -m 700 /root/apartadas
 rclone --config /etc/happymeal/backup/rclone.conf copy happymeal-crypt:happymeal/<archivo>.dump /root/apartadas/
 rclone --config /etc/happymeal/backup/rclone.conf deletefile happymeal-crypt:happymeal/<archivo>.dump
 ```
@@ -652,20 +657,26 @@ docker start happymeal-api-1
 
 Si falla **después** de `Base anterior:` y sin llegar a `Restaurada`, la API queda
 parada y la base anterior intacta. Repetir la restauración requiere volver primero a
-la situación inicial: este bloque borra la base **nueva**, devuelve el nombre a la
-anterior y arranca la API. Usarlo solo en este caso, con el nombre mostrado:
+la situación inicial. Este bloque **no borra nada**: aparta la base a medio restaurar
+como `happymeal_fallida_<fecha>`, devuelve el nombre a la anterior y arranca la API.
+En la primera línea, sustituir `AAAAMMDDHHMMSS` para que quede el nombre mostrado;
+sin sustituirlo no hace nada.
 
 ```bash
-(
-set -euo pipefail
-old=<base_anterior>
-[[ $old == happymeal_antes_* ]]
-docker exec happymeal-postgres psql -U happymeal -d postgres -tAc 'SELECT datname FROM pg_database' | grep -qx "$old"
-docker exec happymeal-postgres dropdb -U happymeal --if-exists happymeal
-docker exec happymeal-postgres psql -U happymeal -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE $old RENAME TO happymeal"
-docker start happymeal-api-1
-)
+old=happymeal_antes_AAAAMMDDHHMMSS
+[[ $old =~ ^happymeal_antes_[0-9]{14}$ ]] &&
+list=$(docker exec happymeal-postgres psql -U happymeal -d postgres -tAc 'SELECT datname FROM pg_database') &&
+grep -qx "$old" <<< "$list" &&
+{ ! grep -qx happymeal <<< "$list" ||
+  docker exec happymeal-postgres psql -U happymeal -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE happymeal RENAME TO happymeal_fallida_$(date -u +%Y%m%d%H%M%S)"; } &&
+docker exec happymeal-postgres psql -U happymeal -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE $old RENAME TO happymeal" &&
+docker start happymeal-api-1 &&
+echo 'Recuperada la base anterior' ||
+echo 'NO completado: revisar el nombre y los errores'
 ```
+
+La base `happymeal_fallida_...` se borra más adelante, a mano y tras comprobar la
+aplicación ([Después de recuperar](#después-de-recuperar), punto 5).
 
 Con `Restaurada`, aplicar migraciones y arrancar la versión desplegada:
 
@@ -747,9 +758,22 @@ Si existe `needs-recovery`, resolverlo según
 3. Ejecutar una copia a mano y [comprobarla](#comprobaciones-después-de-instalar).
 4. Poner `HOMELAB_DEPLOY_ENABLED` en `true` y comprobar un despliegue.
 5. Borrar los `.dump` de `/root/restore/` y `/home/juampi/`. Pasados unos días sin
-   problemas, borrar la base `happymeal_antes_...` si existe:
-   `docker exec happymeal-postgres dropdb -U happymeal <nombre exacto>` (definitivo;
-   nunca `happymeal`).
+   problemas y con la aplicación comprobada, borrar las bases sobrantes
+   `happymeal_antes_...` y `happymeal_fallida_...`, una a una (**definitivo**). Verlas:
+
+   ```bash
+   docker exec happymeal-postgres psql -U happymeal -d postgres -tAc 'SELECT datname FROM pg_database'
+   ```
+
+   Poner en la primera línea el nombre exacto; sin sustituirlo no borra nada:
+
+   ```bash
+   name=happymeal_antes_AAAAMMDDHHMMSS
+   [[ $name =~ ^happymeal_(antes|fallida)_[0-9]{14}$ ]] &&
+   docker exec happymeal-postgres dropdb -U happymeal "$name" &&
+   echo "Borrada $name" ||
+   echo 'No se ha borrado nada'
+   ```
 
 ## Ajustes y secretos que no se copian
 
