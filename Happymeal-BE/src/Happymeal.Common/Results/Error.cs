@@ -25,6 +25,8 @@ public sealed record Error(
 
     public static Error Forbidden(string message, string code) => new(ErrorType.Forbidden, message, code);
 
+    public static Error Unavailable(string message, string code) => new(ErrorType.Unavailable, message, code);
+
     public static Error Validation(IReadOnlyDictionary<string, string[]> validationErrors)
     {
         return Validation([.. validationErrors.SelectMany(field => field.Value.Select(

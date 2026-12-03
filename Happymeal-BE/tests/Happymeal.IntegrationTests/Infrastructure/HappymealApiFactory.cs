@@ -1,6 +1,7 @@
 using Happymeal.Application.Common.Interfaces;
 using Happymeal.Infrastructure.Configuration;
 using Happymeal.Infrastructure.Database;
+using Happymeal.Infrastructure.Recognition;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -23,6 +24,8 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
     private readonly PostgreSqlContainer _postgresContainer = new PostgreSqlBuilder("postgres:18-alpine")
         .WithDatabase("happymeal")
         .Build();
+
+    public FakeRecognizerNetwork Recognizer { get; } = new();
 
     private Respawner _respawner = null!;
     private DbConnection _respawnConnection = null!;
@@ -93,6 +96,8 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
         {
             services.RemoveAll<IGoogleTokenVerifier>();
             services.AddSingleton<IGoogleTokenVerifier, FakeGoogleTokenVerifier>();
+            services.AddHttpClient(RecognizerServiceExtensions.HttpClientName)
+                .ConfigurePrimaryHttpMessageHandler(() => Recognizer);
         });
     }
 }

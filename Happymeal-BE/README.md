@@ -96,10 +96,16 @@ See the [build and deployment guide](docs/learning/02-docker-compose-build-and-d
 | POST | `/api/recipes` | 201, 400, 401, 403 |
 | PUT | `/api/recipes/{id}` | 200, 400, 401, 403, 404 |
 | DELETE | `/api/recipes/{id}` | 204, 401, 403, 404 |
+| POST | `/api/recipes/ingredients/recognition` | 200 recognized lines, 400, 401, 403, 503 |
 
 `/api/auth/*`, `/health` and the two `/.well-known` key documents are anonymous. The key documents let other services check sessions; the public web address does not forward them to the API. Every `/api/recipes/**` call needs `Authorization: Bearer <accessToken>`: 401 means missing or invalid token, 403 means the account is not a household member. See [API error codes](docs/api-error-codes.md).
 
 Recipes belong to the household: each recipe route only works on the recipes of the caller's household, a recipe of another household answers 404, and recipe names are unique within a household.
+
+Ingredient recognition reads a free text, one ingredient per line, and stores nothing.
+The API asks the recognizer service at `Recognizer:BaseUrl` (default
+`http://recognizer:8080`; `http://localhost:8092` in Development). The setting is
+optional: without a running recognizer only this endpoint fails, with 503.
 
 Create, update, publish and hide raise `RecipeCreatedDomainEvent`,
 `RecipeUpdatedDomainEvent`, `RecipePublishedDomainEvent` and `RecipeHiddenDomainEvent`.

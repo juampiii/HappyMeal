@@ -4,6 +4,7 @@ using Happymeal.Infrastructure.Database;
 using Happymeal.Infrastructure.Database.Interceptors;
 using Happymeal.Infrastructure.Household;
 using Happymeal.Infrastructure.Outbox;
+using Happymeal.Infrastructure.Recognition;
 using Happymeal.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -44,7 +45,8 @@ public static class ServiceExtensions
                 .AddSingleton<IGoogleJwtValidator, GoogleJwtValidator>()
                 .AddSingleton<IGoogleTokenVerifier, GoogleTokenVerifier>()
                 .AddScoped<IUnitOfWork, UnitOfWork>()
-                .AddOutbox(configuration);
+                .AddOutbox(configuration)
+                .AddIngredientRecognizer(configuration);
 
             services.AddOptions<HouseholdOptions>()
                 .Bind(configuration.GetSection(HouseholdOptions.SectionName));
