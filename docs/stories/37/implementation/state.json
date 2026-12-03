@@ -1,0 +1,80 @@
+{
+  "story": { "id": "37", "title": "Enter ingredients as free text" },
+  "story_doc": "docs/stories/37/README.md",
+  "story_branch": "feature/37-free-text-ingredients",
+  "mode": "parallel",
+  "contract": "docs/stories/37/implementation/contract.md",
+  "operations": "docs/stories/37/implementation/operations.md",
+  "permissions": { "commit": true, "push_and_open_pr": true, "cleanup": "local-auto" },
+  "preflight": {
+    "tools": [
+      { "name": "Docker 29.9.3, Node 24.16.0, .NET SDK 10.0.404", "status": "ok", "decision": "" },
+      { "name": "cargo/rustc", "status": "missing", "decision": "Use a Rust container (user)" }
+    ],
+    "external_data": []
+  },
+  "repos": [
+    {
+      "id": "rec", "role": "backend", "path": "C:/Repos/HappyMeal", "scope": ["Happymeal-Recognizer"],
+      "base_branch": "develop", "host": "github",
+      "commands": { "build": "cargo build (in a Rust container)", "unit_tests": "cargo test", "style": "cargo fmt --check && cargo clippy --all-targets -- -D warnings", "integration_tests": "", "e2e_tests": "" },
+      "bootstrap": [], "integration_local": "allowed", "plan_steps": ["2", "6"],
+      "branch": "feature/37-free-text-ingredients-rec", "worktree": "C:/Repos/HappyMeal-worktrees/37-rec",
+      "substeps": [
+        { "id": "R1", "title": "HTTP service, limits and Dockerfile", "status": "pending", "fix_rounds": 0, "commit": null },
+        { "id": "R2", "title": "Quantities, units and names", "status": "pending", "fix_rounds": 0, "commit": null },
+        { "id": "R3", "title": "Remarks, marks and the 30-example test", "status": "pending", "fix_rounds": 0, "commit": null },
+        { "id": "R4", "title": "Learning guides in three levels", "status": "pending", "fix_rounds": 0, "commit": null }
+      ]
+    },
+    {
+      "id": "be", "role": "backend", "path": "C:/Repos/HappyMeal", "scope": ["Happymeal-BE (except deploy)", "docs/adr"],
+      "base_branch": "develop", "host": "github",
+      "commands": { "build": "dotnet build Happymeal.slnx -p:EnforceCodeStyleInBuild=true", "unit_tests": "dotnet test --project tests/Happymeal.UnitTests", "style": "(part of build)", "integration_tests": "dotnet test --project tests/Happymeal.IntegrationTests", "e2e_tests": "" },
+      "bootstrap": ["dotnet restore Happymeal.slnx"], "integration_local": "allowed", "plan_steps": ["1", "3"],
+      "branch": "feature/37-free-text-ingredients-be", "worktree": "C:/Repos/HappyMeal-worktrees/37-be",
+      "substeps": [
+        { "id": "B1", "title": "Allow repeated ingredients", "status": "pending", "fix_rounds": 0, "commit": null },
+        { "id": "B2", "title": "Remark, diente, lata and migration", "status": "pending", "fix_rounds": 0, "commit": null },
+        { "id": "B3", "title": "Recognition endpoint and Refit client", "status": "pending", "fix_rounds": 0, "commit": null },
+        { "id": "B4", "title": "Local Compose, ADR 0002 and API docs", "status": "pending", "fix_rounds": 0, "commit": null }
+      ]
+    },
+    {
+      "id": "fe", "role": "frontend", "path": "C:/Repos/HappyMeal", "scope": ["Happymeal-FE"],
+      "base_branch": "develop", "host": "github",
+      "commands": { "build": "npm run build", "unit_tests": "npm test -- --watch=false", "style": "npm run format:check", "integration_tests": "", "e2e_tests": "npm run test:e2e" },
+      "bootstrap": ["npm ci"], "integration_local": "allowed", "plan_steps": ["1", "4"],
+      "branch": "feature/37-free-text-ingredients-fe", "worktree": "C:/Repos/HappyMeal-worktrees/37-fe",
+      "substeps": [
+        { "id": "F1", "title": "New units and remark in form and detail", "status": "pending", "fix_rounds": 0, "commit": null },
+        { "id": "F2", "title": "Paste and review", "status": "pending", "fix_rounds": 0, "commit": null },
+        { "id": "F3", "title": "Browser tests desktop and mobile", "status": "pending", "fix_rounds": 0, "commit": null }
+      ]
+    },
+    {
+      "id": "iac", "role": "iac", "path": "C:/Repos/HappyMeal", "scope": ["Happymeal-BE/deploy", ".github/workflows", ".gitattributes"],
+      "base_branch": "develop", "host": "github",
+      "commands": { "build": "bash -n on changed scripts", "unit_tests": "test-deploy.sh in a disposable container, as in testing.yml", "style": "", "integration_tests": "test-install.sh in debian:trixie-slim, as in testing.yml", "e2e_tests": "" },
+      "bootstrap": [], "integration_local": "allowed", "plan_steps": ["5"],
+      "branch": "feature/37-free-text-ingredients-iac", "worktree": "C:/Repos/HappyMeal-worktrees/37-iac",
+      "substeps": [
+        { "id": "I1", "title": "Compose and deployment script", "status": "pending", "fix_rounds": 0, "commit": null },
+        { "id": "I2", "title": "CI checks and image publication", "status": "pending", "fix_rounds": 0, "commit": null },
+        { "id": "I3", "title": "Deployment guide", "status": "pending", "fix_rounds": 0, "commit": null }
+      ]
+    }
+  ],
+  "created": [
+    { "kind": "worktree", "name": "37-refine", "location": "C:/Repos/HappyMeal-worktrees/37-refine", "how_to_remove": "git worktree remove", "cleanup": "auto", "status": "active" },
+    { "kind": "worktree", "name": "37-refine-2", "location": "C:/Repos/HappyMeal-worktrees/37-refine-2", "how_to_remove": "git worktree remove", "cleanup": "auto", "status": "active" },
+    { "kind": "worktree", "name": "37-plan", "location": "C:/Repos/HappyMeal-worktrees/37-plan", "how_to_remove": "git worktree remove", "cleanup": "auto", "status": "active" },
+    { "kind": "worktree", "name": "37-story", "location": "C:/Repos/HappyMeal-worktrees/37-story", "how_to_remove": "git worktree remove", "cleanup": "auto", "status": "active" },
+    { "kind": "branch", "name": "feature/37-free-text-ingredients and its -refine, -refine-2, -plan branches", "location": "C:/Repos/HappyMeal", "how_to_remove": "git branch -d", "cleanup": "auto", "status": "active" },
+    { "kind": "remote-branch", "name": "origin/feature/37-free-text-ingredients and its -refine, -refine-2, -plan branches", "location": "origin", "how_to_remove": "git push origin --delete", "cleanup": "ask", "status": "active" }
+  ],
+  "queue": [],
+  "wrap_up": { "verify_release": null, "document": null, "clean": null },
+  "phase": "execute",
+  "updated": "2026-12-03"
+}
