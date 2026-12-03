@@ -21,42 +21,97 @@ const NUMBER_WORDS: &[(&str, f64)] = &[
     ("doce", 12.0),
     ("media", 0.5),
     ("medio", 0.5),
-    ("½", 0.5),
-    ("¼", 0.25),
-    ("¾", 0.75),
 ];
+
+/// Single characters that stand for a fraction.
+const FRACTIONS: &[(char, f64)] = &[('½', 0.5), ('¼', 0.25), ('¾', 0.75)];
+
+/// Words that join the two ends of a range, as a hyphen or a dash does.
+const RANGE_WORDS: &[&str] = &["a", "o"];
 
 // Longer numbers are not kitchen quantities, and the API could not store the extreme ones
 const MAX_NUMBER_LENGTH: usize = 9;
 
-/// Splits `text` into its quantity, if it starts with one, and what follows.
-///
-/// Returns `None` when it starts with a number that cannot be read, such as "1/0",
-/// because guessing a value would be inventing it.
-pub fn split_quantity(text: &str) -> Option<(Option<f64>, &str)> {
+/// What a line says about how much.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Amount {
+    Missing,
+    Exact(f64),
+    /// "2-3": neither end is kept, so that no number is chosen for the user.
+    Range,
+}
+
+/// The text starts with a number that cannot be read, such as "1/0" or "1.000".
+/// Guessing a value would be inventing it.
+#[derive(Debug, PartialEq)]
+pub struct Unreadable;
+
+/// Splits `text` into its amount and what follows.
+pub fn split_quantity(text: &str) -> Result<(Amount, &str), Unreadable> {
+    let Some((value, mut after)) = split_number(text)? else {
+        return Ok((Amount::Missing, text));
+    };
+    let mut amount = Amount::Exact(value);
+
+    if let Some(second) = skip_range_separator(after)
+        && let Some((_, after_second)) = split_number(second)?
+    {
+        amount = Amount::Range;
+        after = after_second;
+    }
+
+    let rest = after.trim_start();
+    let (word, _) = split_first_word(rest);
+    // "200g": only a unit may be stuck to its number
+    let stuck = !after.is_empty() && rest.len() == after.len();
+    if stuck && unit_from_word(word).is_none() {
+        return Err(Unreadable);
+    }
+    // "dos mil" is two thousand, and the rules cannot read it
+    if word.eq_ignore_ascii_case("mil") {
+        return Err(Unreadable);
+    }
+
+    Ok((amount, rest))
+}
+
+/// Reads the number at the start of `text`, written with digits, a fraction or a word.
+/// `Ok(None)` means that `text` does not start with a number.
+fn split_number(text: &str) -> Result<Option<(f64, &str)>, Unreadable> {
+    let mut characters = text.chars();
+    let Some(first) = characters.next() else {
+        return Ok(None);
+    };
+
+    if let Some(&(_, value)) = FRACTIONS.iter().find(|(symbol, _)| *symbol == first) {
+        return Ok(Some((value, characters.as_str())));
+    }
+
+    if first.is_ascii_digit() {
+        let end = text
+            .find(|c: char| !(c.is_ascii_digit() || matches!(c, ',' | '.' | '/')))
+            .unwrap_or(text.len());
+        let value = parse_number(&text[..end]).ok_or(Unreadable)?;
+        return Ok(Some((value, &text[end..])));
+    }
+
+    let end = text
+        .find(|c: char| !c.is_alphabetic())
+        .unwrap_or(text.len());
+    Ok(number_from_word(&text[..end]).map(|value| (value, &text[end..])))
+}
+
+/// What follows the hyphen, dash or word that may continue a number into a range.
+fn skip_range_separator(text: &str) -> Option<&str> {
+    let text = text.trim_start();
+    if let Some(rest) = text.strip_prefix(['-', '–']) {
+        return Some(rest.trim_start());
+    }
+
     let (word, rest) = split_first_word(text);
-
-    if !word.starts_with(|c: char| c.is_ascii_digit()) {
-        return Some(match number_from_word(word) {
-            Some(quantity) => (Some(quantity), rest),
-            None => (None, text),
-        });
-    }
-
-    let number_end = word
-        .find(|c: char| !(c.is_ascii_digit() || matches!(c, ',' | '.' | '/')))
-        .unwrap_or(word.len());
-    let (number, suffix) = word.split_at(number_end);
-    let quantity = parse_number(number)?;
-
-    match suffix {
-        "" => Some((Some(quantity), rest)),
-        // "200g": only a unit may be stuck to its number
-        _ if unit_from_word(suffix).is_some() => {
-            Some((Some(quantity), text[number_end..].trim_start()))
-        }
-        _ => None,
-    }
+    RANGE_WORDS
+        .contains(&word.to_lowercase().as_str())
+        .then_some(rest)
 }
 
 fn number_from_word(word: &str) -> Option<f64> {
@@ -76,6 +131,7 @@ fn parse_number(number: &str) -> Option<f64> {
 
     let value = match number.split_once('/') {
         Some((numerator, denominator)) => parse_digits(numerator)? / parse_digits(denominator)?,
+        None if may_be_thousands(number) => return None,
         None => match number.split_once([',', '.']) {
             Some((whole, decimals)) => {
                 parse_digits(whole)?;
@@ -88,6 +144,13 @@ fn parse_number(number: &str) -> Option<f64> {
 
     // Dividing by zero gives infinity or "not a number" instead of failing
     (value.is_finite() && value > 0.0).then_some(value)
+}
+
+// In Spanish "1.000" can mean one thousand, but "0.500" and "1.5" cannot
+fn may_be_thousands(number: &str) -> bool {
+    number.split_once('.').is_some_and(|(whole, decimals)| {
+        (1..=3).contains(&whole.len()) && !whole.starts_with('0') && decimals.len() == 3
+    })
 }
 
 // `str::parse` alone would also accept "inf", "1e5" or "+1"
@@ -128,7 +191,7 @@ mod tests {
 
             assert_eq!(
                 split_quantity(&text),
-                Some((Some(quantity), "cosas")),
+                Ok((Amount::Exact(quantity), "cosas")),
                 "{number}"
             );
         }
@@ -138,16 +201,44 @@ mod tests {
     fn separates_a_unit_stuck_to_its_number() {
         assert_eq!(
             split_quantity("200g de harina"),
-            Some((Some(200.0), "g de harina"))
+            Ok((Amount::Exact(200.0), "g de harina"))
         );
+        assert_eq!(
+            split_quantity("½kg de harina"),
+            Ok((Amount::Exact(0.5), "kg de harina"))
+        );
+    }
+
+    #[test]
+    fn reads_ranges_without_choosing_a_number() {
+        for range in ["2-3", "2 - 3", "2–3", "2 a 3", "dos o tres", "1/2-1"] {
+            let text = format!("{range} cosas");
+
+            assert_eq!(
+                split_quantity(&text),
+                Ok((Amount::Range, "cosas")),
+                "{range}"
+            );
+        }
     }
 
     #[test]
     fn leaves_a_text_without_quantity_as_it_is() {
         assert_eq!(
             split_quantity("aceite de oliva"),
-            Some((None, "aceite de oliva"))
+            Ok((Amount::Missing, "aceite de oliva"))
         );
+    }
+
+    #[test]
+    fn reads_a_point_that_cannot_separate_thousands() {
+        for (number, quantity) in [("0.500", 0.5), ("1.50", 1.5), ("1,000", 1.0)] {
+            assert_eq!(
+                split_quantity(number),
+                Ok((Amount::Exact(quantity), "")),
+                "{number}"
+            );
+        }
     }
 
     #[test]
@@ -163,15 +254,21 @@ mod tests {
             "1.",
             "1,2,3",
             "1e5",
-            "2-3",
+            "2-0",
+            "2-x",
             "2x",
+            "½x",
             "7up",
+            "1.000",
+            "250.500",
+            "dos mil",
+            "2 mil",
             "1234567890",
             "99999999999999999999999999999999999999",
         ];
 
         for number in unreadable {
-            assert_eq!(split_quantity(number), None, "{number}");
+            assert_eq!(split_quantity(number), Err(Unreadable), "{number}");
         }
     }
 }

@@ -28,3 +28,11 @@ Running list for the Rust guide, for a reader who knows C#. Add to it as the cod
 | Struct update syntax | `..line` in `recognize_line` | `with` expressions on records | It moves or copies the remaining fields; the source may not be usable afterwards |
 | Floating point does not throw | `parse_number` | `double` behaves the same, `decimal` does not | Rust has no built-in `decimal`; `1.0 / 0.0` is infinity |
 | Text is not indexed by character | `split_at`, `text[number_end..]` | `Substring` | Positions are bytes; cutting inside a character panics, so use positions returned by `find` |
+| Enum variants that carry data | `Amount`, `Measure` | An abstract record with one subclass per case | It is one closed type: the compiler knows every case. A C# `enum` cannot hold such a value |
+| `match` on a tuple, and match guards | `read_parts`, `parse_number` | Tuple patterns in `switch` expressions | Arms are tried in order, which here states the priority of the marks |
+| `if let ... && let ...` chains | `split_quantity`, `read_parts` | `if (Read(a) is { } b && b is { } c)` | Needs the 2024 edition; the names exist only inside the block |
+| `Result<Option<T>, E>` | `split_number` | Returning `null` or throwing | "No number" and "broken number" are two answers, both visible in the signature |
+| An empty struct as an error | `Unreadable` | A custom exception class | It carries no message or stack trace and takes no memory |
+| `Option` as a sequence: `into_iter`, `chain`, `min` | `split_remark` | `Concat` and `Min` over nullables | An `Option` is zero or one items; `min` of nothing is `None` |
+| `encode_utf16().count()` | `recognize_line` | `string.Length` | The way to count as C# does, needed because the API applies the limits |
+| Each file in `tests/` is its own program | `tests/examples.rs` | A test project referencing the library | Printed output shows only when a test fails or with `--nocapture` |

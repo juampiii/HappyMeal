@@ -5,6 +5,10 @@ use crate::recognition::non_blank_lines;
 pub const MAX_LINES: usize = 100;
 pub const MAX_CHARACTERS: usize = 20_000;
 
+/// A longer line is not an ingredient: it is marked instead of being read.
+/// The API accepts no longer name or remark.
+pub const MAX_LINE_LENGTH: usize = 200;
+
 #[derive(Debug, PartialEq)]
 pub enum LimitError {
     NoLines,
