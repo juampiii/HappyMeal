@@ -1,5 +1,6 @@
 #!/bin/bash
-# Installed and owned by root. Dumps every database of the list; the list is data, never code.
+# Installed and owned by root. Dumps every database of the list and removes its old dumps;
+# the list is data, never code.
 set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C
@@ -49,7 +50,7 @@ trap 'exit 143' TERM
 
 # Called as a condition, where errexit does not apply: every step returns explicitly.
 dump_database() {
-  local name=$1 container=$2 user=$3 database=$4 directory=$scheduled/$1 target
+  local name=$1 container=$2 user=$3 database=$4 directory=$scheduled/$1 timestamp target
   install -d -o root -g root -m 700 "$directory" || return 1
   # Left by a run that could not clean up (power loss, SIGKILL). Safe under the lock.
   rm -f -- "$directory"/.pending-* || return 1
@@ -57,10 +58,52 @@ dump_database() {
   docker exec "$container" pg_dump -U "$user" -d "$database" -Fc > "$temporary" || return 1
   [[ -s $temporary ]] || return 1
   docker exec -i "$container" pg_restore --list < "$temporary" >/dev/null || return 1
-  target=$directory/$(date -u +%Y%m%dT%H%M%S%N).dump
+  timestamp=$(date -u +%Y%m%dT%H%M%S%N) || return 1
+  target=$directory/$timestamp.dump
   mv -- "$temporary" "$target" || return 1
   temporary=''
   echo "Backup of $name: $target"
+}
+
+# Reads file names, one per line, and prints those that are no longer kept. Kept: the newest
+# backup of each of the last 7 days that have one, and the newest of each of the 4 most recent
+# earlier weeks (Monday to Sunday) that have one; a week with any of those 7 days is not one
+# of the 4. Days and weeks come from the UTC timestamp in the name, never from the current
+# date. Names that this script does not generate are ignored, so they are never printed.
+select_expired_backups() {
+  local sorted file day week days=0 weeks=0
+  local -A kept_days=() kept_weeks=()
+  sorted=$(sort -r) || return 1
+  # Newest first: the first file seen of a day or of a week is its newest one.
+  while IFS= read -r file; do
+    [[ $file =~ ^[0-9]{8}T[0-9]{15}\.dump$ ]] || continue
+    day=${file:0:8}
+    week=$(date -u -d "$day" +%G%V) || return 1
+    if (( days < 7 )) && [[ -z ${kept_days[$day]:-} ]]; then
+      kept_days[$day]=1
+      kept_weeks[$week]=1
+      days=$((days + 1))
+    elif (( weeks < 4 )) && [[ -z ${kept_weeks[$week]:-} ]]; then
+      kept_weeks[$week]=1
+      weeks=$((weeks + 1))
+    else
+      printf '%s\n' "$file"
+    fi
+  done <<< "$sorted"
+}
+
+# Called as a condition too. Nothing is removed unless the whole selection succeeded.
+apply_retention() {
+  local name=$1 directory=$scheduled/$1 listed expired file
+  # No folder means that no backup was ever written; the failed dump is already reported.
+  [[ -d $directory ]] || return 0
+  listed=$(find "$directory" -maxdepth 1 -type f -printf '%f\n') || return 1
+  expired=$(select_expired_backups <<< "$listed") || return 1
+  while IFS= read -r file; do
+    [[ -n $file ]] || continue
+    rm -f -- "$directory/$file" || return 1
+    echo "Removed old backup of $name: $directory/$file"
+  done <<< "$expired"
 }
 
 # The deployment lock is held only while dumping, so no dump is taken during a migration.
@@ -81,5 +124,14 @@ flock -u 9
 exec 9>&-
 
 # Work that does not need the databases goes here, after the lock is released.
+# Retention also runs when the dump failed: it does not depend on age, so a database without
+# new backups keeps the ones it has.
+for entry in "${databases[@]}"; do
+  read -r name _ <<< "$entry"
+  apply_retention "$name" || {
+    echo "Retention of $name failed" >&2
+    status=1
+  }
+done
 
 exit "$status"
