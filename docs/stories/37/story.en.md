@@ -96,9 +96,8 @@ can add them from my phone faster than filling in one field at a time.
 - Importing from URLs or photos.
 - Converting between units.
 - Merging repeated ingredients or adding up their quantities.
-- From epic 33, outside the whole epic: semantic search or RAG, replacing the ingredient
-  recognizer with a Rust service, and recipe import from URLs, pasted text or photos (a
-  future candidate that needs its own refinement).
+- From epic 33, outside the whole epic: semantic search or RAG, and recipe import from
+  URLs, pasted text or photos (a future candidate that needs its own refinement).
 
 ## Confirmed decisions
 
@@ -110,6 +109,8 @@ can add them from my phone faster than filling in one field at a time.
   privacy limits.
 - After round 2 (2026-12-03): the user asked Claude to write the example lines used for
   validation, instead of gathering them from the household's recipes.
+- Technical planning (2026-12-03): the user decided to build the recognizer as a Rust service
+  in this story, to learn Rust. Epic 33 had left that service out of its scope.
 
 ## Pending proposals
 

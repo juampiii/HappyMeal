@@ -46,8 +46,8 @@ this table, without any correction. At least 80% (24 of 30) must be fully correc
 ## Assumptions to check
 
 - Lines 20 and 21 treat "diente" and "lata" as units the application knows, and line 30
-  treats "ramita" as unknown. Technical planning has to confirm the list of units; if it
-  differs, the expected result of these lines changes.
+  treats "ramita" as unknown. Confirmed in technical planning on 2026-12-03: both units are
+  added to the application.
 - Words such as "maduros", "rallado" or "derretida" are expected as remarks, while "picada"
   in "carne picada" and "dulce" in "pimentón dulce" belong to the ingredient name.
 - Lines 27 to 29 treat "puñado", "pizca" and "chorrito" as vague amounts, not as units.
