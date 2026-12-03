@@ -1,0 +1,11 @@
+# Installed and enabled by install.sh.
+[Unit]
+Description=Daily HappyMeal database backup
+
+[Timer]
+# Server time. Persistent runs a missed backup when the server starts again.
+OnCalendar=*-*-* 03:30:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target

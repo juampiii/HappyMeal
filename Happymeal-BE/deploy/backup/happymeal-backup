@@ -1,0 +1,327 @@
+#!/bin/bash
+# Installed and owned by root. Dumps every database of the list, removes its old dumps, keeps
+# an encrypted copy of them in Google Drive and reports the result to healthchecks.io; the list
+# is data, never code.
+set -euo pipefail
+export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+# RCLONE_* variables override the rclone configuration, encryption included.
+unset "${!RCLONE_@}"
+umask 077
+[[ $EUID == 0 && $# == 0 ]] || { echo 'Usage (as root): happymeal-backup' >&2; exit 2; }
+config=/etc/happymeal/backup/databases.conf
+state=/var/lib/happymeal-deploy/state
+backups=/var/backups/happymeal
+scheduled=$backups/scheduled
+rclone_config=/etc/happymeal/backup/rclone.conf
+remote=happymeal-crypt
+ping_url_file=/etc/happymeal/backup/ping-url
+
+temporary=''
+discard_temporary() {
+  if [[ -n $temporary ]]; then rm -f -- "$temporary"; fi
+  temporary=''
+}
+
+# The ping address is a secret: it is never printed and reaches curl through its standard
+# input, never as an argument. curl is silent because its messages may hold the address.
+# Bounded to about 40 seconds; a notice that cannot be sent does not change the result.
+ping_url=''
+send_notice() {
+  local url=$ping_url
+  [[ -n $url ]] || return 0
+  [[ $1 == success ]] || url+=/fail
+  # -q must be first: no curlrc is read.
+  printf 'url = "%s"\n' "$url" |
+    curl -q --config - --silent --fail --max-time 10 --retry 2 --retry-max-time 30 \
+      >/dev/null 2>&1 ||
+    echo "The $1 notice could not be sent to healthchecks.io (curl exit $?)" >&2
+}
+
+# Runs on every exit, signals included. Success is reported only if the end of the script was
+# reached without errors; the exit status alone is not enough, as an untrapped signal may
+# leave it at 0. A second signal must not cut the notice short, which is bounded anyway.
+completed=''
+finish() {
+  trap '' HUP INT TERM
+  discard_temporary || true
+  # Neither lock is held while notifying.
+  exec 8>&- 9>&-
+  if [[ -n $completed ]]; then send_notice success; else send_notice failure; fi
+}
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Read first, so that every later failure can be reported. Without a usable address the
+# backup still runs, but the run ends as failed.
+status=0
+read_ping_url() {
+  local lines
+  command -v curl >/dev/null || { echo 'curl is not installed' >&2; return 1; }
+  [[ -f $ping_url_file && -r $ping_url_file ]] || {
+    echo "Ping address file not found: $ping_url_file" >&2; return 1;
+  }
+  mapfile -t lines < "$ping_url_file" || return 1
+  # Only characters that cannot change the curl configuration, and no trailing slash or
+  # query, so that /fail can be appended.
+  [[ ${#lines[@]} == 1 &&
+     ${lines[0]} =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9_-]+)+$ ]] || {
+    echo "Invalid ping address: $ping_url_file must hold one line with an https URL" >&2
+    return 1
+  }
+  ping_url=${lines[0]}
+}
+read_ping_url || {
+  echo 'No notice will be sent to healthchecks.io and this run will end as failed' >&2
+  status=1
+}
+
+# Read and validate the whole list before touching anything: one database per line as
+# "name container user database". Blank lines and lines starting with # are ignored.
+[[ -f $config && -r $config ]] || { echo "Database list not found: $config" >&2; exit 1; }
+databases=()
+declare -A names=()
+number=0
+while IFS= read -r line || [[ -n $line ]]; do
+  number=$((number + 1))
+  read -r -a fields <<< "$line" || true
+  [[ ${#fields[@]} != 0 && ${fields[0]} != '#'* ]] || continue
+  # The name is a folder below the backup root; no value may look like a path, an option
+  # or a PostgreSQL connection string.
+  [[ ${#fields[@]} == 4 &&
+     ${fields[0]} =~ ^[a-z0-9][a-z0-9_-]{0,62}$ &&
+     ${fields[1]} =~ ^[a-zA-Z0-9][a-zA-Z0-9_.-]*$ &&
+     ${fields[2]} =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ &&
+     ${fields[3]} =~ ^[a-zA-Z_][a-zA-Z0-9_-]*$ ]] || {
+    echo "Invalid database list: line $number of $config" >&2; exit 1;
+  }
+  [[ -z ${names[${fields[0]}]:-} ]] || {
+    echo "Invalid database list: repeated name on line $number of $config" >&2; exit 1;
+  }
+  names[${fields[0]}]=1
+  databases+=("${fields[*]}")
+done < "$config"
+(( ${#databases[@]} > 0 )) || { echo "No databases listed in $config" >&2; exit 1; }
+
+# Per database: the dump of this run and the local files right after writing it.
+declare -A written=() known=()
+
+# Called as a condition, where errexit does not apply: every step returns explicitly.
+dump_database() {
+  local name=$1 container=$2 user=$3 database=$4 directory=$scheduled/$1 timestamp target
+  local listed expired
+  install -d -o root -g root -m 700 "$directory" || return 1
+  # Left by a run that could not clean up (power loss, SIGKILL). Safe under the lock.
+  rm -f -- "$directory"/.pending-* || return 1
+  temporary=$(mktemp "$directory/.pending-XXXXXXXX") || return 1
+  docker exec "$container" pg_dump -U "$user" -d "$database" -Fc > "$temporary" || return 1
+  [[ -s $temporary ]] || return 1
+  docker exec -i "$container" pg_restore --list < "$temporary" >/dev/null || return 1
+  timestamp=$(date -u +%Y%m%dT%H%M%S%N) || return 1
+  target=$directory/$timestamp.dump
+  mv -- "$temporary" "$target" || return 1
+  temporary=''
+  echo "Backup of $name: $target"
+  # Dumps are serialized by the deployment lock, so retention keeps the new one unless the
+  # server clock is or was wrong. Then it removes it before the upload: the run must fail.
+  # Checked here, as a later run may rightly replace this dump before this run's retention.
+  listed=$(find "$directory" -maxdepth 1 -type f -printf '%f\n') || return 1
+  written[$name]=${target##*/}
+  known[$name]=$listed
+  # A selection that fails removes nothing, and the retention reports it.
+  expired=$(select_expired_backups <<< "$listed") || return 0
+  if has_line "$expired" "${written[$name]}"; then
+    echo "Retention removes the new backup of $name: check the server clock and backup dates" >&2
+    return 1
+  fi
+}
+
+# has_line <lines> <line>: whether one of the lines is exactly that one.
+has_line() { [[ $'\n'$1$'\n' == *$'\n'"$2"$'\n'* ]]; }
+
+# Reads file names, one per line, and prints those that are no longer kept. Kept: the newest
+# backup of each of the last 7 days that have one, and the newest of each of the 4 most recent
+# earlier weeks (Monday to Sunday) that have one; a week with any of those 7 days is not one
+# of the 4. Days and weeks come from the UTC timestamp in the name, never from the current
+# date. Names that this script does not generate are ignored, so they are never printed. A
+# repeated name (Google Drive allows two files with one name) counts once, so a kept name is
+# never printed.
+select_expired_backups() {
+  local sorted file day week days=0 weeks=0
+  local -A kept_days=() kept_weeks=()
+  sorted=$(sort -r -u) || return 1
+  # Newest first: the first file seen of a day or of a week is its newest one.
+  while IFS= read -r file; do
+    [[ $file =~ ^[0-9]{8}T[0-9]{15}\.dump$ ]] || continue
+    day=${file:0:8}
+    week=$(date -u -d "$day" +%G%V) || return 1
+    if (( days < 7 )) && [[ -z ${kept_days[$day]:-} ]]; then
+      kept_days[$day]=1
+      kept_weeks[$week]=1
+      days=$((days + 1))
+    elif (( weeks < 4 )) && [[ -z ${kept_weeks[$week]:-} ]]; then
+      kept_weeks[$week]=1
+      weeks=$((weeks + 1))
+    else
+      printf '%s\n' "$file"
+    fi
+  done <<< "$sorted"
+}
+
+# Called as a condition too. Nothing is removed unless the whole selection succeeded.
+apply_retention() {
+  local name=$1 directory=$scheduled/$1 listed expired file
+  # No folder means that no backup was ever written; the failed dump is already reported.
+  [[ -d $directory ]] || return 0
+  listed=$(find "$directory" -maxdepth 1 -type f -printf '%f\n') || return 1
+  expired=$(select_expired_backups <<< "$listed") || return 1
+  while IFS= read -r file; do
+    [[ -n $file ]] || continue
+    rm -f -- "$directory/$file" || return 1
+    echo "Removed old backup of $name: $directory/$file"
+  done <<< "$expired"
+}
+
+drive() { rclone --config "$rclone_config" --ask-password=false "$@"; }
+
+# Nothing is uploaded unless the destination remote encrypts contents and names with secrets of
+# its own. The settings hold secrets: they are never printed.
+check_destination() {
+  local settings key
+  command -v rclone >/dev/null || { echo 'rclone is not installed' >&2; return 1; }
+  [[ -f $rclone_config && -r $rclone_config ]] || {
+    echo "rclone configuration not found: $rclone_config" >&2; return 1;
+  }
+  settings=$(drive config show "$remote" 2>/dev/null) || {
+    echo "Remote $remote cannot be read from $rclone_config" >&2; return 1;
+  }
+  grep -qx 'type = crypt' <<< "$settings" || {
+    echo "Remote $remote is not of type crypt" >&2; return 1;
+  }
+  if grep '^no_data_encryption = ' <<< "$settings" | grep -qvx 'no_data_encryption = false'; then
+    echo "Remote $remote does not encrypt file contents (no_data_encryption)" >&2
+    return 1
+  fi
+  if grep '^filename_encryption = ' <<< "$settings" | grep -qvx 'filename_encryption = standard' ||
+     grep '^directory_name_encryption = ' <<< "$settings" |
+       grep -qvx 'directory_name_encryption = true'; then
+    echo "Remote $remote does not encrypt file and folder names" >&2
+    return 1
+  fi
+  # rclone shows a secret that is set as asterisks; a missing salt would be replaced by a
+  # public one.
+  for key in password password2; do
+    grep -qx "$key = \*\*\* ENCRYPTED \*\*\*" <<< "$settings" || {
+      echo "Remote $remote has no $key" >&2; return 1;
+    }
+  done
+  # A placeholder of the example is public. The previous ones even work as keys.
+  if grep -qE '^[^#;]*(<OBSCURED_|REPLACE_WITH_OBSCURED_)' "$rclone_config"; then
+    echo "$rclone_config still holds a password placeholder of the example" >&2
+    return 1
+  fi
+}
+
+# Called as a condition too. Uploads the local backups that the destination does not have,
+# verifies all local ones against it and only then applies the retention there. It never
+# mirrors the folder: what is missing locally is not removed remotely.
+upload_database() {
+  local name=$1 directory=$scheduled/$1 local_files remote_files expired file others=''
+  [[ -d $directory ]] || return 0
+  local_files=$(find "$directory" -maxdepth 1 -type f -regextype posix-extended \
+    -regex '.*/[0-9]{8}T[0-9]{15}\.dump' -printf '%f\n') || return 1
+  # Without a local backup nothing can be verified, so nothing is removed either.
+  [[ -n $local_files ]] || return 0
+  drive copy --ignore-existing --files-from-raw - "$directory" "$remote:$name" \
+    <<< "$local_files" || return 1
+  drive cryptcheck --one-way --files-from-raw - "$directory" "$remote:$name" \
+    <<< "$local_files" || return 1
+  echo "Verified the copy of $name at $remote:$name"
+  remote_files=$(drive lsf --files-only "$remote:$name") || return 1
+  # Later dated copies that the server does not have, as a wrong clock leaves, could expire
+  # the dump of this run: then nothing is removed there and the run fails. Dumps that an
+  # overlapping run added after it are left out: they rightly replace it.
+  if [[ -n ${written[$name]:-} ]]; then
+    while IFS= read -r file; do
+      if has_line "$local_files" "$file" && ! has_line "${known[$name]}" "$file"; then
+        continue
+      fi
+      others+=$file$'\n'
+    done <<< "$remote_files"
+    expired=$(select_expired_backups <<< "$others") || return 1
+    if has_line "$expired" "${written[$name]}"; then
+      echo "Retention in Drive would remove the new copy of $name: check the server clock" \
+        "and the dates in Drive. Nothing was removed there" >&2
+      return 1
+    fi
+  fi
+  expired=$(select_expired_backups <<< "$remote_files") || return 1
+  while IFS= read -r file; do
+    [[ -n $file ]] || continue
+    drive deletefile "$remote:$name/$file" || return 1
+    echo "Removed old copy of $name: $remote:$name/$file"
+  done <<< "$expired"
+}
+
+# A run missed while the server was off starts at boot, when PostgreSQL may still be starting
+# or recovering. Wait before taking the lock, at most 60 pauses of 5 seconds for the whole
+# list. A database that stays unready is still tried, and fails on its own.
+pauses=60
+for entry in "${databases[@]}"; do
+  read -r name container user database <<< "$entry"
+  until docker exec "$container" pg_isready -U "$user" -d "$database" >/dev/null 2>&1; do
+    (( pauses > 0 )) || { echo "Database $name is not ready" >&2; break; }
+    pauses=$((pauses - 1))
+    sleep 5
+  done
+done
+
+# The deployment lock is held only while dumping, so no dump is taken during a migration.
+# A pending deployment recovery does not stop the backup.
+install -d -o root -g root -m 700 "$state" "$backups" "$scheduled"
+exec 9>"$state/lock"
+flock -w 600 9 || { echo 'Deployment lock not obtained; no backup was taken' >&2; exit 1; }
+for entry in "${databases[@]}"; do
+  read -r name container user database <<< "$entry"
+  dump_database "$name" "$container" "$user" "$database" || {
+    discard_temporary
+    echo "Backup of $name failed" >&2
+    status=1
+  }
+done
+flock -u 9
+exec 9>&-
+
+# Work that does not need the databases goes here, after the lock is released. It has its own
+# lock, so that a concurrent run cannot upload the same file twice or remove one being uploaded.
+exec 8>"$state/backup-upload.lock"
+flock -w 600 8 || {
+  echo 'Upload lock not obtained; the local backups are kept, nothing was uploaded' >&2; exit 1;
+}
+# Retention also runs when the dump failed: it does not depend on age, so a database without
+# new backups keeps the ones it has.
+for entry in "${databases[@]}"; do
+  read -r name _ <<< "$entry"
+  apply_retention "$name" || {
+    echo "Retention of $name failed" >&2
+    status=1
+  }
+done
+
+if check_destination; then
+  for entry in "${databases[@]}"; do
+    read -r name _ <<< "$entry"
+    upload_database "$name" || {
+      echo "Upload of $name failed" >&2
+      status=1
+    }
+  done
+else
+  echo 'Upload to Drive skipped; the local backups are kept' >&2
+  status=1
+fi
+
+[[ $status != 0 ]] || completed=1
+exit "$status"

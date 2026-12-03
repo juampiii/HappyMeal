@@ -1,3 +1,4 @@
 /.github/workflows/*.yml text eol=lf
 /Happymeal-BE/deploy/* text eol=lf
 /Happymeal-FE/docker/* text eol=lf
+/Happymeal-BE/deploy/backup/** text eol=lf
