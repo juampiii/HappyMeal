@@ -18,7 +18,13 @@ contraseña de cifrado **y** el salt (Bitwarden o la hoja de papel de casa).
 | La revisión de cada tres meses | [Revisión trimestral](#revisión-trimestral) |
 
 Convenciones: **PowerShell** es PowerShell 7 en el ordenador. **Bash como root** es
-una sesión SSH del servidor (`ssh juampi@192.168.1.142` y después `sudo -i`).
+una sesión SSH del servidor (la orden de abajo y después `sudo -i`). El servidor solo
+admite claves, así que `ssh` y `scp` indican tu clave personal; sin ella responden
+`Permission denied (publickey)`:
+
+```powershell
+ssh -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" juampi@192.168.1.142
+```
 
 ## Qué está probado y qué no
 
@@ -107,12 +113,20 @@ HappyMeal. En [Google Cloud Console](https://console.cloud.google.com/):
 
 1. Crear un proyecto (por ejemplo `happymeal-backups`).
 2. APIs y servicios → Biblioteca → **Google Drive API** → Habilitar.
-3. Google Auth Platform → Marca: nombre de la aplicación y correo de contacto.
+3. Google Auth Platform → Marca (*Branding*), completa **antes de publicar**: nombre
+   de la aplicación (por ejemplo `HappyMeal Backups`), correo de asistencia y de
+   contacto, URL de la página principal, URL de la política de privacidad y el dominio
+   autorizado de esas direcciones. El logotipo no hace falta. En la instalación del 3 de
+   diciembre de 2026 sirvieron la página del repositorio en GitHub como página
+   principal, un *gist* público como política de privacidad y `github.com` como dominio
+   autorizado.
 4. Público (*Audience*): **Externo**.
 5. Acceso a datos (*Data access*): añadir **solo**
    `https://www.googleapis.com/auth/drive.file`.
 6. Público → **Publicar la aplicación**: el estado debe ser **En producción**
-   (*In production*). En modo de prueba la autorización caduca a los 7 días.
+   (*In production*). En modo de prueba la autorización caduca a los 7 días y, al
+   autorizar, puede aparecer que la aplicación no ha completado la verificación de
+   Google y solo admite usuarios de prueba.
 7. Clientes → Crear cliente → tipo **Aplicación de escritorio**.
 8. Guardar en Bitwarden el *client ID* y el *client secret* (el secreto puede no
    volver a mostrarse). Guardar también ahí el acceso a la cuenta compartida.
@@ -144,7 +158,7 @@ los finales de línea LF:
 ```powershell
 git -C C:\Repos\HappyMeal fetch origin
 git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-backup-setup.tgz" "origin/feature/49-scheduled-database-backups:Happymeal-BE" deploy/backup
-scp "$env:TEMP\happymeal-backup-setup.tgz" juampi@192.168.1.142:/home/juampi/
+scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-backup-setup.tgz" juampi@192.168.1.142:/home/juampi/
 ```
 
 Eso vale **antes de fusionar la historia en `develop`**. Después de fusionarla, usar
@@ -208,7 +222,7 @@ El servidor no tiene navegador. Un túnel SSH permite usar el del ordenador sin 
 secretos. **PowerShell**, abrir la sesión con el túnel:
 
 ```powershell
-ssh -L 53682:127.0.0.1:53682 juampi@192.168.1.142
+ssh -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" -L 53682:127.0.0.1:53682 juampi@192.168.1.142
 ```
 
 En esa sesión (Bash):
@@ -225,6 +239,9 @@ rclone --config /etc/happymeal/backup/rclone.conf config reconnect happymeal-dri
    navegador tiene otra sesión) y permitir el acceso.
 4. Si pregunta por *Shared Drive (Team Drive)* → `n`. Si pregunta si renovar un
    token existente → `y`.
+
+Una línea `channel 3: open failed: Connection refused` de SSH **después** de
+`Got code` no indica un fallo.
 
 Comprobar que no da error (al principio no lista nada):
 
@@ -622,8 +639,12 @@ install -d -m 700 /root/restore
 
 La copia puede ser una local, una descargada en el servidor con `rclone`
 (si conserva su configuración) o la descargada en el PC y enviada con
-`scp "$work\dump\$file" juampi@192.168.1.142:/home/juampi/` y movida con
-`mv /home/juampi/<archivo>.dump /root/restore/`.
+`scp` y movida con `mv /home/juampi/<archivo>.dump /root/restore/`. Envío desde
+**PowerShell**:
+
+```powershell
+scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$work\dump\$file" juampi@192.168.1.142:/home/juampi/
+```
 
 ### El servidor funciona, pero los datos están mal
 
@@ -704,7 +725,7 @@ Si existe `needs-recovery`, resolverlo según
    ```powershell
    git -C C:\Repos\HappyMeal fetch origin
    git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-deploy-setup.tgz" "origin/develop:Happymeal-BE" deploy
-   scp "$env:TEMP\happymeal-deploy-setup.tgz" juampi@192.168.1.142:/home/juampi/
+   scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" juampi@192.168.1.142:/home/juampi/
    ```
 
    En el servidor, **Bash como root**, extraerlo **sin ejecutar aún** `install.sh`
