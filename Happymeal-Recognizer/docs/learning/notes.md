@@ -36,3 +36,4 @@ Running list for the Rust guide, for a reader who knows C#. Add to it as the cod
 | `Option` as a sequence: `into_iter`, `chain`, `min` | `split_remark` | `Concat` and `Min` over nullables | An `Option` is zero or one items; `min` of nothing is `None` |
 | `encode_utf16().count()` | `recognize_line` | `string.Length` | The way to count as C# does, needed because the API applies the limits |
 | Each file in `tests/` is its own program | `tests/examples.rs` | A test project referencing the library | Printed output shows only when a test fails or with `--nocapture` |
+| `flatten` and `transpose` | `split_remark`, `split_quantity` | `Where(x => x != null)` | `transpose` turns an `Option<Result>` into a `Result<Option>`, so that `?` applies |
