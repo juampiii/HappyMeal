@@ -162,7 +162,7 @@
       "location": "C:/Repos/HappyMeal-worktrees/49-refine",
       "how_to_remove": "git worktree remove",
       "cleanup": "auto",
-      "status": "removed"
+      "status": "failed (unregistered from git; the empty folder is held open by another process)"
     },
     {
       "kind": "worktree",
