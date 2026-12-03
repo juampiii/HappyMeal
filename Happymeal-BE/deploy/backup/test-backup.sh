@@ -164,7 +164,8 @@ for file in /var/lib/happymeal-deploy/state/{lock,backup-upload.lock}; do
     echo held >> /notice-lock-seen
   fi
 done
-if cat /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null | grep -aqFf /secret-pattern; then
+# grep reads the files itself: some cannot be read, which would fail a pipeline from cat.
+if grep -aqsFf /secret-pattern /proc/[0-9]*/cmdline /proc/[0-9]*/environ; then
   echo leaked >> /leaks
 fi
 if [[ $settings == */fail\" ]]; then echo failure >> /notices; else echo success >> /notices; fi
@@ -221,7 +222,7 @@ reset_case() {
 add_other() { echo 'other other-postgres happymeal other' >> "$config"; }
 # secret_unseen <output file>...: the ping address was not printed or shown by a process.
 secret_unseen() {
-  if cat "$@" /curl-args | grep -qFf /secret-pattern; then
+  if grep -qFf /secret-pattern "$@" /curl-args; then
     echo 'The ping address was printed or passed as an argument' >&2; exit 1
   fi
   [[ ! -s /leaks ]] || { echo 'A process showed the ping address' >&2; exit 1; }
@@ -545,6 +546,19 @@ kept happymeal 20200101T01 20200101T02 20201399 20260318
 kept other 20200101T02 20260318
 notified failure
 echo 'PASS: a selection that fails removes nothing and does not stop other databases'
+
+# A later dated dump of the same day, as a wrong clock leaves: retention removes the new one.
+reset_case
+add_other
+seed happymeal 20260318T23
+echo 20260318T033000000000000 > /now
+expect_fail
+grep -q 'Retention removes the new backup of happymeal' /test-output
+grep -q 'Backup of happymeal failed' /test-output
+kept happymeal 20260318T23
+kept other 20260318
+notified failure
+echo 'PASS: a new backup that retention removes fails the run and notifies the failure'
 
 reset_case
 add_other
