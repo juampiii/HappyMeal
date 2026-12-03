@@ -116,7 +116,8 @@ fi
 exec /bin/rm "$@"
 MOCK
 # Records whether the deployment lock is free during each rclone call. /copy-fails names a
-# database whose upload fails, /slow-upload records overlapping uploads and
+# database whose upload fails, /slow-upload records overlapping uploads, /later-dump adds a
+# newer local dump before the upload, as an overlapping run would, and
 # /duplicate-listing lists every remote file twice, as Google Drive may.
 cat > /usr/local/bin/rclone <<'MOCK'
 #!/bin/bash
@@ -136,6 +137,10 @@ if [[ $command == copy ]]; then
     echo end >> /upload-events
     exit 0
   fi
+fi
+if [[ $command == config && -e /later-dump ]]; then
+  directory=/var/backups/happymeal/scheduled/happymeal
+  cp "$directory"/*.dump "$directory/20260318T233000000000000.dump"
 fi
 if [[ $command == copy && -e /hang-upload ]]; then
   touch /hanging
@@ -193,7 +198,7 @@ write_rclone_config() {
 reset_case() {
   rm -rf /var/lib/happymeal-deploy /var/backups/happymeal /short-wait /hanging /pwned \
     /now /date-fails /rm-fails /slow-upload /duplicate-listing /tmp/drive /tmp/restored \
-    /hang-upload /real-curl
+    /hang-upload /real-curl /later-dump
   echo "$ping_url" > "$ping_url_file"
   chmod 600 "$ping_url_file"
   : > /notices
@@ -712,6 +717,30 @@ run_backup
 remote_kept happymeal 20200101T02 20200102 20260318
 [[ $(grep -c '^Removed old copy' /test-output) == 1 ]]
 echo 'PASS: a name listed twice never removes a kept copy'
+
+# A later dated copy that only the destination has: its retention would remove the new one.
+reset_case
+add_other
+seed_remote happymeal $(dump_names 20200101T01 20200101T02 20260318T23)
+seed_remote other $(dump_names 20200101T01 20200101T02)
+echo 20260318T033000000000000 > /now
+expect_fail
+grep -q 'Retention in Drive would remove the new copy of happymeal' /test-output
+grep -q 'Upload of happymeal failed' /test-output
+kept happymeal 20260318
+remote_kept happymeal 20200101T01 20200101T02 20260318 20260318T23
+remote_kept other 20200101T02 20260318
+notified failure
+echo 'PASS: a new copy that remote retention would remove fails the run and removes nothing there'
+
+reset_case
+touch /later-dump
+echo 20260318T033000000000000 > /now
+run_backup
+kept happymeal 20260318 20260318T23
+remote_kept happymeal 20260318T23
+notified success
+echo 'PASS: a newer dump of an overlapping run replaces the copy without failing the run'
 
 # refused_destination <message>: the local backup is made and nothing reaches the destination.
 refused_destination() {
