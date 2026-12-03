@@ -43,6 +43,26 @@ values serialize as `{}`. Parameters are data for interpolation, not translated 
 Application prechecks and the database uniqueness fallback return the same code
 for the same conflict. No constraint names or database details are exposed.
 
+## Ingredient recognition outcomes
+
+`POST /api/recipes/ingredients/recognition` receives `{ "text": "..." }`, one ingredient
+per line, and stores nothing. Blank lines are ignored.
+
+| Outcome | Code | HTTP |
+| --- | --- | --- |
+| Every non-blank line returned, in order | none | 200 |
+| `text` is missing, empty or only blank lines | `validation.failed` (field `text`, `validation.required`) | 400 |
+| More than 100 non-blank lines | `validation.failed` (field `text`, `validation.maxItems`, `{ "max": 100 }`) | 400 |
+| More than 20000 characters | `validation.failed` (field `text`, `validation.maxLength`, `{ "max": 20000 }`) | 400 |
+| The recognizer is down, slow or answers something invalid | `recognition.unavailable` | 503 |
+
+A 503 means the same request can be retried later; the rest of the API keeps working.
+The 401 and 403 outcomes are those of every recipe route.
+
+Each line of a 200 response has `text` (the original line), `quantity`, `unit`, `name`,
+`remark` and `mark`; all but `text` can be `null`. The `mark` codes are `range`,
+`vagueAmount`, `unknownUnit`, `notUnderstood` and `tooLong`.
+
 ## Authentication outcomes
 
 Session endpoints are anonymous. A session is an access token (the API's own JWT, short
