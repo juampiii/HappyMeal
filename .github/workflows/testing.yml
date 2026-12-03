@@ -73,6 +73,21 @@ jobs:
             --mount "type=bind,source=$PWD/Happymeal-BE/deploy,target=/source,readonly" \
             debian:trixie-slim -c \
             'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server sudo curl >/dev/null && bash /source/test-install.sh'
+      - name: Scheduled database backups
+        run: |
+          bash -n Happymeal-BE/deploy/backup/happymeal-backup
+          bash -n Happymeal-BE/deploy/backup/install.sh
+          bash -n Happymeal-BE/deploy/backup/test-backup.sh
+          bash -n Happymeal-BE/deploy/backup/test-install.sh
+          docker run --rm --entrypoint bash -e HAPPYMEAL_BACKUP_TEST=1 \
+            --mount "type=bind,source=$PWD/Happymeal-BE/deploy/backup,target=/source,readonly" \
+            postgres:18-trixie /source/test-backup.sh
+      - name: Debian backup installer and systemd units
+        run: |
+          docker run --rm --entrypoint bash -e HAPPYMEAL_BACKUP_TEST=1 \
+            --mount "type=bind,source=$PWD/Happymeal-BE/deploy/backup,target=/source,readonly" \
+            debian:trixie-slim -c \
+            'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd >/dev/null && bash /source/test-install.sh'
 
   publish:
     needs: test
