@@ -1,0 +1,21 @@
+# Example for /etc/happymeal/backup/rclone.conf (owner root, mode 600). Never commit the real
+# file: it holds the Drive authorization and the encryption secrets.
+#
+# happymeal-drive: the Google Drive account. Use an OAuth client of your own; drive.file limits
+# access to the files that rclone creates. The token is written by
+#   sudo rclone --config /etc/happymeal/backup/rclone.conf config reconnect happymeal-drive:
+[happymeal-drive]
+type = drive
+scope = drive.file
+client_id = REPLACE_WITH_OAUTH_CLIENT_ID
+client_secret = REPLACE_WITH_OAUTH_CLIENT_SECRET
+
+# happymeal-crypt: the destination of the backup script; keep this name and type. password and
+# password2 (the salt) are the output of `rclone obscure`, not the plain values. Keep the plain
+# values outside the server: without both the copies cannot be recovered. Obscuring is not
+# encryption.
+[happymeal-crypt]
+type = crypt
+remote = happymeal-drive:happymeal-backups
+password = <OBSCURED_PASSWORD>
+password2 = <OBSCURED_SALT>

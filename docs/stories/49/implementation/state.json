@@ -1,0 +1,320 @@
+{
+  "story": {
+    "id": "49",
+    "title": "Scheduled database backups"
+  },
+  "story_doc": "docs/stories/49/README.md",
+  "story_branch": "feature/49-scheduled-database-backups",
+  "mode": "sequential",
+  "contract": "",
+  "operations": "docs/stories/49/implementation/operations.md",
+  "permissions": {
+    "commit": true,
+    "push_and_open_pr": true,
+    "cleanup": "local-auto"
+  },
+  "preflight": {
+    "tools": [
+      {
+        "name": "Docker Desktop",
+        "status": "ok",
+        "decision": "Start it for local tests (user)"
+      },
+      {
+        "name": "rclone, shellcheck, pg tools on the host",
+        "status": "missing",
+        "decision": "Not installed on the host; tests install rclone inside disposable containers"
+      }
+    ],
+    "external_data": [
+      {
+        "what": "Google OAuth client, healthchecks.io account, encryption password",
+        "where": "Owner, step 4",
+        "status": "pending"
+      }
+    ]
+  },
+  "repos": [
+    {
+      "id": "iac",
+      "role": "iac",
+      "path": "C:/Repos/HappyMeal",
+      "scope": [
+        "Happymeal-BE/deploy",
+        ".github/workflows/testing.yml",
+        ".gitattributes",
+        "docs/adr",
+        "Happymeal-BE/.gitignore"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "bash -n on every shell script under Happymeal-BE/deploy",
+        "unit_tests": "backup tests and Happymeal-BE/deploy/test-deploy.sh in disposable containers, as in testing.yml",
+        "style": "",
+        "integration_tests": "Happymeal-BE/deploy/test-install.sh in debian:trixie-slim, as in testing.yml",
+        "e2e_tests": ""
+      },
+      "bootstrap": [],
+      "integration_local": "allowed",
+      "plan_steps": [
+        "1",
+        "2",
+        "3",
+        "5"
+      ],
+      "branch": "feature/49-scheduled-database-backups-iac",
+      "worktree": "C:/Repos/HappyMeal-worktrees/49-iac",
+      "substeps": [
+        {
+          "id": "1a",
+          "title": "Daily dump of each listed database",
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "5b75e15",
+          "review": {
+            "verdict": "pass",
+            "report": "1 minor: timestamp command failure not checked (happymeal-backup:61); folded into 1b"
+          }
+        },
+        {
+          "id": "1b",
+          "title": "Local retention",
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "d522a4c",
+          "review": {
+            "verdict": "pass",
+            "report": "1 minor: repeated names selected as expired (happymeal-backup:76); to be handled in 2 for Drive duplicates"
+          }
+        },
+        {
+          "id": "1c",
+          "title": "Systemd timer, installer and CI",
+          "status": "done",
+          "fix_rounds": 1,
+          "commit": "88a5967",
+          "review": {
+            "verdict": "pass",
+            "report": "Round 1 major (no wait for PostgreSQL readiness at boot) fixed and re-reviewed"
+          }
+        },
+        {
+          "id": "2",
+          "title": "Encrypted upload, verification and remote retention",
+          "status": "done",
+          "fix_rounds": 1,
+          "commit": "a97ce15",
+          "review": {
+            "verdict": "pass",
+            "report": "Round 1: major (example placeholders usable as a public key) and minor (readable names) fixed and re-reviewed"
+          }
+        },
+        {
+          "id": "3",
+          "title": "healthchecks.io notices",
+          "status": "done",
+          "fix_rounds": 2,
+          "commit": "84c246e",
+          "review": {
+            "verdict": "pass",
+            "report": "Round 1: major (leak check could never fire) and minor (false success with wrong clock); round 2: Drive-side variant and formatting. Remaining theoretical minor: two overlapping runs plus Drive-only later-dated copies"
+          }
+        },
+        {
+          "id": "5a",
+          "title": "Backup and restoration guide",
+          "status": "done",
+          "fix_rounds": 2,
+          "commit": "b2528fc",
+          "review": {
+            "verdict": "pass",
+            "report": "Round 1: major (multi-zip extraction) and 5 minors; round 2: major (revert block could drop the live database) fixed"
+          }
+        },
+        {
+          "id": "5b",
+          "title": "ADR and deployment guide update",
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "ad262f5",
+          "review": {
+            "verdict": "pass",
+            "report": "Reviewed together with the full branch"
+          }
+        }
+      ],
+      "full_review": {
+        "verdict": "pass",
+        "report": "ad262f5: no code, test, guide or ADR findings; 1 major on operations.md completeness, fixed in the record by the orchestrator"
+      },
+      "pr": "https://github.com/juampiii/HappyMeal/pull/48",
+      "final_pr": "https://github.com/juampiii/HappyMeal/pull/49",
+      "fix_prs": [
+        "https://github.com/juampiii/HappyMeal/pull/50"
+      ]
+    }
+  ],
+  "created": [
+    {
+      "kind": "worktree",
+      "name": "49-refine",
+      "location": "C:/Repos/HappyMeal-worktrees/49-refine",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "49-plan",
+      "location": "C:/Repos/HappyMeal-worktrees/49-plan",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "49-story",
+      "location": "C:/Repos/HappyMeal-worktrees/49-story",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "49-iac",
+      "location": "C:/Repos/HappyMeal-worktrees/49-iac",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/49-scheduled-database-backups-refine",
+      "location": "C:/Repos/HappyMeal",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/49-scheduled-database-backups-plan",
+      "location": "C:/Repos/HappyMeal",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/49-scheduled-database-backups",
+      "location": "C:/Repos/HappyMeal",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/49-scheduled-database-backups-iac",
+      "location": "C:/Repos/HappyMeal",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "feature/49-scheduled-database-backups-refine",
+      "location": "origin",
+      "how_to_remove": "git push origin --delete",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "feature/49-scheduled-database-backups-plan",
+      "location": "origin",
+      "how_to_remove": "git push origin --delete",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "feature/49-scheduled-database-backups",
+      "location": "origin",
+      "how_to_remove": "git push origin --delete",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "process",
+      "name": "Docker Desktop (started by the run)",
+      "location": "owner's PC",
+      "how_to_remove": "docker desktop stop",
+      "cleanup": "auto",
+      "status": "removed"
+    },
+    {
+      "kind": "image",
+      "name": "postgres:18-trixie",
+      "location": "local Docker",
+      "how_to_remove": "docker image rm postgres:18-trixie",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "debian:trixie-slim",
+      "location": "local Docker",
+      "how_to_remove": "docker image rm debian:trixie-slim",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "postgres:18",
+      "location": "local Docker (same image id as postgres:18-trixie)",
+      "how_to_remove": "docker image rm postgres:18",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "feature/49-scheduled-database-backups-iac",
+      "location": "origin",
+      "how_to_remove": "git push origin --delete",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/juampiii/happymeal-api:sha-2a38133ba668a305e2745457fa90d8e417e95ff0",
+      "location": "local Docker (restoration of step 6)",
+      "how_to_remove": "docker image rm ghcr.io/juampiii/happymeal-api:sha-2a38133ba668a305e2745457fa90d8e417e95ff0",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/juampiii/happymeal-migrate:sha-2a38133ba668a305e2745457fa90d8e417e95ff0",
+      "location": "local Docker (restoration of step 6)",
+      "how_to_remove": "docker image rm ghcr.io/juampiii/happymeal-migrate:sha-2a38133ba668a305e2745457fa90d8e417e95ff0",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "postgres:18-alpine",
+      "location": "local Docker (restoration of step 6)",
+      "how_to_remove": "docker image rm postgres:18-alpine",
+      "cleanup": "ask",
+      "status": "active"
+    }
+  ],
+  "queue": [],
+  "wrap_up": {
+    "verify_release": null,
+    "document": null,
+    "clean": null
+  },
+  "phase": "wrap-up",
+  "updated": "2026-12-03"
+}

@@ -1,0 +1,15 @@
+# Installed by install.sh. Read failures with: journalctl -u happymeal-backup
+[Unit]
+Description=HappyMeal database backup
+# A run missed while the server was off starts at boot: wait for Docker and the network.
+Wants=docker.service network-online.target
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=root
+ExecStart=/usr/local/sbin/happymeal-backup
+# A hung dump would keep the deployment lock forever.
+TimeoutStartSec=1h
+StandardOutput=journal
+StandardError=journal
