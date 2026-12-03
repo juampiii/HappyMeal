@@ -14,6 +14,8 @@ public class UnitOfMeasureTests
     [InlineData("ud")]
     [InlineData("cucharadita")]
     [InlineData("cucharada")]
+    [InlineData("diente")]
+    [InlineData("lata")]
     public void Create_WhenCodeIsSupported_ShouldReturnThatUnit(string code)
     {
         // Act

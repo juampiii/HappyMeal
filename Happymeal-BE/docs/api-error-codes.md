@@ -122,7 +122,12 @@ names in otherwise valid JSON reach domain validation and return
 `recipe.saveFailed`. Their serialized values remain unchanged. Domain owns its
 business outcome codes; Infrastructure consumes the Application persistence codes.
 
-Unit codes such as `ud`, `cucharadita` and `cucharada` are stable transport values,
+Each ingredient accepts an optional `remark` of at most 200 characters; a longer one
+returns `validation.maxLength` with `{ "max": 200 }` on `ingredients[i].remark`, and a
+blank one is stored as `null`.
+
+The unit codes `g`, `kg`, `ml`, `l`, `ud`, `cucharadita`, `cucharada`, `diente` and
+`lata` are stable transport values,
 not UI labels. The frontend translates their labels while sending these same
 codes in either language. Recipe names and user-written contents are not translated.
 

@@ -128,7 +128,8 @@ public sealed class Recipe : AggregateRoot, IAuditable
                 position: position,
                 name: ingredient.Name.Trim(),
                 quantity: ingredient.Quantity,
-                unit: ingredient.Unit is null ? null : UnitOfMeasure.Create(ingredient.Unit).Value))];
+                unit: ingredient.Unit is null ? null : UnitOfMeasure.Create(ingredient.Unit).Value,
+                remark: string.IsNullOrWhiteSpace(ingredient.Remark) ? null : ingredient.Remark.Trim()))];
         _steps = [.. (parameters.Steps ?? [])
             .Select((content, position) => new RecipeStep(
                 position: position,
