@@ -106,6 +106,19 @@ apply_retention() {
   done <<< "$expired"
 }
 
+# A run missed while the server was off starts at boot, when PostgreSQL may still be starting
+# or recovering. Wait before taking the lock, at most 60 pauses of 5 seconds for the whole
+# list. A database that stays unready is still tried, and fails on its own.
+pauses=60
+for entry in "${databases[@]}"; do
+  read -r name container user database <<< "$entry"
+  until docker exec "$container" pg_isready -U "$user" -d "$database" >/dev/null 2>&1; do
+    (( pauses > 0 )) || { echo "Database $name is not ready" >&2; break; }
+    pauses=$((pauses - 1))
+    sleep 5
+  done
+done
+
 # The deployment lock is held only while dumping, so no dump is taken during a migration.
 # A pending deployment recovery does not stop the backup.
 install -d -o root -g root -m 700 "$state" "$backups" "$scheduled"

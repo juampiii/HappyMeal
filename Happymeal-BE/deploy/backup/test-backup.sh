@@ -42,6 +42,21 @@ container=$1
 shift
 scenario=success
 [[ $container != "$(cat /scenario-container)" ]] || scenario=$(cat /scenario)
+# /unready-checks is how many more checks the container of /unready-container rejects;
+# until then its dumps fail too.
+if [[ $container == "$(cat /unready-container)" ]]; then
+  left=$(cat /unready-checks)
+  if [[ $1 == pg_isready ]]; then
+    if flock -n /var/lib/happymeal-deploy/state/lock true 2>/dev/null || [[ ! -e /var/lib/happymeal-deploy/state/lock ]]; then
+      echo free >> /ready-seen
+    else
+      echo held >> /ready-seen
+    fi
+    if (( left > 0 )); then echo $((left - 1)) > /unready-checks; exit 1; fi
+  elif [[ $1 == pg_dump ]] && (( left > 0 )); then
+    exit 1
+  fi
+fi
 if [[ $1 == pg_dump ]]; then
   if flock -n /var/lib/happymeal-deploy/state/lock true; then echo free >> /lock-seen; else echo held >> /lock-seen; fi
   case $scenario in
@@ -72,6 +87,12 @@ if [[ $* == '-u +%Y%m%dT%H%M%S%N' ]]; then
 fi
 exec /usr/bin/date "$@"
 MOCK
+# Records and skips the pauses between readiness checks.
+cat > /usr/local/bin/sleep <<'MOCK'
+#!/bin/bash
+[[ $* != 5 ]] || { echo "$1" >> /pauses; exit 0; }
+exec /usr/bin/sleep "$@"
+MOCK
 # Records whether the lock is free when a dump is removed. /rm-fails breaks the removal of
 # the dumps of the happymeal database.
 cat > /usr/local/bin/rm <<'MOCK'
@@ -83,7 +104,7 @@ if [[ $target == /var/backups/happymeal/*.dump ]]; then
 fi
 exec /bin/rm "$@"
 MOCK
-chmod 755 /usr/local/bin/{docker,flock,date,rm}
+chmod 755 /usr/local/bin/{docker,flock,date,rm,sleep}
 
 reset_case() {
   rm -rf /var/lib/happymeal-deploy /var/backups/happymeal /short-wait /hanging /pwned \
@@ -93,6 +114,10 @@ reset_case() {
   : > /events
   : > /lock-seen
   : > /lock-waits
+  : > /pauses
+  : > /ready-seen
+  echo none > /unready-container
+  echo 0 > /unready-checks
   echo success > /scenario
   echo happymeal-postgres > /scenario-container
   install -m 600 /source/databases.conf "$config"
@@ -150,6 +175,8 @@ for directory in /var/backups/happymeal "$scheduled" "$scheduled/happymeal"; do
 done
 [[ $(stat -c '%a %U %G' "$scheduled"/happymeal/*.dump) == '600 root root' ]]
 [[ $(cat /lock-seen) == held && $(cat /lock-waits) == 600 ]]
+grep -qx 'exec happymeal-postgres pg_isready -U happymeal -d happymeal' /calls
+[[ ! -s /pauses ]]
 /usr/bin/flock -n "$lock" true
 echo 'PASS: restorable root-only dump, taken under the deployment lock'
 
@@ -206,6 +233,27 @@ for signal in TERM HUP; do
 done
 
 reset_case
+echo happymeal-postgres > /unready-container
+echo 3 > /unready-checks
+run_backup
+[[ $(dumps happymeal) == 1 && $(restored_recipe happymeal) == 'soup of happymeal' ]]
+[[ $(wc -l < /pauses) == 3 && $(sort -u /ready-seen) == free ]]
+echo 'PASS: a database that becomes ready late is waited for, with the lock free'
+
+# It never becomes ready and is listed first: the wait is bounded and shared by the list.
+reset_case
+add_other
+echo 'late third-postgres happymeal other' >> "$config"
+echo happymeal-postgres > /unready-container
+echo 1000 > /unready-checks
+expect_fail
+grep -q 'Database happymeal is not ready' /test-output
+grep -q 'Backup of happymeal failed' /test-output
+[[ $(dumps happymeal) == 0 && $(dumps other) == 1 && $(dumps late) == 1 && $(files) == 2 ]]
+[[ $(wc -l < /pauses) == 60 && $(sort -u /ready-seen) == free ]]
+echo 'PASS: a database that never becomes ready fails after a bounded wait, the others are dumped'
+
+reset_case
 install -d /var/lib/happymeal-deploy/state
 touch /short-wait
 exec 8>"$lock"
@@ -213,7 +261,8 @@ exec 8>"$lock"
 expect_fail
 exec 8>&-
 grep -q 'Deployment lock not obtained' /test-output
-[[ $(cat /lock-waits) == 600 && ! -s /calls && $(files) == 0 ]]
+[[ $(cat /lock-waits) == 600 && $(files) == 0 ]]
+if grep -q 'pg_dump' /calls; then exit 1; fi
 echo 'PASS: a lock that is not obtained within 10 minutes fails the run without dumping'
 
 reset_case
