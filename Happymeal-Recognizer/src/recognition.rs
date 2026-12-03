@@ -192,7 +192,12 @@ fn read_parts(text: &str) -> Option<Parts<'_>> {
 /// Separates the unit, or the word in its place, at the start of `text`,
 /// and the "de" that may follow it.
 fn split_measure(text: &str, amount: Amount) -> (Option<Measure>, &str) {
-    let (word, rest) = split_first_word(text);
+    // "3/4 de litro": after an amount, "de" may also come before the measure.
+    // With no measure behind it, as in "2 de ajo", the text stays as it is.
+    let after_de = skip_de(text);
+    let de_before_measure =
+        amount != Amount::Missing && measure_from_word(split_first_word(after_de).0).is_some();
+    let (word, rest) = split_first_word(if de_before_measure { after_de } else { text });
     let measure = match measure_from_word(word) {
         // "pizca de sal" is vague on its own, but "lata de atún" is only a name
         Some(Measure::Vague) => Measure::Vague,
@@ -525,6 +530,71 @@ mod tests {
             None,
             mark,
         );
+    }
+
+    #[test]
+    fn reads_a_unit_after_de() {
+        let cases = [
+            ("3/4 de litro de leche", 0.75, Unit::L, "leche"),
+            ("1/2 de kilo de carne", 0.5, Unit::Kg, "carne"),
+            ("¾ de kg de harina", 0.75, Unit::Kg, "harina"),
+            ("1/4 de cucharadita de sal", 0.25, Unit::Cucharadita, "sal"),
+            ("1/2 DE l. de caldo", 0.5, Unit::L, "caldo"),
+        ];
+
+        for (text, quantity, unit, name) in cases {
+            assert_understood(text, Some(quantity), Some(unit), name);
+        }
+        assert_fields(
+            "2-3 de kilo de patatas",
+            None,
+            Some(Unit::Kg),
+            Some("patatas"),
+            None,
+            Some(Mark::Range),
+        );
+    }
+
+    #[test]
+    fn marks_an_unknown_or_vague_measure_after_de() {
+        let unknown = Some(Mark::UnknownUnit);
+        assert_fields(
+            "1/2 de taza de arroz",
+            Some(0.5),
+            None,
+            Some("arroz"),
+            None,
+            unknown,
+        );
+        let vague = Some(Mark::VagueAmount);
+        assert_fields(
+            "1/2 de docena de huevos",
+            None,
+            None,
+            Some("huevos"),
+            None,
+            vague,
+        );
+    }
+
+    #[test]
+    fn keeps_a_de_that_no_measure_follows() {
+        assert_understood("2 de ajo", Some(2.0), None, "de ajo");
+        assert_understood("de kilo", None, None, "de kilo");
+    }
+
+    #[test]
+    fn marks_cubic_centimetres_as_an_unknown_unit() {
+        for text in [
+            "200 cc de leche",
+            "200 c.c. de leche",
+            "200 CC. de leche",
+            "200 c.c de leche",
+            "200 de cc de leche",
+        ] {
+            let mark = Some(Mark::UnknownUnit);
+            assert_fields(text, Some(200.0), None, Some("leche"), None, mark);
+        }
     }
 
     #[test]
