@@ -1,15 +1,19 @@
 #!/bin/bash
-# Installed and owned by root. Dumps every database of the list and removes its old dumps;
-# the list is data, never code.
+# Installed and owned by root. Dumps every database of the list, removes its old dumps and keeps
+# an encrypted copy of them in Google Drive; the list is data, never code.
 set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C
+# RCLONE_* variables override the rclone configuration, encryption included.
+unset "${!RCLONE_@}"
 umask 077
 [[ $EUID == 0 && $# == 0 ]] || { echo 'Usage (as root): happymeal-backup' >&2; exit 2; }
 config=/etc/happymeal/backup/databases.conf
 state=/var/lib/happymeal-deploy/state
 backups=/var/backups/happymeal
 scheduled=$backups/scheduled
+rclone_config=/etc/happymeal/backup/rclone.conf
+remote=happymeal-crypt
 
 # Read and validate the whole list before touching anything: one database per line as
 # "name container user database". Blank lines and lines starting with # are ignored.
@@ -69,11 +73,13 @@ dump_database() {
 # backup of each of the last 7 days that have one, and the newest of each of the 4 most recent
 # earlier weeks (Monday to Sunday) that have one; a week with any of those 7 days is not one
 # of the 4. Days and weeks come from the UTC timestamp in the name, never from the current
-# date. Names that this script does not generate are ignored, so they are never printed.
+# date. Names that this script does not generate are ignored, so they are never printed. A
+# repeated name (Google Drive allows two files with one name) counts once, so a kept name is
+# never printed.
 select_expired_backups() {
   local sorted file day week days=0 weeks=0
   local -A kept_days=() kept_weeks=()
-  sorted=$(sort -r) || return 1
+  sorted=$(sort -r -u) || return 1
   # Newest first: the first file seen of a day or of a week is its newest one.
   while IFS= read -r file; do
     [[ $file =~ ^[0-9]{8}T[0-9]{15}\.dump$ ]] || continue
@@ -103,6 +109,52 @@ apply_retention() {
     [[ -n $file ]] || continue
     rm -f -- "$directory/$file" || return 1
     echo "Removed old backup of $name: $directory/$file"
+  done <<< "$expired"
+}
+
+drive() { rclone --config "$rclone_config" --ask-password=false "$@"; }
+
+# Nothing is uploaded unless the destination remote encrypts. The settings hold secrets: they
+# are never printed.
+check_destination() {
+  local settings
+  command -v rclone >/dev/null || { echo 'rclone is not installed' >&2; return 1; }
+  [[ -f $rclone_config && -r $rclone_config ]] || {
+    echo "rclone configuration not found: $rclone_config" >&2; return 1;
+  }
+  settings=$(drive config show "$remote" 2>/dev/null) || {
+    echo "Remote $remote cannot be read from $rclone_config" >&2; return 1;
+  }
+  grep -qx 'type = crypt' <<< "$settings" || {
+    echo "Remote $remote is not of type crypt" >&2; return 1;
+  }
+  if grep '^no_data_encryption = ' <<< "$settings" | grep -qvx 'no_data_encryption = false'; then
+    echo "Remote $remote does not encrypt file contents (no_data_encryption)" >&2
+    return 1
+  fi
+}
+
+# Called as a condition too. Uploads the local backups that the destination does not have,
+# verifies all local ones against it and only then applies the retention there. It never
+# mirrors the folder: what is missing locally is not removed remotely.
+upload_database() {
+  local name=$1 directory=$scheduled/$1 local_files remote_files expired file
+  [[ -d $directory ]] || return 0
+  local_files=$(find "$directory" -maxdepth 1 -type f -regextype posix-extended \
+    -regex '.*/[0-9]{8}T[0-9]{15}\.dump' -printf '%f\n') || return 1
+  # Without a local backup nothing can be verified, so nothing is removed either.
+  [[ -n $local_files ]] || return 0
+  drive copy --ignore-existing --files-from-raw - "$directory" "$remote:$name" \
+    <<< "$local_files" || return 1
+  drive cryptcheck --one-way --files-from-raw - "$directory" "$remote:$name" \
+    <<< "$local_files" || return 1
+  echo "Verified the copy of $name at $remote:$name"
+  remote_files=$(drive lsf --files-only "$remote:$name") || return 1
+  expired=$(select_expired_backups <<< "$remote_files") || return 1
+  while IFS= read -r file; do
+    [[ -n $file ]] || continue
+    drive deletefile "$remote:$name/$file" || return 1
+    echo "Removed old copy of $name: $remote:$name/$file"
   done <<< "$expired"
 }
 
@@ -136,7 +188,12 @@ done
 flock -u 9
 exec 9>&-
 
-# Work that does not need the databases goes here, after the lock is released.
+# Work that does not need the databases goes here, after the lock is released. It has its own
+# lock, so that a concurrent run cannot upload the same file twice or remove one being uploaded.
+exec 8>"$state/backup-upload.lock"
+flock -w 600 8 || {
+  echo 'Upload lock not obtained; the local backups are kept, nothing was uploaded' >&2; exit 1;
+}
 # Retention also runs when the dump failed: it does not depend on age, so a database without
 # new backups keeps the ones it has.
 for entry in "${databases[@]}"; do
@@ -146,5 +203,18 @@ for entry in "${databases[@]}"; do
     status=1
   }
 done
+
+if check_destination; then
+  for entry in "${databases[@]}"; do
+    read -r name _ <<< "$entry"
+    upload_database "$name" || {
+      echo "Upload of $name failed" >&2
+      status=1
+    }
+  done
+else
+  echo 'Upload to Drive skipped; the local backups are kept' >&2
+  status=1
+fi
 
 exit "$status"
