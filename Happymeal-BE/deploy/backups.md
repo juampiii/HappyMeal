@@ -275,7 +275,7 @@ stat -c '%a %U:%G %n' /etc/happymeal /etc/happymeal/backup /etc/happymeal/backup
 | `databases.conf`, `rclone.conf`, `ping-url` (en `backup/`) | `root:root`, `600` |
 | `/usr/local/sbin/happymeal-backup` | `root:root`, `755` |
 | `happymeal-backup.service` y `.timer` | `root:root`, `644` |
-| `/var/backups/happymeal/scheduled/` y las copias | `root`, `700` y `600` |
+| `/var/backups/happymeal/scheduled/`, sus subcarpetas y las copias (tras la [primera ejecución](#comprobaciones-después-de-instalar)) | `root:root`, `700`, `700` y `600` |
 
 ## Comprobaciones después de instalar
 
@@ -292,6 +292,15 @@ El registro debe mostrar `Backup of happymeal: /var/backups/...` y `Verified the
 of happymeal at happymeal-crypt:happymeal`. El mismo nombre de archivo está en el
 servidor y en la lista de `rclone`. En la web de Drive aparece `happymeal-backups`
 con nombres ilegibles. En healthchecks.io el check está en verde (*up*).
+
+Comprobar también propietarios y permisos de las carpetas y copias creadas:
+
+```bash
+stat -c '%a %U:%G %n' /var/backups/happymeal /var/backups/happymeal/scheduled \
+  /var/backups/happymeal/scheduled/* /var/backups/happymeal/scheduled/*/*.dump
+```
+
+Las carpetas deben ser `700 root:root` y los `.dump`, `600 root:root`.
 
 **2. La primera ejecución programada.** Comprobar la hora prevista y, al día
 siguiente, que hay una copia nueva sin haber hecho nada:
@@ -400,13 +409,17 @@ ls /var/backups/happymeal/scheduled/happymeal/
 rclone --config /etc/happymeal/backup/rclone.conf lsf happymeal-crypt:happymeal
 ```
 
-Apartar las locales erróneas con `mv` a `/root/`. Para una de Drive, descargarla
-antes si puede ser valiosa y quitarla (va a la papelera):
+Apartar las locales erróneas con `mv` a `/root/apartadas/`. Para una de Drive,
+descargarla antes si puede ser valiosa y quitarla (va a la papelera):
 
 ```bash
+install -d -m 700 /root/apartadas
 rclone --config /etc/happymeal/backup/rclone.conf copy happymeal-crypt:happymeal/<archivo>.dump /root/apartadas/
 rclone --config /etc/happymeal/backup/rclone.conf deletefile happymeal-crypt:happymeal/<archivo>.dump
 ```
+
+Las copias apartadas **no están cifradas**. Una vez resuelto el problema y con una
+copia nueva verificada, borrarlas: `rm -rf /root/apartadas`.
 
 ### Copia distinta en Drive
 
@@ -436,6 +449,9 @@ done
   mismo `--config`); la siguiente ejecución la vuelve a subir.
 - Local dañada y la de Drive buena: `mv` la local fuera de `scheduled/`.
 - Si ambas se leen o ninguna: conservar las dos aparte y decidir antes de borrar.
+
+`/root/copia-distinta/` contiene los datos **sin cifrar**. Una vez resuelto y con una
+ejecución correcta, borrarla: `rm -rf /root/copia-distinta`.
 
 ### Papelera y cuota de Drive
 
@@ -487,12 +503,13 @@ rclone --config $conf copy "happymeal-crypt:happymeal/$file" "$work\dump"
 
 Solo necesita la contraseña y el salt, sin autorización de `rclone`.
 
-1. En [drive.google.com](https://drive.google.com) con la cuenta compartida,
-   descargar **la carpeta entera** `happymeal-backups`. No renombrar nada.
+1. Borrar o apartar antes los `happymeal-backups-*.zip` de descargas anteriores que
+   haya en Descargas. En [drive.google.com](https://drive.google.com) con la cuenta
+   compartida, descargar **la carpeta entera** `happymeal-backups`. No renombrar nada.
 2. Extraer (si Drive genera varios zip, todos en el mismo destino):
 
    ```powershell
-   Expand-Archive "$env:USERPROFILE\Downloads\happymeal-backups-*.zip" -DestinationPath "$work\download"
+   Get-ChildItem "$env:USERPROFILE\Downloads\happymeal-backups-*.zip" | ForEach-Object { Expand-Archive -LiteralPath $_.FullName -DestinationPath "$work\download" -Force }
    "$work\download\happymeal-backups"    # debe contener las carpetas de nombres ilegibles
    ```
 
@@ -625,9 +642,32 @@ echo 'Restaurada'
 )
 ```
 
-Si falla después de renombrar, la API queda parada y la base anterior intacta: no
-arrancarla hasta repetir la restauración o devolver el nombre. Con `Restaurada`,
-aplicar migraciones y arrancar la versión desplegada:
+Si falla **sin haber mostrado** `Base anterior:` (por ejemplo, no se pudo renombrar
+porque había otra conexión abierta), los datos no han cambiado. Si la API quedó
+parada, arrancarla de nuevo:
+
+```bash
+docker start happymeal-api-1
+```
+
+Si falla **después** de `Base anterior:` y sin llegar a `Restaurada`, la API queda
+parada y la base anterior intacta. Repetir la restauración requiere volver primero a
+la situación inicial: este bloque borra la base **nueva**, devuelve el nombre a la
+anterior y arranca la API. Usarlo solo en este caso, con el nombre mostrado:
+
+```bash
+(
+set -euo pipefail
+old=<base_anterior>
+[[ $old == happymeal_antes_* ]]
+docker exec happymeal-postgres psql -U happymeal -d postgres -tAc 'SELECT datname FROM pg_database' | grep -qx "$old"
+docker exec happymeal-postgres dropdb -U happymeal --if-exists happymeal
+docker exec happymeal-postgres psql -U happymeal -d postgres -v ON_ERROR_STOP=1 -c "ALTER DATABASE $old RENAME TO happymeal"
+docker start happymeal-api-1
+)
+```
+
+Con `Restaurada`, aplicar migraciones y arrancar la versión desplegada:
 
 ```bash
 sha=$(sed -n 's/^sha=//p' /var/lib/happymeal-deploy/state/current)
@@ -647,9 +687,23 @@ Si existe `needs-recovery`, resolverlo según
    `juampi`, la red, el router y el firewall
    ([Ajustes y secretos](#ajustes-y-secretos-que-no-se-copian)).
 2. Crear la cuenta de despliegue y `/home/juampi/happymeal/.env` (misma sección).
-3. Copiar `deploy/` como en [README.md](README.md#1-instalar-en-el-servidor)
-   (empaquetando `origin/develop`) y extraerlo, **sin ejecutar aún** `install.sh`:
-   exige PostgreSQL en marcha.
+3. Copiar `deploy/` desde `origin/develop`. **PowerShell** en el ordenador (con el
+   repositorio clonado en `C:\Repos\HappyMeal`):
+
+   ```powershell
+   git -C C:\Repos\HappyMeal fetch origin
+   git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-deploy-setup.tgz" "origin/develop:Happymeal-BE" deploy
+   scp "$env:TEMP\happymeal-deploy-setup.tgz" juampi@192.168.1.142:/home/juampi/
+   ```
+
+   En el servidor, **Bash como root**, extraerlo **sin ejecutar aún** `install.sh`
+   (exige PostgreSQL en marcha):
+
+   ```bash
+   install -d -m 700 /root/happymeal-deploy-setup
+   tar -xzf /home/juampi/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
+   ```
+
 4. Crear PostgreSQL vacío, con el proyecto `happymeal` (`<sha>`: commit completo de
    `develop`), e instalar el despliegue:
 
@@ -745,8 +799,10 @@ chown juampi:juampi "$file"
 | Copias: `rclone.conf` y `ping-url` | [Pasos 3 a 5](#3-crear-rcloneconf). La dirección de ping se ve en healthchecks.io; la autorización de Drive se repite. |
 
 Si se pierde la contraseña o el salt pero el servidor funciona, las copias antiguas
-solo se pueden leer mientras `rclone.conf` exista. Mostrarlos como root, sin nadie
-delante, y guardarlos enseguida:
+solo se pueden leer mientras `rclone.conf` exista. Mostrarlos como root y guardarlos
+enseguida. Mientras se ejecuta cada orden, el valor transformado (equivalente al
+secreto) aparece en la lista de procesos: hacerlo sin otras sesiones abiertas en el
+servidor y sin nadie delante de la pantalla.
 
 ```bash
 rclone reveal "$(sed -n 's/^password = //p' /etc/happymeal/backup/rclone.conf)"    # contraseña
