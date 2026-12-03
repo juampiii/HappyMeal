@@ -12,7 +12,10 @@ set -eu
 printf '%s\n' "$*" >> /calls
 scenario=$(cat /scenario)
 case "$*" in
-  *'inspect -f {{.State.Health.Status}} web-container') [[ $scenario != web-unhealthy ]] && echo healthy || echo starting ;;
+  *'inspect -f {{.State.Health.Status}} web-container')
+    [[ $scenario != web-unhealthy && $scenario != web-and-recognizer-fail ]] && echo healthy || echo starting ;;
+  *'inspect -f {{.State.Health.Status}} recognizer-container')
+    [[ $scenario != recognizer-unhealthy ]] && echo healthy || echo unhealthy ;;
   *'inspect -f {{.State.Health.Status}}'*) echo healthy ;;
   *'inspect -f {{.State.Running}}'*) echo true ;;
   *'inspect -f {{.Config.Image}}'*) echo happymeal-api:previous ;;
@@ -23,6 +26,14 @@ case "$*" in
   *' up -d --no-deps --pull never web')
     [[ -f /var/lib/happymeal-deploy/state/current && ! -e /var/lib/happymeal-deploy/state/needs-recovery ]]
     [[ $scenario != web-up-fail ]] ;;
+  # The recognizer is only handled once the API is recorded as current and recovery is cleared.
+  *' pull recognizer')
+    [[ -f /var/lib/happymeal-deploy/state/current && ! -e /var/lib/happymeal-deploy/state/needs-recovery ]]
+    [[ $scenario != recognizer-image-missing ]] ;;
+  *' up -d --no-deps --pull never recognizer')
+    [[ -f /var/lib/happymeal-deploy/state/current && ! -e /var/lib/happymeal-deploy/state/needs-recovery ]]
+    [[ $scenario != recognizer-up-fail && $scenario != web-and-recognizer-fail ]] ;;
+  *' ps -q recognizer') echo recognizer-container ;;
   *' exec -T postgres pg_dump '*) [[ $scenario != backup-fail ]]; echo dump ;;
   *' exec -T postgres pg_restore --list') cat >/dev/null ;;
   *' run --rm --no-deps migrate') [[ $scenario != migration-fail ]] ;;
@@ -78,6 +89,13 @@ web_health=$(grep -n 'inspect -f {{.State.Health.Status}} web-container$' /calls
 grep -q 'Deployment healthy' /test-output
 echo 'PASS: web is pulled with the other images and started after the API is verified'
 
+recognizer_pull=$(grep -n ' pull recognizer$' /calls | cut -d: -f1)
+recognizer_up=$(grep -n ' up -d --no-deps --pull never recognizer$' /calls | cut -d: -f1)
+recognizer_health=$(grep -n 'inspect -f {{.State.Health.Status}} recognizer-container$' /calls | head -1 | cut -d: -f1)
+[[ -n $recognizer_pull && -n $recognizer_up && -n $recognizer_health ]]
+(( web_health < recognizer_pull && recognizer_pull < recognizer_up && recognizer_up < recognizer_health ))
+echo 'PASS: recognizer is pulled, started and checked after the API is verified'
+
 for scenario in web-up-fail web-unhealthy; do
   reset_case "$scenario"
   expect_fail "$sha" 1
@@ -86,6 +104,10 @@ for scenario in web-up-fail web-unhealthy; do
   [[ -f /var/lib/happymeal-deploy/state/current ]]
   [[ ! -f /var/lib/happymeal-deploy/state/needs-recovery ]]
   refute grep -q '^start ' /calls
+  # A web failure does not prevent the recognizer from being deployed.
+  grep -q ' up -d --no-deps --pull never recognizer$' /calls
+  grep -q 'inspect -f {{.State.Health.Status}} recognizer-container$' /calls
+  refute grep -q 'recognizer' /test-output
   # The same commit and run can be retried, and later runs are not blocked.
   echo success > /scenario
   /usr/local/sbin/happymeal-deploy "$sha" 1 >/test-output
@@ -93,6 +115,41 @@ for scenario in web-up-fail web-unhealthy; do
   [[ ! -f /var/lib/happymeal-deploy/state/needs-recovery ]]
   echo "PASS: $scenario keeps the API deployed, needs no recovery and allows retries and later runs"
 done
+
+for scenario in recognizer-image-missing recognizer-up-fail recognizer-unhealthy; do
+  case $scenario in
+    recognizer-image-missing) message='recognizer image could not be pulled' ;;
+    recognizer-up-fail) message='recognizer failed to start' ;;
+    recognizer-unhealthy) message='recognizer did not become healthy' ;;
+  esac
+  reset_case "$scenario"
+  expect_fail "$sha" 1
+  grep -q "API deployed and healthy; $message for $sha; rerun the same commit to retry" /test-output
+  refute grep -q 'Deployment healthy' /test-output
+  # API and web are fully deployed regardless of the recognizer.
+  grep -q ' up -d --no-deps --pull never api$' /calls
+  grep -q ' up -d --no-deps --pull never web$' /calls
+  grep -q 'inspect -f {{.State.Health.Status}} web-container$' /calls
+  if [[ $scenario == recognizer-image-missing ]]; then
+    refute grep -q ' up -d --no-deps --pull never recognizer$' /calls
+  fi
+  [[ -f /var/lib/happymeal-deploy/state/current ]]
+  [[ ! -f /var/lib/happymeal-deploy/state/needs-recovery ]]
+  refute grep -q '^start ' /calls
+  echo success > /scenario
+  /usr/local/sbin/happymeal-deploy "$sha" 1 >/test-output
+  grep -q 'Deployment healthy' /test-output
+  /usr/local/sbin/happymeal-deploy "$sha" 2 >/test-output
+  [[ ! -f /var/lib/happymeal-deploy/state/needs-recovery ]]
+  echo "PASS: $scenario keeps API and web deployed, needs no recovery and allows retries and later runs"
+done
+
+reset_case web-and-recognizer-fail
+expect_fail "$sha" 1
+grep -q 'API deployed and healthy; web did not become healthy' /test-output
+grep -q 'API deployed and healthy; recognizer failed to start' /test-output
+[[ ! -f /var/lib/happymeal-deploy/state/needs-recovery ]]
+echo 'PASS: web and recognizer failures are both reported'
 
 reset_case web-image-missing
 expect_fail "$sha" 1
