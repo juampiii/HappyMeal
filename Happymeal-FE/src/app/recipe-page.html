@@ -214,6 +214,25 @@
                     [serverError]="serverError()"
                   />
                 </div>
+                <div class="form-field remark-field">
+                  <label [for]="'ingredient-remark-' + i">{{ i18n.t('field.remark') }}</label>
+                  <input
+                    [id]="'ingredient-remark-' + i"
+                    formControlName="remark"
+                    [maxlength]="limits.ingredientRemark"
+                    [placeholder]="i18n.t('recipe.remarkPlaceholder')"
+                    [attr.aria-describedby]="'ingredient-remark-error-' + i"
+                    [attr.aria-invalid]="
+                      fieldInvalid(row.controls.remark, 'ingredients[' + i + '].remark')
+                    "
+                  />
+                  <app-field-error
+                    [id]="'ingredient-remark-error-' + i"
+                    [control]="row.controls.remark"
+                    [path]="'ingredients[' + i + '].remark'"
+                    [serverError]="serverError()"
+                  />
+                </div>
                 <button
                   type="button"
                   class="remove"
@@ -343,7 +362,13 @@
         <ul class="ingredients">
           @for (i of r.ingredients; track $index) {
             <li>
-              <strong>{{ i.name }}</strong><span>{{ ingredientAmount(i) }}</span>
+              <div class="ingredient-text">
+                <strong>{{ i.name }}</strong>
+                @if (i.remark) {
+                  <small>{{ i.remark }}</small>
+                }
+              </div>
+              <span>{{ ingredientAmount(i) }}</span>
             </li>
           } @empty {
             <li>{{ i18n.t('recipe.noIngredients') }}</li>

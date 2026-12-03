@@ -70,7 +70,8 @@ Components retain original errors and message keys so feedback also changes lang
 The backend contract is documented in the [API error-code catalog](../Happymeal-BE/docs/api-error-codes.md).
 
 User-authored recipe content stays untouched. Unit labels are translated while
-transport values (`ud`, `cucharadita`, `cucharada`, etc.) remain the same in both languages.
+transport values (`ud`, `cucharadita`, `cucharada`, etc.) remain the same in both languages. An ingredient's optional remark
+(up to 200 characters) is user content too; a blank one is sent as `null`.
 
 ## Browser regression tests
 
@@ -137,7 +138,7 @@ data rather than reusing persisted navigation state. Editing an existing draft
 does not navigate. A successful publication updates its published flag from the
 acknowledged POST and retains the visible detail, without a follow-up GET.
 
-Unit labels have singular forms for quantities of one. The seven unit codes are
+Unit labels have singular forms for quantities of one. The nine unit codes are
 an explicit API contract in the UI, checked by the live suite; an API endpoint to
 discover future units remains a separate enhancement. Run `npm run format:check`
 to check formatting. CI runs it, with portable line-ending handling on Windows/Linux.

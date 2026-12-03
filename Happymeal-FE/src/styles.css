@@ -342,6 +342,11 @@ app-field-error:empty {
   grid-template-columns: 2fr 1fr 1.2fr auto;
   gap: 12px;
   align-items: center;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.ingredient-row > .remark-field {
+  grid-column: 1 / 4;
 }
 .step-row {
   border-top: 1px solid var(--line);
@@ -386,6 +391,13 @@ app-field-error:empty {
   gap: 20px;
   border-bottom: 1px solid var(--line);
   padding: 16px 0;
+}
+.ingredient-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .ingredients span {
   color: #718579;
@@ -486,10 +498,9 @@ app-field-error:empty {
   }
   .ingredient-row {
     grid-template-columns: 1fr 1fr;
-    border-top: 1px solid var(--line);
-    padding-top: 16px;
   }
-  .ingredient-row > .form-field:first-child {
+  .ingredient-row > .form-field:first-child,
+  .ingredient-row > .remark-field {
     grid-column: 1/-1;
   }
   .ingredient-row .remove {
