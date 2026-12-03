@@ -139,7 +139,7 @@ El orden del despliegue es:
 
 1. Descargar las tres imágenes (API, migraciones y web) antes de interrumpir el
    servicio. Si falta alguna o `web` sigue privada, el despliegue falla aquí y no
-   se detiene nada.
+   se detiene nada. La imagen del reconocedor se descarga más tarde (paso 7).
 2. Comprobar el PostgreSQL existente y detener la API, incluido el outbox.
 3. Crear una copia completa de la base de HappyMeal en formato personalizado de
    PostgreSQL, comprobar el índice del archivo y conservar las últimas tres
@@ -868,31 +868,43 @@ dos unidades en la API; así no hay que tocar los datos. Si no es posible:
    imagen del reconocedor y siguen instalados el Compose y el script nuevos, el
    despliegue acabará en rojo con `recognizer image could not be pulled`, con API y web
    desplegadas; reinstalar entonces desde `origin/develop` con los comandos anteriores,
-   cambiando la rama. El contenedor `recognizer` existente no se elimina solo.
+   cambiando la rama. El contenedor `recognizer` existente no se elimina solo; si la
+   versión restaurada no lo usa, se puede retirar (opcional) con
+   `docker rm -f happymeal-recognizer-1`.
 2. Con la API anterior ya en marcha (no puede guardar unidades nuevas), como root,
    guardar una copia completa y la lista de ingredientes afectados:
 
    ```bash
    (
    set -euo pipefail
+   set -C   # no sobrescribir archivos existentes
    umask 077
-   docker exec happymeal-postgres pg_dump -U happymeal -d happymeal -Fc > /root/happymeal-pre-unidades.dump
-   docker exec -i happymeal-postgres pg_restore --list < /root/happymeal-pre-unidades.dump > /dev/null
+   stamp=$(date -u +%Y%m%dT%H%M%S)
+   dump=/root/happymeal-pre-unidades-$stamp.dump
+   csv=/root/happymeal-unidades-$stamp.csv
+   docker exec happymeal-postgres pg_dump -U happymeal -d happymeal -Fc > "$dump"
+   docker exec -i happymeal-postgres pg_restore --list < "$dump" > /dev/null
    docker exec -i happymeal-postgres psql -U happymeal -d happymeal -v ON_ERROR_STOP=1 --csv \
-     > /root/happymeal-unidades.csv <<'SQL'
-   SELECT r."Id", r."Name" AS receta, i."Position", i."Name" AS ingrediente, i."Quantity", i."Unit"
+     > "$csv" <<'SQL'
+   SELECT r."Id", r."Name" AS receta, r."IsPublished", r."IsHidden",
+     i."Position", i."Name" AS ingrediente, i."Quantity", i."Unit"
    FROM "Happymeal"."RecipeIngredients" i
    JOIN "Happymeal"."Recipes" r ON r."Id" = i."RecipeId"
    WHERE i."Unit" IN ('diente', 'lata')
    ORDER BY r."Name", i."Position";
    SQL
-   cat /root/happymeal-unidades.csv
+   cat "$csv"
+   test -s "$dump"
+   test -s "$csv"
+   printf 'Paso 2 correcto:\n%s\n%s\n' "$dump" "$csv"
    )
    ```
 
-   Usar nombres nuevos si esos archivos ya existen de un intento anterior: se
-   sobrescriben.
-3. Quitar la unidad solo a esos ingredientes, incluidos los de recetas ocultas:
+   Cada ejecución crea archivos nuevos. Los datos originales son los de una ejecución
+   **anterior al paso 3**: conservarlos.
+3. Ejecutarlo **solo si el paso 2 terminó sin errores**, con `Paso 2 correcto`, y
+   existen los dos archivos que nombra. Quita la unidad a esos ingredientes, incluidos
+   los de recetas publicadas y ocultas:
 
    ```bash
    docker exec -i happymeal-postgres psql -U happymeal -d happymeal -v ON_ERROR_STOP=1 <<'SQL'
@@ -902,8 +914,11 @@ dos unidades en la API; así no hay que tocar los datos. Si no es posible:
    ```
 
    `pendientes` debe ser 0. La cantidad se conserva, pero sin unidad cambia el sentido
-   (por ejemplo, «2 dientes» de ajo pasa a ser «2» de ajo): corregirlo en la aplicación
-   con ayuda de la lista.
+   (por ejemplo, «2 latas» pasa a ser «2»). Los borradores se pueden corregir en la
+   aplicación con ayuda de la lista. Las recetas **publicadas u ocultas** (columnas
+   `IsPublished` e `IsHidden` con `t`) **no se pueden corregir en la aplicación**: no se
+   pueden editar ni hay forma de despublicarlas, y siguen sin unidad, también al volver a
+   la versión nueva, hasta [reponerlas](#reponer-las-unidades).
 4. Abrir la aplicación y comprobar que el listado y las recetas de la lista cargan. No
    hace falta reiniciar la API.
 
@@ -912,6 +927,31 @@ con ingredientes repetidos y que no conoce las observaciones: editar una receta 
 perderlas o dejarlas en otro ingrediente (no se ha probado). Al volver a la versión
 nueva, las unidades quitadas no se recuperan solas. Restaurar la copia en lugar de
 cambiar los datos perdería todo lo guardado después.
+
+#### Reponer las unidades
+
+Solo cuando esté desplegada y sana una API que conozca `diente` y `lata`; con la
+anterior volvería el error. En el servidor, como root, abrir el CSV guardado antes del
+paso 3 y entrar en la base:
+
+```bash
+ls /root/happymeal-unidades-*.csv
+docker exec -it happymeal-postgres psql -U happymeal -d happymeal
+```
+
+Por **cada fila** del CSV, ejecutar una orden como esta, con su `Id`, `Position`,
+`ingrediente` y `Unit` (si el nombre lleva un apóstrofo, escribirlo doble):
+
+```sql
+UPDATE "Happymeal"."RecipeIngredients" SET "Unit" = '<Unit>'
+WHERE "RecipeId" = '<Id>' AND "Position" = <Position>
+  AND "Name" = '<ingrediente>' AND "Unit" IS NULL;
+```
+
+Debe responder `UPDATE 1`. Editar una receta entretanto puede cambiar las posiciones:
+por eso se comprueba también el nombre. Con `UPDATE 0`, no forzar el cambio: revisar la
+receta. En un borrador editado, comparar además la cantidad y los nombres repetidos
+antes de ejecutar la orden. Salir con `\q`.
 
 ## Estado, copias y recuperación
 
