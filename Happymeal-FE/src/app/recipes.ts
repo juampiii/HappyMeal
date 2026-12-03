@@ -6,6 +6,7 @@ export interface Ingredient {
   name: string;
   quantity: number | null;
   unit: string | null;
+  remark: string | null;
 }
 export interface RecipeInput {
   name: string;
@@ -30,6 +31,8 @@ export const units = [
   { code: 'ud', labelKey: 'unit.ud' },
   { code: 'cucharadita', labelKey: 'unit.cucharadita' },
   { code: 'cucharada', labelKey: 'unit.cucharada' },
+  { code: 'diente', labelKey: 'unit.diente' },
+  { code: 'lata', labelKey: 'unit.lata' },
 ] as const;
 @Injectable({ providedIn: 'root' })
 export class Recipes {

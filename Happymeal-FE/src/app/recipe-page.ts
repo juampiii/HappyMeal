@@ -92,6 +92,7 @@ export class RecipePage implements OnInit {
       name: [i?.name ?? '', [requiredText, textLimit(recipeLimits.ingredientName)]],
       quantity: [i?.quantity ?? (null as number | null), positiveNumber],
       unit: [i?.unit ?? ''],
+      remark: [i?.remark ?? '', textLimit(recipeLimits.ingredientRemark)],
     });
   }
   addIngredient() {
@@ -207,6 +208,7 @@ export class RecipePage implements OnInit {
           name: i.name!,
           quantity: i.quantity,
           unit: i.unit || null,
+          remark: i.remark?.trim() || null,
         })),
         steps: v.steps.map((s) => String(s)),
       });

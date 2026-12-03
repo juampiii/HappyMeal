@@ -12,7 +12,7 @@ describe('Localized recipe list', () => {
       id: 'one',
       name: 'Sopa de casa',
       description: null,
-      ingredients: [{ name: 'Sal', quantity: null, unit: null }],
+      ingredients: [{ name: 'Sal', quantity: null, unit: null, remark: null }],
       steps: [],
       tags: [],
       servings: null,

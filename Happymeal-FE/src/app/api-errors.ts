@@ -173,12 +173,13 @@ export class ApiErrors {
       tags: 'field.tags',
     };
     if (Object.hasOwn(fields, path)) return this.i18n.t(fields[path]);
-    const ingredient = /^ingredients\[(\d+)\](?:\.(name|quantity|unit))?$/.exec(path);
+    const ingredient = /^ingredients\[(\d+)\](?:\.(name|quantity|unit|remark))?$/.exec(path);
     if (ingredient) {
       const labels: Record<string, TranslationKey> = {
         name: 'field.ingredientName',
         quantity: 'field.ingredientQuantity',
         unit: 'field.ingredientUnit',
+        remark: 'field.ingredientRemark',
       };
       return this.i18n.t(labels[ingredient[2]] ?? 'field.ingredient', {
         index: this.i18n.number(Number(ingredient[1]) + 1),
