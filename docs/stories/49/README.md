@@ -334,7 +334,7 @@ guide (`rclone` authorized on the PC), sign-in on a restored copy and rebuilding
   [story 51](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/51) (pending items before
   the MVP): first scheduled run and upload from 2026-12-11.
 - Quarterly restoration check, first about March 2027: a routine recorded in the guide. The
-  calendar reminder has not been confirmed.
+  owner reports that the calendar reminder exists.
 - healthchecks.io emails only when the check changes state: while it stays down there is no new
   email for each failure.
 - Without the password and the salt the Drive copies cannot be recovered. Local copies are not
