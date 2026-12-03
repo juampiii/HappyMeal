@@ -67,8 +67,8 @@ can add them from my phone faster than filling in one field at a time.
   then the recipe gets exactly the kept ingredients, with the corrections.
 - Given a recipe that already has ingredients, when the member confirms recognized ones, then
   they are added and the existing ones do not change.
-- Given an agreed list of about 30 real ingredient lines from the household's recipes, when
-  they are recognized, then at least 80% are fully correct without any correction.
+- Given the 30 lines in [ingredient-examples.md](ingredient-examples.md), when they are
+  recognized, then at least 80% are fully correct without any correction.
 
 ### Errors
 
@@ -108,6 +108,8 @@ can add them from my phone faster than filling in one field at a time.
 - Round 2: the user accepted the five proposals on ways of writing quantities, unknown units,
   repeated ingredients, recognition failures, and the acceptable result with its cost and
   privacy limits.
+- After round 2 (2026-12-03): the user asked Claude to write the example lines used for
+  validation, instead of gathering them from the household's recipes.
 
 ## Pending proposals
 
@@ -121,5 +123,6 @@ None.
 
 - Work item 34 (recipes with ingredients, closed): the recognized ingredients become part of
   those recipes.
-- The list of about 30 real ingredient lines has to be gathered from the household and agreed
-  before the result can be validated. It does not block planning.
+- The example lines are invented, so passing them does not show how well the household's own
+  way of writing is recognized. The user reviews them before the result is validated. This
+  does not block planning.
