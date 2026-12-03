@@ -29,10 +29,11 @@ internal static class RecognizerServiceExtensions
                     NumberHandling = JsonNumberHandling.Strict
                 }));
 
+            services.AddSingleton(_ => RecognizerAddress.From(configuration[BaseUrlKey]));
             services
                 .AddRefitGeneratedClient<IRecognizerApi>(settings, HttpClientName)
-                .ConfigureHttpClient(client => client.BaseAddress =
-                    new Uri(configuration[BaseUrlKey] ?? DefaultBaseUrl));
+                .ConfigureHttpClient((provider, client) =>
+                    client.BaseAddress = provider.GetRequiredService<RecognizerAddress>().BaseAddress);
 
             services.AddScoped<IIngredientRecognizer, IngredientRecognizer>();
 

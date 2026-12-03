@@ -29,6 +29,15 @@ services:
         condition: service_healthy
     restart: 'no'
 
+  # Reads free-text ingredient lines. Only the API needs it; the port is for `dotnet run` on this machine.
+  recognizer:
+    build:
+      context: ../Happymeal-Recognizer
+    image: happymeal-recognizer:${HAPPYMEAL_TAG}
+    ports:
+      - "127.0.0.1:8092:8080"
+    restart: unless-stopped
+
   api:
     build:
       context: .

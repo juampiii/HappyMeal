@@ -13,6 +13,7 @@ namespace Happymeal.Infrastructure.Recognition;
 /// <summary>Asks the recognizer service once, without retries, and accepts only an answer that follows the contract.</summary>
 internal sealed class IngredientRecognizer(
     IRecognizerApi api,
+    RecognizerAddress address,
     ILogger<IngredientRecognizer> logger) : IIngredientRecognizer
 {
     /// <summary>The longest wait for the whole answer, body included.</summary>
@@ -27,6 +28,11 @@ internal sealed class IngredientRecognizer(
         string text,
         CancellationToken cancellationToken = default)
     {
+        if (address.BaseAddress is null)
+        {
+            return Unavailable($"{RecognizerServiceExtensions.BaseUrlKey} is not an absolute http or https address");
+        }
+
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(Timeout);
 
