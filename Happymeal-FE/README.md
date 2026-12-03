@@ -73,6 +73,12 @@ User-authored recipe content stays untouched. Unit labels are translated while
 transport values (`ud`, `cucharadita`, `cucharada`, etc.) remain the same in both languages. An ingredient's optional remark
 (up to 200 characters) is user content too; a blank one is sent as `null`.
 
+## Free-text ingredients
+
+The ingredient section of the editor sends the typed lines to
+`POST /api/recipes/ingredients/recognition` (`IngredientRecognition` component). The review is
+local: only confirming appends the kept lines to the recipe form, and only **Save** stores them.
+
 ## Browser regression tests
 
 ```sh

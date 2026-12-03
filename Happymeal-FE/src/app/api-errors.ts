@@ -15,6 +15,7 @@ const outcomeCodes: Record<string, TranslationKey> = {
   'recipe.hidden': 'recipe.hidden',
   'recipe.concurrentChange': 'recipe.concurrentChange',
   'recipe.saveFailed': 'recipe.saveFailed',
+  'recognition.unavailable': 'recognition.unavailable',
   'resource.notFound': 'resource.notFound',
   'resource.conflict': 'resource.conflict',
   'request.invalid': 'request.invalid',
@@ -171,6 +172,7 @@ export class ApiErrors {
       ingredients: 'field.ingredients',
       steps: 'field.steps',
       tags: 'field.tags',
+      text: 'field.recognitionText',
     };
     if (Object.hasOwn(fields, path)) return this.i18n.t(fields[path]);
     const ingredient = /^ingredients\[(\d+)\](?:\.(name|quantity|unit|remark))?$/.exec(path);
