@@ -90,7 +90,6 @@ Use field labels from the client UI alongside these generic rule translations.
 | `validation.maxItems` | `max` | A collection exceeds its allowed count. |
 | `validation.minItems` | `min` | A collection needs more elements to publish. |
 | `validation.positive` | none | Number must be greater than zero. |
-| `validation.duplicate` | none | Ingredient is repeated. |
 | `validation.unsupportedValue` | none | Unit code is unsupported. |
 | `validation.emptyId` | none | Empty GUID is not allowed. |
 | `validation.invalid` | none | Generic fallback for a rule without a specific code. |

@@ -1,4 +1,3 @@
-using System.Globalization;
 using Happymeal.Common.Validation;
 
 namespace Happymeal.Domain.Params;
@@ -59,9 +58,6 @@ public sealed record RecipeParams(
                 $"A recipe can have at most {Recipe.IngredientsMaxCount} ingredients.",
                 ValidationErrorCodes.MaxItems, new Dictionary<string, object> { ["max"] = Recipe.IngredientsMaxCount });
         }
-        var names = new HashSet<string>(StringComparer.Create(
-            CultureInfo.InvariantCulture,
-            CompareOptions.IgnoreCase | CompareOptions.IgnoreNonSpace));
 
         for (var i = 0; i < ingredients.Count; i++)
         {
@@ -77,10 +73,6 @@ public sealed record RecipeParams(
             if (string.IsNullOrWhiteSpace(ingredient.Name))
             {
                 yield return new ValidationFailure($"{path}.Name", "Name is required.", ValidationErrorCodes.Required);
-            }
-            else if (!names.Add(ingredient.Name.Trim()))
-            {
-                yield return new ValidationFailure($"{path}.Name", "Ingredient is repeated.", ValidationErrorCodes.Duplicate);
             }
 
             if (ingredient.Name?.Trim().Length > RecipeIngredient.NameMaxLength)
