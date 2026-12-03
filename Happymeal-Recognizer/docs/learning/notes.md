@@ -1,0 +1,21 @@
+# Points worth learning
+
+Running list for the Rust guide, for a reader who knows C#. Add to it as the code grows.
+
+| Point | Where | C# comparison | Where the comparison misleads |
+| --- | --- | --- | --- |
+| A package with a library and a binary | `src/lib.rs`, `src/main.rs` | A class library plus a console project | Both live in one `Cargo.toml`; modules are declared with `mod`, files are not picked up on their own |
+| `Option<T>` | `Line` in `src/recognition.rs` | `T?` | The value cannot be used without handling `None` |
+| `&str` and `String`, `to_owned` | `src/recognition.rs` | `ReadOnlySpan<char>` and `string` | `&str` borrows text owned elsewhere; the compiler checks how long it lives. Text is UTF-8, not UTF-16 |
+| `len()` counts bytes | `src/limits.rs` | `string.Length` | `Length` counts UTF-16 units; `chars().count()` counts Unicode scalar values |
+| Iterator adapters and `impl Iterator` | `non_blank_lines`, `recognize` | LINQ and `IEnumerable<T>` | `impl Iterator` is one concrete type chosen at compile time, not an interface reference |
+| Enums and `match` with guards | `src/limits.rs`, `src/main.rs` | `enum` and `switch` expressions | `match` must cover every case; enum variants can also carry data |
+| `Result` and the `?` operator | `check_limits`, `src/healthcheck.rs` | Exceptions | Errors are return values; `?` returns early and is visible at each call |
+| `let ... else` and nested patterns | `src/web.rs` | `if (x is not ...) return` | The pattern takes the value apart: `Ok(Json(request))` |
+| `derive` and serde attributes | `src/recognition.rs` | `System.Text.Json` attributes | Code is generated at compile time; there is no reflection |
+| Extractors and return types in axum | `src/web.rs` | Minimal API parameter binding and `IResult` | A handler is a plain function; its signature says what it reads and answers |
+| `async`, `#[tokio::main]` | `src/main.rs` | `async Task Main` | There is no built-in runtime; a future does nothing until it is awaited or spawned |
+| `async move` and `spawn_blocking` | `tests/http.rs` | `Task.Run` | `move` transfers ownership of the captured values into the task |
+| Slices and slice patterns | `main` in `src/main.rs` | List patterns | A slice is a borrowed view of a `Vec` or array |
+| Resources close when they go out of scope | `TcpStream` in `src/healthcheck.rs` | `using` | Nothing to write and nothing to forget; there is no garbage collector |
+| Tests next to the code and in `tests/` | `#[cfg(test)]`, `tests/http.rs` | Separate test projects | Inner test modules can use private items; `tests/` sees only the public API |
