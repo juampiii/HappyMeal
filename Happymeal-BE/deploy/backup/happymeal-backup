@@ -114,10 +114,10 @@ apply_retention() {
 
 drive() { rclone --config "$rclone_config" --ask-password=false "$@"; }
 
-# Nothing is uploaded unless the destination remote encrypts. The settings hold secrets: they
-# are never printed.
+# Nothing is uploaded unless the destination remote encrypts contents and names with secrets of
+# its own. The settings hold secrets: they are never printed.
 check_destination() {
-  local settings
+  local settings key
   command -v rclone >/dev/null || { echo 'rclone is not installed' >&2; return 1; }
   [[ -f $rclone_config && -r $rclone_config ]] || {
     echo "rclone configuration not found: $rclone_config" >&2; return 1;
@@ -130,6 +130,24 @@ check_destination() {
   }
   if grep '^no_data_encryption = ' <<< "$settings" | grep -qvx 'no_data_encryption = false'; then
     echo "Remote $remote does not encrypt file contents (no_data_encryption)" >&2
+    return 1
+  fi
+  if grep '^filename_encryption = ' <<< "$settings" | grep -qvx 'filename_encryption = standard' ||
+     grep '^directory_name_encryption = ' <<< "$settings" |
+       grep -qvx 'directory_name_encryption = true'; then
+    echo "Remote $remote does not encrypt file and folder names" >&2
+    return 1
+  fi
+  # rclone shows a secret that is set as asterisks; a missing salt would be replaced by a
+  # public one.
+  for key in password password2; do
+    grep -qx "$key = \*\*\* ENCRYPTED \*\*\*" <<< "$settings" || {
+      echo "Remote $remote has no $key" >&2; return 1;
+    }
+  done
+  # A placeholder of the example is public. The previous ones even work as keys.
+  if grep -qE '^[^#;]*(<OBSCURED_|REPLACE_WITH_OBSCURED_)' "$rclone_config"; then
+    echo "$rclone_config still holds a password placeholder of the example" >&2
     return 1
   fi
 }

@@ -17,5 +17,5 @@ client_secret = REPLACE_WITH_OAUTH_CLIENT_SECRET
 [happymeal-crypt]
 type = crypt
 remote = happymeal-drive:happymeal-backups
-password = REPLACE_WITH_OBSCURED_PASSWORD
-password2 = REPLACE_WITH_OBSCURED_SALT
+password = <OBSCURED_PASSWORD>
+password2 = <OBSCURED_SALT>

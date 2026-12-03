@@ -139,12 +139,17 @@ exec /usr/bin/rclone "$@"
 MOCK
 chmod 755 /usr/local/bin/{docker,flock,date,rm,sleep,rclone}
 
-# The example configuration with test secrets and a local folder instead of Drive.
-write_rclone_config() {
+# The example configuration with a local folder instead of Drive: its secrets stay unedited.
+write_example_config() {
   sed -e 's|^type = drive$|type = alias\nremote = /tmp/drive|' \
-    -e "s|^password = .*|password = $password|" -e "s|^password2 = .*|password2 = $salt|" \
     /source/rclone.conf.example > "$rclone_config"
   chmod 600 "$rclone_config"
+}
+# The same with test secrets.
+write_rclone_config() {
+  write_example_config
+  sed -i -e "s|^password = .*|password = $password|" \
+    -e "s|^password2 = .*|password2 = $salt|" "$rclone_config"
 }
 
 reset_case() {
@@ -623,7 +628,46 @@ refused_destination 'Remote happymeal-crypt cannot be read'
 reset_case
 /bin/rm "$rclone_config"
 refused_destination 'rclone configuration not found'
+for setting in 'filename_encryption = off' 'filename_encryption = obfuscate' \
+  'directory_name_encryption = false'; do
+  reset_case
+  sed -i "s/^type = crypt$/type = crypt\n$setting/" "$rclone_config"
+  refused_destination 'does not encrypt file and folder names'
+done
 echo 'PASS: a remote that does not encrypt, is missing or has no configuration uploads nothing'
+
+reset_case
+sed -i 's/^type = crypt$/type = crypt\nfilename_encryption = standard\ndirectory_name_encryption = true/' \
+  "$rclone_config"
+run_backup
+[[ $(stored) == 1 ]]
+echo 'PASS: the default name encryption written explicitly is accepted'
+
+# rclone itself cannot use the unedited example.
+reset_case
+write_example_config
+install -d /tmp/seed-example
+echo test > /tmp/seed-example/file
+if /usr/bin/rclone --config "$rclone_config" copy /tmp/seed-example happymeal-crypt:x \
+  >/test-output 2>&1; then exit 1; fi
+grep -q 'failed to decrypt password' /test-output
+[[ $(stored) == 0 ]]
+refused_destination 'still holds a password placeholder'
+for key in password password2; do
+  # One placeholder left, new or old.
+  for placeholder in '<OBSCURED_SALT>' REPLACE_WITH_OBSCURED_SALT; do
+    reset_case
+    sed -i "s|^$key = .*|$key = $placeholder|" "$rclone_config"
+    refused_destination 'still holds a password placeholder'
+  done
+  reset_case
+  sed -i "/^$key = /d" "$rclone_config"
+  refused_destination "has no $key\$"
+  reset_case
+  sed -i "s|^$key = .*|$key =|" "$rclone_config"
+  refused_destination "has no $key\$"
+done
+echo 'PASS: placeholder, missing or empty password and salt upload nothing'
 
 reset_case
 mv /usr/local/bin/rclone /tmp/rclone-shim
