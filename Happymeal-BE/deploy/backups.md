@@ -31,15 +31,15 @@ ssh -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" <
 A 3 de diciembre de 2026:
 
 - Probado en contenedores desechables, sin datos reales: los scripts (pruebas del
-  workflow, con una carpeta local en lugar de Drive y avisos simulados) y, de esta
-  guía, la escritura de `rclone.conf`, `ping-url` y `.env`, las preguntas de `rclone`
-  1.60.1 (Debian 13), el descifrado de una carpeta local como si fuera descargada, la
-  restauración desde PowerShell en un PostgreSQL 18 temporal con datos inventados y
-  el cambio de base de datos con `pg_restore`.
-- **Sin probar:** Google Cloud, la autorización OAuth y Google Drive; healthchecks.io
-  y sus correos; la instalación y el temporizador en el servidor real; `rclone` en
-  Windows; arrancar las imágenes publicadas de la API y de migraciones sobre una
-  copia restaurada; y reconstruir un servidor perdido.
+  workflow, con una carpeta local en lugar de Drive y avisos simulados) y el cambio de
+  base de datos con `pg_restore`.
+- Comunicado por el propietario: instalación en el servidor, autorización de Drive, una
+  copia a mano subida y verificada, y el correo de un fallo forzado.
+- Probado con una copia real: restauración en el PC por el método B (descarga desde la
+  web de Drive) y arranque de las imágenes publicadas de la API y de migraciones.
+- **Sin probar:** una ejecución programada; la subida pasados 7 días de la
+  autorización; el correo por 48 horas sin copia; el método A de restauración (`rclone`
+  en el PC con el cliente OAuth) y reconstruir un servidor perdido.
 
 Los nombres de menús de Google y healthchecks.io pueden haber cambiado.
 
@@ -490,7 +490,9 @@ servidor ni los datos reales. No ejecutar `sync`, `delete` ni `purge` contra Dri
 
 Hace falta: Docker Desktop en marcha, PowerShell 7, `rclone`
 (`winget install Rclone.Rclone`, abrir una ventana nueva) y la contraseña y el salt.
-Todas las órdenes siguientes son **PowerShell en la misma ventana**:
+Todas las órdenes siguientes son **PowerShell en la misma ventana**: las variables se
+pierden en una ventana o pestaña nueva y las órdenes fallan, por ejemplo con una imagen
+acabada en `sha-`.
 
 ```powershell
 $work = Join-Path $env:TEMP 'happymeal-restore'
@@ -537,7 +539,8 @@ Solo necesita la contraseña y el salt, sin autorización de `rclone`.
 
 3. `rclone --config $conf config` y crear **solo** `happymeal-crypt` como en la tabla
    anterior, pero con remote igual a la ruta completa que muestra la última orden.
-4. Descifrar:
+4. Descifrar. La última orden es la que deja el archivo en `$work\dump`; sin ella,
+   la restauración dice que no lo encuentra:
 
    ```powershell
    rclone --config $conf lsf -R happymeal-crypt:
@@ -590,6 +593,9 @@ docker run -d --name happymeal-restore-api --network happymeal-restore -p 127.0.
 curl.exe --fail --silent --retry 15 --retry-delay 2 --retry-all-errors http://127.0.0.1:8099/health
 curl.exe --silent --output NUL --write-out '%{http_code}' http://127.0.0.1:8099/api/recipes
 ```
+
+La migración puede mostrar `Cannot load library libgssapi_krb5.so.2`; no es un fallo si
+termina con `Done.`
 
 `/health` debe responder `Healthy` y `/api/recipes`, `401`. Sin `git`, `$sha` es el
 identificador completo del último commit de `develop` en GitHub. La migración solo
@@ -897,4 +903,4 @@ Crear un recordatorio de calendario **cada tres meses**.
 
 | Fecha | Copia usada (nombre) | Método y origen de la contraseña | Resultado (`pg_restore`, recetas, `/health`) | Limpieza hecha |
 |---|---|---|---|---|
-| Pendiente | | | | |
+| 2026-12-03 | `20261203T135735988292834.dump` | B; origen de la contraseña no anotado | `pg_restore` 0, 7 recetas, `/health` 200 | Sí |

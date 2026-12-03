@@ -37,7 +37,7 @@ con los comandos de la sección de activación.
 | Homelab → systemd | `/etc/systemd/system/homepilab-firewall.service.d/20-public-ssh.conf` | Permite conexiones IPv4 TCP nuevas al puerto **22 interno**, en `wlp4s0` y `enp5s0f1`. El router ya transforma el puerto externo <puerto-ssh> en 22. |
 | Homelab → systemd | `/etc/systemd/system/docker.service.d/41-public-ssh.conf` | Reinserta las mismas dos reglas tras el `apply.py` que `docker.service.d/40-homepilab-firewall.conf` ejecuta en cada arranque de Docker. Sin él, ese `apply.py` reconstruye `HPL_INPUT` sin el ajuste `20` y el SSH público deja de responder (timeout) hasta el siguiente reinicio del firewall. Las líneas llevan `-` para que un fallo aquí no impida arrancar Docker. |
 | Homelab → sshd | `/etc/ssh/sshd_config.d/50-global-key-only.conf` | `PasswordAuthentication no` y `KbdInteractiveAuthentication no` para todos los usuarios: con el puerto 22 expuesto a internet solo se admiten claves. |
-| Homelab → copias | `/var/backups/happymeal`, retención de tres copias completadas | Permite recuperar datos anteriores a una migración; estas copias se generan durante los despliegues. Las diarias de la historia 49 son aparte y no están instaladas (ver abajo). |
+| Homelab → copias | `/var/backups/happymeal`, retención de tres copias completadas | Permite recuperar datos anteriores a una migración; estas copias se generan durante los despliegues. Las diarias de la historia 49 son aparte (ver abajo). |
 | Router (historia 42) | TCP `80` y `443` externos → `<ip-lan>`, la misma dirección reservada que usa SSH. Hecho el 30 de noviembre de 2026 | Lleva al servidor las conexiones web; Caddy necesita el 80 para demostrar el control del nombre al pedir el certificado. |
 | Homelab → systemd (historia 42) | `/etc/systemd/system/homepilab-firewall.service.d/21-public-web.conf` y `/etc/systemd/system/docker.service.d/42-public-web.conf`, con el mismo patrón que los drop-ins SSH `20` y `41`. Hecho el 30 de noviembre de 2026 | Abren los puertos 80 y 443 de forma persistente, también tras reiniciar Docker. |
 | Google Cloud (historia 42) | `https://<dominio>` como origen autorizado de JavaScript del cliente OAuth; pantalla de consentimiento en modo de prueba con los dos miembros del hogar como usuarios de prueba. Hecho el 30 de noviembre de 2026 | Permite el inicio de sesión de Google desde la aplicación web. En modo de prueba Google puede mostrar el aviso de «aplicación no verificada» y las autorizaciones caducan a los 7 días: hay que volver a iniciar sesión cada semana. |
@@ -66,11 +66,10 @@ el paquete `happymeal-web`, comprobar la accesibilidad externa y el certificado,
 las pruebas desde el móvil. Se describe todo en
 [Contenedor web y acceso HTTPS](#contenedor-web-y-acceso-https).
 
-**Copias programadas (historia 49), sin instalar.** El repositorio contiene una copia
-diaria de la base, con retención, copia cifrada en Google Drive y avisos con
-healthchecks.io. **Solo funcionan una vez instaladas y configuradas en el servidor**,
-lo que a 3 de diciembre de 2026 está pendiente: hasta entonces las únicas copias son
-las previas a migrar, en el propio servidor. Instalación, fallos y restauración están en
+**Copias programadas (historia 49).** Copia diaria de la base, con retención, copia
+cifrada en Google Drive y avisos con healthchecks.io. Instaladas en el servidor el **3 de
+diciembre de 2026** (comunicado por el propietario); a esa fecha faltaba ver la primera
+ejecución programada. Instalación, fallos y restauración están en
 [backups.md](backups.md); las decisiones, en el
 [ADR 0001](../../docs/adr/0001-database-backups.md).
 
@@ -749,8 +748,8 @@ antiguos. Conservar ambas imágenes de cada versión en GHCR.
 
 Las copias previas a migrar se guardan en el mismo servidor: no protegen frente a
 pérdida de disco o del equipo. Para eso está la copia cifrada en Google Drive de las
-[copias programadas](backups.md), que **solo existe si se han instalado y configurado
-en el servidor** (pendiente a 3 de diciembre de 2026); su restauración está en
+[copias programadas](backups.md), que **solo existe si están instaladas y configuradas
+en el servidor**; su restauración está en
 [Restaurar desde Drive en un PC limpio](backups.md#restaurar-desde-drive-en-un-pc-limpio).
 Una vez instaladas, `needs-recovery` no las detiene: si los datos están dañados,
 [desactivar el temporizador](backups.md#bloqueo-del-despliegue).
