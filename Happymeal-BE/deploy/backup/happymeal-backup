@@ -108,6 +108,7 @@ done < "$config"
 # Called as a condition, where errexit does not apply: every step returns explicitly.
 dump_database() {
   local name=$1 container=$2 user=$3 database=$4 directory=$scheduled/$1 timestamp target
+  local listed expired
   install -d -o root -g root -m 700 "$directory" || return 1
   # Left by a run that could not clean up (power loss, SIGKILL). Safe under the lock.
   rm -f -- "$directory"/.pending-* || return 1
@@ -120,6 +121,21 @@ dump_database() {
   mv -- "$temporary" "$target" || return 1
   temporary=''
   echo "Backup of $name: $target"
+  # Dumps are serialized by the deployment lock, so retention keeps the new one unless the
+  # server clock is or was wrong. Then it removes it before the upload: the run must fail.
+  # Checked here, as a later run may rightly replace this dump before this run's retention.
+  listed=$(find "$directory" -maxdepth 1 -type f -printf '%f
+') || return 1
+  # A selection that fails removes nothing, and the retention reports it.
+  expired=$(select_expired_backups <<< "$listed") || return 0
+  if [[ $'
+'$expired$'
+' == *$'
+'"${target##*/}"$'
+'* ]]; then
+    echo "Retention removes the new backup of $name: check the server clock and the dates"       "of the other backups" >&2
+    return 1
+  fi
 }
 
 # Reads file names, one per line, and prints those that are no longer kept. Kept: the newest
