@@ -87,7 +87,7 @@ public class RecipeLifecycleTests
     }
 
     [Fact]
-    public void Update_WhenIngredientsRepeat_ShouldKeepContentAndNotRaiseEvents()
+    public void Update_WhenIngredientsRepeat_ShouldSaveBothInOrderAndRaiseEvent()
     {
         // Arrange
         var recipe = CreateCompleteDraft();
@@ -101,11 +101,12 @@ public class RecipeLifecycleTests
         var result = recipe.Update(repeatedIngredientContent);
 
         // Assert
-        result.IsFailure.Should().BeTrue();
-        recipe.Name.Should().Be("Tortilla");
-        recipe.Ingredients.Single().Quantity.Should().Be(0.5m);
-        recipe.Steps.Select(step => step.Content).Should().Equal("Mezclar", "Cocinar");
-        recipe.GetDomainEvents().Should().BeEmpty();
+        result.IsSuccess.Should().BeTrue();
+        recipe.Name.Should().Be("Other recipe");
+        recipe.Ingredients.Select(ingredient => ingredient.Name).Should().Equal("SAL", "sál");
+        recipe.Steps.Select(step => step.Content).Should().Equal("Different preparation");
+        recipe.GetDomainEvents().Should().ContainSingle()
+            .Which.Should().BeOfType<RecipeUpdatedDomainEvent>();
     }
 
     private static Recipe CreateCompleteDraft()

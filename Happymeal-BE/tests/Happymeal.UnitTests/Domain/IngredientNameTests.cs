@@ -9,7 +9,7 @@ public class IngredientNameTests
     [InlineData(" TÓRTILLA ", "tortilla")]
     // The first spelling uses a combining diaeresis; the second uses a composed ü.
     [InlineData("pingüino", "PINGÜINO")]
-    public void Create_WhenIngredientNamesDifferOnlyByConfirmedRules_ShouldRejectDuplicates(
+    public void Create_WhenIngredientNamesDifferOnlyByConfirmedRules_ShouldKeepBothInOrder(
         string firstName,
         string secondName)
     {
@@ -22,7 +22,8 @@ public class IngredientNameTests
         var result = Recipe.Create(Guid.CreateVersion7(), Household.DefaultId, parameters);
 
         // Assert
-        result.IsFailure.Should().BeTrue();
-        result.Error!.ValidationErrors.Should().ContainKey("Ingredients[1].Name");
+        result.IsSuccess.Should().BeTrue();
+        result.Value.Ingredients.Select(ingredient => ingredient.Name).Should().Equal(firstName.Trim(), secondName.Trim());
+        result.Value.Ingredients.Select(ingredient => ingredient.Position).Should().Equal(0, 1);
     }
 }
