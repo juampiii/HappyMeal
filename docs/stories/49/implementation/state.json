@@ -150,7 +150,9 @@
       },
       "pr": "https://github.com/juampiii/HappyMeal/pull/48",
       "final_pr": "https://github.com/juampiii/HappyMeal/pull/49",
-      "fix_prs": ["https://github.com/juampiii/HappyMeal/pull/50"]
+      "fix_prs": [
+        "https://github.com/juampiii/HappyMeal/pull/50"
+      ]
     }
   ],
   "created": [
@@ -279,6 +281,30 @@
       "name": "feature/49-scheduled-database-backups-iac",
       "location": "origin",
       "how_to_remove": "git push origin --delete",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/juampiii/happymeal-api:sha-2a38133ba668a305e2745457fa90d8e417e95ff0",
+      "location": "local Docker (restoration of step 6)",
+      "how_to_remove": "docker image rm ghcr.io/juampiii/happymeal-api:sha-2a38133ba668a305e2745457fa90d8e417e95ff0",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/juampiii/happymeal-migrate:sha-2a38133ba668a305e2745457fa90d8e417e95ff0",
+      "location": "local Docker (restoration of step 6)",
+      "how_to_remove": "docker image rm ghcr.io/juampiii/happymeal-migrate:sha-2a38133ba668a305e2745457fa90d8e417e95ff0",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "postgres:18-alpine",
+      "location": "local Docker (restoration of step 6)",
+      "how_to_remove": "docker image rm postgres:18-alpine",
       "cleanup": "ask",
       "status": "active"
     }
