@@ -8,12 +8,16 @@ mod units;
 use serde::Serialize;
 
 use crate::limits::MAX_LINE_LENGTH;
-use quantity::{Amount, split_quantity, split_second_end};
+use quantity::{Amount, is_amount_word, split_quantity, split_second_end};
 use remarks::split_remark;
 use units::{Measure, measure_from_word};
 
 // Pasted lists often start each line with one of these
 const BULLETS: [char; 3] = ['-', '*', '•'];
+
+// "o dos" offers another amount, and "y media" adds to the one already read
+const ALTERNATIVE_WORDS: &[&str] = &["o", "ó", "u"];
+const FRACTION_WORDS: &[&str] = &["medio", "media", "cuarto"];
 
 /// What was understood from one input line.
 #[derive(Debug, PartialEq, Serialize)]
@@ -138,12 +142,18 @@ fn read_parts(text: &str) -> Option<Parts<'_>> {
     if !name.starts_with(char::is_alphabetic) {
         return None;
     }
-    // "una y media" or "una cebolla y media" are amounts the rules cannot add up
-    if counted
-        && (split_first_word(name).0.eq_ignore_ascii_case("y")
-            || ends_with_a_fraction(name)
-            || ends_with_a_fraction(rest))
+    // "una cebolla o dos" or "2 cebollas y media grandes": more is said about how much
+    // anywhere after the amount, so no number is safe
+    let starts_with_measure = measure_from_word(split_first_word(text).0).is_some();
+    if (counted && (offers_another_amount(rest) || adds_a_fraction(rest)))
+        // "kilo y medio de patatas"
+        || (starts_with_measure && adds_a_fraction(text))
     {
+        return None;
+    }
+    // "200 g o al gusto" leaves no name, and "docena y pico" cannot be added up
+    let first_word = split_first_word(name).0.to_lowercase();
+    if ALTERNATIVE_WORDS.contains(&first_word.as_str()) || (counted && first_word == "y") {
         return None;
     }
     // In "200 g, harina" the unit was not read, and it is not a name
@@ -201,20 +211,37 @@ fn skip_de(text: &str) -> &str {
     }
 }
 
-/// Whether `text` ends in "y medio", "y media" or "y cuarto".
-fn ends_with_a_fraction(text: &str) -> bool {
-    let text = text
-        .trim_end_matches(|c: char| !c.is_alphabetic())
-        .to_lowercase();
-
-    [" y medio", " y media", " y cuarto"]
-        .iter()
-        .any(|ending| text.ends_with(ending))
+/// The words of `text` in lower case, without spaces or punctuation.
+fn bare_words(text: &str) -> Vec<String> {
+    text.to_lowercase()
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|word| !word.is_empty())
+        .map(str::to_owned)
+        .collect()
 }
 
-/// Whether a word of `text` has a number. Percentages, as in "70%", are not amounts.
+/// Whether an "o" is followed, anywhere later, by something that tells how much.
+/// "pollo o pavo" is not: it offers another ingredient.
+fn offers_another_amount(text: &str) -> bool {
+    bare_words(text)
+        .iter()
+        .skip_while(|word| !ALTERNATIVE_WORDS.contains(&word.as_str()))
+        .skip(1)
+        .any(|word| is_amount_word(word))
+}
+
+/// Whether `text` has "y medio", "y media", "y cuarto" or "y" and a number.
+fn adds_a_fraction(text: &str) -> bool {
+    bare_words(text).windows(2).any(|pair| {
+        pair[0] == "y"
+            && (FRACTION_WORDS.contains(&pair[1].as_str()) || pair[1].contains(char::is_numeric))
+    })
+}
+
+/// Whether a word of `text` has a number. Percentages, as in "70 %", are not amounts.
 fn has_a_number(text: &str) -> bool {
-    text.split_whitespace()
+    text.replace(" %", "%")
+        .split_whitespace()
         .any(|word| word.contains(char::is_numeric) && !word.contains('%'))
 }
 
@@ -388,6 +415,60 @@ mod tests {
         ] {
             assert_fields(text, None, None, None, None, Some(Mark::NotUnderstood));
         }
+    }
+
+    #[test]
+    fn never_keeps_a_quantity_when_more_is_said_about_the_amount() {
+        for text in [
+            "una cebolla o dos",
+            "1 cebolla o dos",
+            "un diente de ajo o dos",
+            "1 cucharada de azúcar o dos",
+            "2 tomates o tres",
+            "2 huevos ó tres",
+            "siete u ocho huevos",
+            "2 tomates o más",
+            "200 g de harina o más",
+            "1 kilo o kilo y medio de patatas",
+            "1 cebolla, o dos",
+            "1 cebolla (o dos)",
+            "2 tomates maduros o quizá tres",
+            "200 g o al gusto de queso",
+            "2 cebollas y media grandes",
+            "1 cebolla y media grande",
+            "un huevo y medio batido",
+            "1 kg de patatas y medio aprox",
+            "1 cebolla y media aproximadamente",
+            "1 cebolla y media o dos",
+            "1 cebolla, picada y ½",
+            "2 huevos y medio limón",
+            "kilo y medio de patatas",
+        ] {
+            assert_fields(text, None, None, None, None, Some(Mark::NotUnderstood));
+        }
+    }
+
+    #[test]
+    fn keeps_a_quantity_with_an_alternative_ingredient() {
+        assert_understood(
+            "1 kg de pollo o pavo",
+            Some(1.0),
+            Some(Unit::Kg),
+            "pollo o pavo",
+        );
+        assert_understood(
+            "1 pimiento rojo o verde",
+            Some(1.0),
+            None,
+            "pimiento rojo o verde",
+        );
+        assert_understood("pollo o pavo", None, None, "pollo o pavo");
+        assert_understood(
+            "100 g de chocolate 70 % cacao",
+            Some(100.0),
+            Some(Unit::G),
+            "chocolate 70 % cacao",
+        );
     }
 
     #[test]
