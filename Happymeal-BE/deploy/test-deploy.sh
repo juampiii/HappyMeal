@@ -29,6 +29,7 @@ case "$*" in
   # The recognizer is only handled once the API is recorded as current and recovery is cleared.
   *' pull recognizer')
     [[ -f /var/lib/happymeal-deploy/state/current && ! -e /var/lib/happymeal-deploy/state/needs-recovery ]]
+    [[ $scenario != recognizer-pull-hangs ]] || exec /bin/sleep 30
     [[ $scenario != recognizer-image-missing ]] ;;
   *' up -d --no-deps --pull never recognizer')
     [[ -f /var/lib/happymeal-deploy/state/current && ! -e /var/lib/happymeal-deploy/state/needs-recovery ]]
@@ -44,11 +45,21 @@ cat > /usr/local/bin/curl <<'MOCK'
 [ "$(cat /scenario)" != health-fail ]
 MOCK
 printf '#!/bin/sh\nexit 0\n' > /usr/local/bin/sleep
-chmod 755 /usr/local/bin/{docker,curl,sleep}
+# Only the recognizer pull is time-limited. Check the requested limit and shorten it.
+cat > /usr/local/bin/timeout <<'MOCK'
+#!/bin/bash
+set -eu
+printf '%s\n' "$*" >> /timeout-calls
+[[ $1 == --kill-after=10s && $2 == 180s ]]
+shift 2
+exec /usr/bin/timeout --kill-after=1s 3s "$@"
+MOCK
+chmod 755 /usr/local/bin/{docker,curl,sleep,timeout}
 sha=$(printf 'a%.0s' {1..40})
 reset_case() {
   rm -rf /var/lib/happymeal-deploy/state /var/backups/happymeal
   : > /calls
+  : > /timeout-calls
   echo "$1" > /scenario
 }
 refute() {
@@ -96,6 +107,10 @@ recognizer_health=$(grep -n 'inspect -f {{.State.Health.Status}} recognizer-cont
 (( web_health < recognizer_pull && recognizer_pull < recognizer_up && recognizer_up < recognizer_health ))
 echo 'PASS: recognizer is pulled, started and checked after the API is verified'
 
+[[ $(wc -l < /timeout-calls) == 1 ]]
+grep -q '^--kill-after=10s 180s docker compose .* pull recognizer$' /timeout-calls
+echo 'PASS: only the recognizer pull has a time limit'
+
 for scenario in web-up-fail web-unhealthy; do
   reset_case "$scenario"
   expect_fail "$sha" 1
@@ -116,9 +131,9 @@ for scenario in web-up-fail web-unhealthy; do
   echo "PASS: $scenario keeps the API deployed, needs no recovery and allows retries and later runs"
 done
 
-for scenario in recognizer-image-missing recognizer-up-fail recognizer-unhealthy; do
+for scenario in recognizer-image-missing recognizer-pull-hangs recognizer-up-fail recognizer-unhealthy; do
   case $scenario in
-    recognizer-image-missing) message='recognizer image could not be pulled' ;;
+    recognizer-image-missing|recognizer-pull-hangs) message='recognizer image could not be pulled' ;;
     recognizer-up-fail) message='recognizer failed to start' ;;
     recognizer-unhealthy) message='recognizer did not become healthy' ;;
   esac
@@ -130,7 +145,7 @@ for scenario in recognizer-image-missing recognizer-up-fail recognizer-unhealthy
   grep -q ' up -d --no-deps --pull never api$' /calls
   grep -q ' up -d --no-deps --pull never web$' /calls
   grep -q 'inspect -f {{.State.Health.Status}} web-container$' /calls
-  if [[ $scenario == recognizer-image-missing ]]; then
+  if [[ $scenario == recognizer-image-missing || $scenario == recognizer-pull-hangs ]]; then
     refute grep -q ' up -d --no-deps --pull never recognizer$' /calls
   fi
   [[ -f /var/lib/happymeal-deploy/state/current ]]
@@ -220,11 +235,15 @@ for scenario in missing partial existing; do
   count=$(grep -c '^buildx build ' /publish-calls || true)
   case "$scenario" in
     missing)
-      [[ $count == 3 ]]
+      [[ $count == 4 ]]
       grep '^buildx build ' /publish-calls | grep -q 'happymeal-web:.* [^ ]*/Happymeal-FE$'
+      grep '^buildx build ' /publish-calls |
+        grep -q "ghcr.io/juampiii/happymeal-recognizer:sha-$sha --push [^ ]*/Happymeal-Recognizer$"
+      refute grep -q -- '--target .*happymeal-recognizer:' /publish-calls
       [[ $(grep '^buildx build ' /publish-calls | grep -c ' [^ ]*/Happymeal-BE$') == 2 ]] ;;
     partial)
-      [[ $count == 2 ]]
+      [[ $count == 3 ]]
+      grep '^buildx build ' /publish-calls | grep -q 'happymeal-recognizer:.* [^ ]*/Happymeal-Recognizer$'
       grep '^buildx build ' /publish-calls | grep -q 'happymeal-migrate:.* [^ ]*/Happymeal-BE$'
       grep '^buildx build ' /publish-calls | grep -q 'happymeal-web:.* [^ ]*/Happymeal-FE$' ;;
     existing) [[ $count == 0 ]] ;;

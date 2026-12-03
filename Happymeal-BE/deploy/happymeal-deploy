@@ -23,9 +23,11 @@ if [[ -f $state/latest-run ]]; then
   fi
 fi
 
+# Optional command prefix for docker, used to bound a single call: timeout cannot run a function.
+compose_limit=()
 compose() {
   env -i PATH="$PATH" HOME=/root HAPPYMEAL_TAG="sha-$sha" \
-    docker compose --project-name happymeal --project-directory /etc/happymeal \
+    "${compose_limit[@]}" docker compose --project-name happymeal --project-directory /etc/happymeal \
     --env-file /etc/happymeal/runtime.env -f /etc/happymeal/compose.testing.yml "$@"
 }
 compose config --quiet
@@ -111,7 +113,12 @@ elif ! wait_healthy web; then
   report_failure 'web did not become healthy'
 fi
 # The recognizer is optional: it is not even downloaded until the API no longer depends on it.
-if ! compose pull recognizer; then
+# The deployment lock is held, so a stalled download must not last for ever.
+compose_limit=(timeout --kill-after=10s 180s)
+pulled=true
+compose pull recognizer || pulled=false
+compose_limit=()
+if [[ $pulled == false ]]; then
   report_failure 'recognizer image could not be pulled'
 elif ! compose up -d --no-deps --pull never recognizer; then
   report_failure 'recognizer failed to start'
