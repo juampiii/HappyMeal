@@ -41,20 +41,23 @@ async fn post(content_type: &str, body: String) -> (u16, String) {
 
 #[tokio::test]
 async fn recognize_answers_with_the_shape_of_the_contract() {
-    let request = json!({ "text": "200 g de harina\n\nsal al gusto" });
+    let request = json!({ "text": "200 g de harina\n\n???" });
 
     let (status, body) = post("application/json", request.to_string()).await;
 
     assert_eq!(status, 200);
-    let not_understood = |text: &str| {
-        json!({
-            "text": text, "quantity": null, "unit": null,
-            "name": null, "remark": null, "mark": "notUnderstood"
-        })
-    };
     assert_eq!(
         serde_json::from_str::<Value>(&body).unwrap(),
-        json!({ "lines": [not_understood("200 g de harina"), not_understood("sal al gusto")] })
+        json!({ "lines": [
+            {
+                "text": "200 g de harina", "quantity": 200.0, "unit": "g",
+                "name": "harina", "remark": null, "mark": null
+            },
+            {
+                "text": "???", "quantity": null, "unit": null,
+                "name": null, "remark": null, "mark": "notUnderstood"
+            }
+        ] })
     );
 }
 

@@ -19,3 +19,12 @@ Running list for the Rust guide, for a reader who knows C#. Add to it as the cod
 | Slices and slice patterns | `main` in `src/main.rs` | List patterns | A slice is a borrowed view of a `Vec` or array |
 | Resources close when they go out of scope | `TcpStream` in `src/healthcheck.rs` | `using` | Nothing to write and nothing to forget; there is no garbage collector |
 | Tests next to the code and in `tests/` | `#[cfg(test)]`, `tests/http.rs` | Separate test projects | Inner test modules can use private items; `tests/` sees only the public API |
+| Child modules | `mod quantity;` in `src/recognition.rs`, files in `src/recognition/` | Namespaces in folders | A child module is private unless declared `pub`, and it can use the private items of its parent |
+| `const` tables of tuples and slices | `NUMBER_WORDS`, `SPELLINGS` | `static readonly Dictionary` | The table is fixed at compile time and searched in order; there is no allocation or hashing |
+| Lifetimes | `Parts<'a>`, `split_quantity` | `ref struct` holding a span | `'a` does not keep anything alive: it only states that the parts cannot outlive the line |
+| `?` on `Option` | `read_parts`, `parse_number` | `?.` | `?.` continues with `null`; `?` leaves the whole function with `None` |
+| Closures and char patterns | `find`, `starts_with`, `split_once` in the rules | Lambdas with `IndexOfAny` | One method accepts a char, an array of chars or a predicate |
+| `bool::then_some` and `Option` adapters | `parse_number`, `unit_from_word` | Ternary returning `null` | The result type says a value may be missing |
+| Struct update syntax | `..line` in `recognize_line` | `with` expressions on records | It moves or copies the remaining fields; the source may not be usable afterwards |
+| Floating point does not throw | `parse_number` | `double` behaves the same, `decimal` does not | Rust has no built-in `decimal`; `1.0 / 0.0` is infinity |
+| Text is not indexed by character | `split_at`, `text[number_end..]` | `Substring` | Positions are bytes; cutting inside a character panics, so use positions returned by `find` |
