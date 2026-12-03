@@ -165,6 +165,42 @@ export const es = {
   'validation.unsupportedValue': 'El valor de «{field}» no está permitido.',
   'validation.emptyId': 'El identificador no puede estar vacío.',
   'validation.invalid': 'Revisa «{field}».',
+  'field.recognitionText': 'Texto de ingredientes',
+  'recognition.title': 'Añadir desde texto',
+  'recognition.help': 'Escribe o pega en español, un ingrediente por línea.',
+  'recognition.placeholder': '200 g de harina\n2 dientes de ajo\nsal al gusto',
+  'recognition.action': 'Reconocer ingredientes',
+  'recognition.pending': 'Reconociendo…',
+  'recognition.unavailable':
+    'No se ha podido reconocer el texto. Se conserva: reinténtalo o añade los ingredientes uno a uno.',
+  'recognition.reviewTitle': 'Revisa los ingredientes',
+  'recognition.reviewHelp':
+    'Corrige o descarta cada línea. No se añaden a la receta hasta que confirmes; si guardas antes, no se incluyen.',
+  'recognition.line': 'Línea {index}',
+  'recognition.discard': 'Descartar',
+  'recognition.discardLine': 'Descartar línea {index}',
+  'recognition.allDiscarded': 'Has descartado todas las líneas.',
+  'recognition.confirm.one': 'Añadir {count} ingrediente',
+  'recognition.confirm.other': 'Añadir {count} ingredientes',
+  'recognition.incomplete': 'No se ha añadido nada. Completa o descarta estas líneas: {lines}.',
+  'recognition.limit':
+    'Una receta admite hasta {max} ingredientes. Hay sitio para {room}: descarta líneas (sobran {excess}).',
+  'recognition.found.one': '{count} línea para revisar.',
+  'recognition.found.other': '{count} líneas para revisar.',
+  'recognition.marked.one': '{count} necesita atención.',
+  'recognition.marked.other': '{count} necesitan atención.',
+  'recognition.added.one':
+    '{count} ingrediente añadido al formulario. Guarda el borrador para conservarlo.',
+  'recognition.added.other':
+    '{count} ingredientes añadidos al formulario. Guarda el borrador para conservarlos.',
+  'recognition.mark.range': 'Es un intervalo de cantidades: indica tú la cantidad o déjala vacía.',
+  'recognition.mark.vagueAmount': 'La cantidad es imprecisa: indica tú un número o déjala vacía.',
+  'recognition.mark.unknownUnit':
+    'Unidad desconocida: elige una unidad o deja el ingrediente sin ella.',
+  'recognition.mark.notUnderstood': 'No se ha entendido la línea: complétala o descártala.',
+  'recognition.mark.tooLong':
+    'La línea es demasiado larga para un ingrediente: complétala o descártala.',
+  'recognition.mark.other': 'Revisa esta línea.',
 } as const;
 
 export type TranslationKey = keyof typeof es;
@@ -333,4 +369,38 @@ export const en: Record<TranslationKey, string> = {
   'validation.unsupportedValue': 'The value of {field} is not supported.',
   'validation.emptyId': 'The identifier cannot be empty.',
   'validation.invalid': 'Check {field}.',
+  'field.recognitionText': 'Ingredient text',
+  'recognition.title': 'Add from text',
+  'recognition.help': 'Type or paste in Spanish, one ingredient per line.',
+  'recognition.placeholder': '200 g de harina\n2 dientes de ajo\nsal al gusto',
+  'recognition.action': 'Recognize ingredients',
+  'recognition.pending': 'Recognizing…',
+  'recognition.unavailable':
+    'The text could not be recognized. It is still here: try again or add the ingredients one by one.',
+  'recognition.reviewTitle': 'Review the ingredients',
+  'recognition.reviewHelp':
+    'Correct or discard each line. They are not added to the recipe until you confirm; saving before that leaves them out.',
+  'recognition.line': 'Line {index}',
+  'recognition.discard': 'Discard',
+  'recognition.discardLine': 'Discard line {index}',
+  'recognition.allDiscarded': 'You discarded every line.',
+  'recognition.confirm.one': 'Add {count} ingredient',
+  'recognition.confirm.other': 'Add {count} ingredients',
+  'recognition.incomplete': 'Nothing was added. Complete or discard these lines: {lines}.',
+  'recognition.limit':
+    'A recipe allows up to {max} ingredients. There is room for {room}: discard lines ({excess} too many).',
+  'recognition.found.one': '{count} line to review.',
+  'recognition.found.other': '{count} lines to review.',
+  'recognition.marked.one': '{count} needs attention.',
+  'recognition.marked.other': '{count} need attention.',
+  'recognition.added.one': '{count} ingredient added to the form. Save the draft to keep it.',
+  'recognition.added.other': '{count} ingredients added to the form. Save the draft to keep them.',
+  'recognition.mark.range':
+    'This is a range of amounts: enter the quantity yourself or leave it empty.',
+  'recognition.mark.vagueAmount': 'The amount is vague: enter a number yourself or leave it empty.',
+  'recognition.mark.unknownUnit':
+    'Unknown unit: choose a unit or leave the ingredient without one.',
+  'recognition.mark.notUnderstood': 'The line was not understood: complete it or discard it.',
+  'recognition.mark.tooLong': 'The line is too long for an ingredient: complete it or discard it.',
+  'recognition.mark.other': 'Check this line.',
 };

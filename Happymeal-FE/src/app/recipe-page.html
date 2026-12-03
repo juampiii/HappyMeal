@@ -246,6 +246,10 @@
               </div>
             }
           </div>
+          <app-ingredient-recognition
+            [existing]="ingredients.length"
+            (confirmed)="addRecognized($event)"
+          />
         </section>
         <section class="panel">
           <div class="section-title">

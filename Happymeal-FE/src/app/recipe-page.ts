@@ -14,6 +14,8 @@ import { I18n } from './i18n/i18n';
 import { TranslationKey } from './i18n/messages';
 import { ApiErrors } from './api-errors';
 import { FieldError } from './field-error';
+import { createIngredientGroup } from './ingredient-form';
+import { IngredientRecognition } from './ingredient-recognition';
 import {
   recipeLimits,
   requiredText,
@@ -23,7 +25,7 @@ import {
   positiveNumber,
 } from './recipe-validation';
 @Component({
-  imports: [ReactiveFormsModule, RouterLink, FieldError],
+  imports: [ReactiveFormsModule, RouterLink, FieldError, IngredientRecognition],
   templateUrl: './recipe-page.html',
 })
 export class RecipePage implements OnInit {
@@ -88,16 +90,15 @@ export class RecipePage implements OnInit {
     return this.form.controls.steps;
   }
   ingredientGroup(i?: Ingredient) {
-    return this.fb.group({
-      name: [i?.name ?? '', [requiredText, textLimit(recipeLimits.ingredientName)]],
-      quantity: [i?.quantity ?? (null as number | null), positiveNumber],
-      unit: [i?.unit ?? ''],
-      remark: [i?.remark ?? '', textLimit(recipeLimits.ingredientRemark)],
-    });
+    return createIngredientGroup(this.fb, i);
   }
   addIngredient() {
     if (this.ingredients.length >= recipeLimits.ingredients) return;
     this.ingredients.push(this.ingredientGroup());
+  }
+  addRecognized(ingredients: Ingredient[]) {
+    if (this.ingredients.length + ingredients.length > recipeLimits.ingredients) return;
+    ingredients.forEach((i) => this.ingredients.push(this.ingredientGroup(i)));
   }
   addStep() {
     if (this.steps.length >= recipeLimits.steps) return;
