@@ -4,11 +4,12 @@
 #   docker run --rm --entrypoint bash -e HAPPYMEAL_BACKUP_TEST=1 \
 #     --mount "type=bind,source=$PWD/Happymeal-BE/deploy/backup,target=/source,readonly" \
 #     postgres:18-trixie -c \
-#     'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rclone >/dev/null && bash /source/test-backup.sh'
+#     'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rclone curl >/dev/null && bash /source/test-backup.sh'
 #
 # It runs the real script against a temporary PostgreSQL inside that container. The
 # docker command is a shim that runs "docker exec <container> ..." locally. rclone is the
-# Debian one; the Drive remote of the example configuration becomes a local folder.
+# Debian one; the Drive remote of the example configuration becomes a local folder. curl is a
+# test double, except against local addresses: healthchecks.io is never contacted.
 set -euo pipefail
 [[ -f /.dockerenv && ${HAPPYMEAL_BACKUP_TEST:-} == 1 ]] || exit 2
 
@@ -19,6 +20,10 @@ scheduled=/var/backups/happymeal/scheduled
 pg_bin=$(pg_config --bindir)
 rclone_config=/etc/happymeal/backup/rclone.conf
 destination=/tmp/drive/happymeal-backups
+ping_url_file=/etc/happymeal/backup/ping-url
+# A reserved domain that never resolves; the last part plays the secret of the real address.
+ping_url=https://ping.invalid/test-only-ping-secret
+echo test-only-ping-secret > /secret-pattern
 password=$(/usr/bin/rclone obscure test-only-password)
 salt=$(/usr/bin/rclone obscure test-only-salt)
 
@@ -131,13 +136,45 @@ if [[ $command == copy ]]; then
     echo end >> /upload-events
     exit 0
   fi
-elif [[ $command == lsf && -e /duplicate-listing ]]; then
+fi
+if [[ $command == copy && -e /hang-upload ]]; then
+  touch /hanging
+  exec sleep 30
+fi
+if [[ $command == lsf && -e /duplicate-listing ]]; then
   /usr/bin/rclone "$@" | sed p
   exit 0
 fi
 exec /usr/bin/rclone "$@"
 MOCK
-chmod 755 /usr/local/bin/{docker,flock,date,rm,sleep,rclone}
+# Records every notice instead of sending it: its kind, its arguments, the configuration read
+# from standard input, whether both locks are free and whether any process shows the secret in
+# its arguments or environment. /curl-exit is the result it gives. /real-curl hands the call
+# to the real curl, for the cases that use a local address.
+cat > /usr/local/bin/curl <<'MOCK'
+#!/bin/bash
+set -euo pipefail
+settings=$(cat)
+printf '%s\n' "$*" >> /curl-args
+printf '%s\n' "$settings" >> /curl-config
+for file in /var/lib/happymeal-deploy/state/{lock,backup-upload.lock}; do
+  if [[ ! -e $file ]] || /usr/bin/flock -n "$file" true; then
+    echo free >> /notice-lock-seen
+  else
+    echo held >> /notice-lock-seen
+  fi
+done
+if cat /proc/[0-9]*/cmdline /proc/[0-9]*/environ 2>/dev/null | grep -aqFf /secret-pattern; then
+  echo leaked >> /leaks
+fi
+if [[ $settings == */fail\" ]]; then echo failure >> /notices; else echo success >> /notices; fi
+if [[ -e /real-curl ]]; then
+  [[ $settings == 'url = "https://127.0.0.1:'* ]] || exit 99
+  exec /usr/bin/curl "$@" <<< "$settings"
+fi
+exit "$(cat /curl-exit)"
+MOCK
+chmod 755 /usr/local/bin/{docker,flock,date,rm,sleep,rclone,curl}
 
 # The example configuration with a local folder instead of Drive: its secrets stay unedited.
 write_example_config() {
@@ -154,7 +191,16 @@ write_rclone_config() {
 
 reset_case() {
   rm -rf /var/lib/happymeal-deploy /var/backups/happymeal /short-wait /hanging /pwned \
-    /now /date-fails /rm-fails /slow-upload /duplicate-listing /tmp/drive /tmp/restored
+    /now /date-fails /rm-fails /slow-upload /duplicate-listing /tmp/drive /tmp/restored \
+    /hang-upload /real-curl
+  echo "$ping_url" > "$ping_url_file"
+  chmod 600 "$ping_url_file"
+  : > /notices
+  : > /curl-args
+  : > /curl-config
+  : > /notice-lock-seen
+  : > /leaks
+  echo 0 > /curl-exit
   : > /upload-lock-seen
   : > /upload-events
   echo none > /copy-fails
@@ -173,7 +219,24 @@ reset_case() {
   install -m 600 /source/databases.conf "$config"
 }
 add_other() { echo 'other other-postgres happymeal other' >> "$config"; }
-run_backup() { "$script" >/test-output 2>&1; }
+# secret_unseen <output file>...: the ping address was not printed or shown by a process.
+secret_unseen() {
+  if cat "$@" /curl-args | grep -qFf /secret-pattern; then
+    echo 'The ping address was printed or passed as an argument' >&2; exit 1
+  fi
+  [[ ! -s /leaks ]] || { echo 'A process showed the ping address' >&2; exit 1; }
+}
+# notified <kind>...: exactly these notices, in order, each one with both locks free.
+notified() {
+  diff <(printf '%s\n' "$@") /notices
+  [[ $(sort -u /notice-lock-seen) == free ]]
+}
+run_backup() {
+  local result=0
+  "$script" >/test-output 2>&1 || result=$?
+  secret_unseen /test-output
+  return "$result"
+}
 expect_fail() {
   if run_backup; then echo 'Expected backup failure' >&2; cat /test-output >&2; exit 1; fi
 }
@@ -229,7 +292,10 @@ done
 grep -qx 'exec happymeal-postgres pg_isready -U happymeal -d happymeal' /calls
 [[ ! -s /pauses ]]
 /usr/bin/flock -n "$lock" true
-echo 'PASS: restorable root-only dump, taken under the deployment lock'
+notified success
+[[ $(cat /curl-config) == "url = \"$ping_url\"" ]]
+[[ $(cat /curl-args) == '-q --config - --silent --fail --max-time 10 --retry 2 --retry-max-time 30' ]]
+echo 'PASS: restorable root-only dump, taken under the deployment lock, then a success notice'
 
 reset_case
 printf '\n   # comment\n\tother \t other-postgres  happymeal other' >> "$config"
@@ -257,6 +323,8 @@ for scenario in fail empty garbage; do
   expect_fail
   grep -q 'Backup of happymeal failed' /test-output
   [[ $(dumps happymeal) == 0 && $(dumps other) == 1 && $(files) == 1 ]]
+  notified failure
+  [[ $(cat /curl-config) == "url = \"$ping_url/fail\"" ]]
   echo "PASS: $scenario dump leaves no file, the other database is dumped and the run fails"
 done
 
@@ -280,8 +348,23 @@ for signal in TERM HUP; do
   if wait "$pid"; then echo 'Expected interrupted run to fail' >&2; exit 1; fi
   [[ $(files) == 0 ]]
   /usr/bin/flock -n "$lock" true
-  echo "PASS: a run interrupted by SIG$signal leaves no file and no lock"
+  notified failure
+  secret_unseen /test-output
+  echo "PASS: a run interrupted by SIG$signal leaves no file and no lock and notifies the failure"
 done
+
+reset_case
+touch /hang-upload
+setsid "$script" >/test-output 2>&1 &
+pid=$!
+for ((attempt=0; attempt<100; attempt++)); do [[ ! -e /hanging ]] || break; sleep 0.1; done
+[[ -e /hanging ]]
+kill -TERM -- "-$pid"
+if wait "$pid"; then echo 'Expected interrupted run to fail' >&2; exit 1; fi
+[[ $(dumps happymeal) == 1 ]]
+notified failure
+secret_unseen /test-output
+echo 'PASS: a run interrupted during the upload releases the lock and notifies the failure'
 
 reset_case
 echo happymeal-postgres > /unready-container
@@ -314,6 +397,8 @@ exec 8>&-
 grep -q 'Deployment lock not obtained' /test-output
 [[ $(cat /lock-waits) == 600 && $(files) == 0 ]]
 if grep -q 'pg_dump' /calls; then exit 1; fi
+# The test itself holds the deployment lock when the notice is sent.
+[[ $(cat /notices) == failure ]]
 echo 'PASS: a lock that is not obtained within 10 minutes fails the run without dumping'
 
 reset_case
@@ -354,6 +439,7 @@ for line in "${invalid_lines[@]}"; do
   expect_fail
   grep -q 'Invalid database list' /test-output
   [[ ! -s /calls && $(files) == 0 && ! -e /pwned && ! -e /var/backups/happymeal ]]
+  notified failure
 done
 reset_case
 echo '# nothing' > "$config"
@@ -361,6 +447,7 @@ expect_fail
 rm "$config"
 expect_fail
 [[ ! -s /calls && ! -e /var/backups/happymeal ]]
+notified failure failure
 echo 'PASS: invalid, empty or missing database lists fail without running anything'
 
 # One backup per day across a year boundary. 2027-01-06 is a Wednesday and 2026 has 53
@@ -443,6 +530,7 @@ expect_fail
 grep -q 'Retention of happymeal failed' /test-output
 kept happymeal 20200101T01 20200101T02 20260318
 kept other 20200101T02 20260318
+notified failure
 echo 'PASS: a failed removal fails the run and does not stop other databases'
 
 # A name with the format but an impossible date: nothing of that folder is removed.
@@ -455,6 +543,7 @@ expect_fail
 grep -q 'Retention of happymeal failed' /test-output
 kept happymeal 20200101T01 20200101T02 20201399 20260318
 kept other 20200101T02 20260318
+notified failure
 echo 'PASS: a selection that fails removes nothing and does not stop other databases'
 
 reset_case
@@ -546,6 +635,7 @@ grep -q 'Upload of happymeal failed' /test-output
 [[ $(dumps happymeal) == 1 && $(dumps other) == 1 ]]
 remote_kept happymeal 20200101T01 20200101T02
 remote_kept other 20200101T02 20260318
+notified failure
 echo 'PASS: a failed upload removes nothing remotely and does not stop the other database'
 
 reset_case
@@ -564,6 +654,7 @@ expect_fail
 grep -q 'Upload of happymeal failed' /test-output
 remote_kept happymeal 20200101T01 20200101T02 20260101 20260102
 [[ $(sha256sum "$copy") == "$corrupted" && $(dumps happymeal) == 2 ]]
+notified success failure
 echo 'PASS: a copy that differs fails the run, is not overwritten and blocks remote retention'
 
 # A reinstalled server: no local backups, then a first one.
@@ -615,6 +706,8 @@ refused_destination() {
   grep -q 'Upload to Drive skipped' /test-output
   [[ $(dumps happymeal) == 1 && $(stored) == 0 ]]
   if grep -qF -e "$password" -e "$salt" /test-output; then exit 1; fi
+  # The last notice: some cases call this twice.
+  [[ $(tail -n 1 /notices) == failure ]]
 }
 reset_case
 printf '[happymeal-crypt]\ntype = alias\nremote = /tmp/drive\n' > "$rclone_config"
@@ -699,4 +792,110 @@ expect_fail
 exec 7>&-
 grep -q 'Upload lock not obtained' /test-output
 [[ $(dumps happymeal) == 1 && $(stored) == 0 ]]
+# The test itself holds the upload lock when the notice is sent.
+[[ $(cat /notices) == failure ]]
 echo 'PASS: while another run uploads, the local backup is made and nothing is uploaded'
+
+# Failures of a step that the script does not handle itself end it through errexit.
+reset_case
+install -d /var/backups
+: > /var/backups/happymeal
+expect_fail
+notified failure
+/bin/rm /var/backups/happymeal
+echo 'PASS: a step that aborts the script notifies the failure'
+
+# refused_ping_url <message>: backup and upload work, no notice is sent and the run fails.
+refused_ping_url() {
+  expect_fail
+  grep -q "$1" /test-output
+  grep -q 'this run will end as failed' /test-output
+  [[ $(dumps happymeal) == 1 && $(stored) == 1 && ! -s /curl-args && ! -s /notices ]]
+}
+reset_case
+/bin/rm "$ping_url_file"
+refused_ping_url 'Ping address file not found'
+invalid_urls=(
+  ''
+  'http://ping.invalid/test-only-ping-secret'
+  'https://ping.invalid'
+  'https://ping.invalid/test-only-ping-secret/'
+  'https://ping.invalid/test-only-ping-secret?x=1'
+  'https://ping.invalid/test-only-ping-secret"'
+  'https://ping.invalid/test-only-ping-secret extra'
+  ' https://ping.invalid/test-only-ping-secret'
+  $'https://ping.invalid/test-only-ping-secret\r'
+  $'https://ping.invalid/test-only-ping-secret\noutput = "/pwned"'
+  'test-only-ping-secret'
+)
+for url in "${invalid_urls[@]}"; do
+  reset_case
+  printf '%s\n' "$url" > "$ping_url_file"
+  refused_ping_url 'Invalid ping address'
+  [[ ! -e /pwned ]]
+done
+reset_case
+: > "$ping_url_file"
+refused_ping_url 'Invalid ping address'
+echo 'PASS: a missing or invalid ping address keeps the backup, sends nothing and fails the run'
+
+reset_case
+printf '%s' "$ping_url" > "$ping_url_file"
+run_backup
+notified success
+echo 'PASS: a ping address without a final newline is accepted'
+
+reset_case
+mv /usr/local/bin/curl /tmp/curl-shim
+mv /usr/bin/curl /tmp/curl-real
+expect_fail
+mv /tmp/curl-shim /usr/local/bin/curl
+mv /tmp/curl-real /usr/bin/curl
+grep -q 'curl is not installed' /test-output
+[[ $(dumps happymeal) == 1 && $(stored) == 1 && ! -s /notices ]]
+echo 'PASS: without curl the backup works and the run fails'
+
+# An error answer or an unreachable service does not turn a good run into a failed one.
+reset_case
+echo 22 > /curl-exit
+run_backup
+grep -qx 'The success notice could not be sent to healthchecks.io (curl exit 22)' /test-output
+notified success
+[[ $(dumps happymeal) == 1 && $(stored) == 1 ]]
+echo fail > /scenario
+expect_fail
+grep -qx 'The failure notice could not be sent to healthchecks.io (curl exit 22)' /test-output
+echo 'PASS: an error of the notification service is reported and keeps the result of the backup'
+
+# The real curl against a local port where nothing listens.
+reset_case
+touch /real-curl
+echo https://127.0.0.1:1/test-only-ping-secret > "$ping_url_file"
+run_backup
+grep -qx 'The success notice could not be sent to healthchecks.io (curl exit 7)' /test-output
+echo 'PASS: an unreachable service keeps the backup successful'
+
+# The real curl against a local listener that accepts connections and never answers.
+reset_case
+touch /real-curl
+rm -f /port
+perl -MIO::Socket::INET -e '
+  my $server = IO::Socket::INET->new(LocalAddr => "127.0.0.1", Listen => 16) or die;
+  open(my $file, ">", "/port.new") or die;
+  print $file $server->sockport;
+  close $file;
+  rename "/port.new", "/port";
+  my @held;
+  while (my $client = $server->accept) { push @held, $client }' &
+listener=$!
+for ((attempt=0; attempt<100; attempt++)); do [[ ! -e /port ]] || break; sleep 0.1; done
+echo "https://127.0.0.1:$(cat /port)/test-only-ping-secret" > "$ping_url_file"
+SECONDS=0
+run_backup
+elapsed=$SECONDS
+kill "$listener"
+grep -qx 'The success notice could not be sent to healthchecks.io (curl exit 28)' /test-output
+(( elapsed >= 10 && elapsed < 60 ))
+notified success
+[[ $(dumps happymeal) == 1 && $(stored) == 1 ]]
+echo "PASS: a service that does not answer delays the run a bounded time (${elapsed}s), with no lock"

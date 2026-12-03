@@ -82,7 +82,7 @@ jobs:
           docker run --rm --entrypoint bash -e HAPPYMEAL_BACKUP_TEST=1 \
             --mount "type=bind,source=$PWD/Happymeal-BE/deploy/backup,target=/source,readonly" \
             postgres:18-trixie -c \
-            'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rclone >/dev/null && bash /source/test-backup.sh'
+            'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rclone curl >/dev/null && bash /source/test-backup.sh'
       - name: Debian backup installer and systemd units
         run: |
           docker run --rm --entrypoint bash -e HAPPYMEAL_BACKUP_TEST=1 \

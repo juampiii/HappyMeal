@@ -1,6 +1,7 @@
 #!/bin/bash
-# Installed and owned by root. Dumps every database of the list, removes its old dumps and keeps
-# an encrypted copy of them in Google Drive; the list is data, never code.
+# Installed and owned by root. Dumps every database of the list, removes its old dumps, keeps
+# an encrypted copy of them in Google Drive and reports the result to healthchecks.io; the list
+# is data, never code.
 set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 export LC_ALL=C
@@ -14,6 +15,68 @@ backups=/var/backups/happymeal
 scheduled=$backups/scheduled
 rclone_config=/etc/happymeal/backup/rclone.conf
 remote=happymeal-crypt
+ping_url_file=/etc/happymeal/backup/ping-url
+
+temporary=''
+discard_temporary() {
+  if [[ -n $temporary ]]; then rm -f -- "$temporary"; fi
+  temporary=''
+}
+
+# The ping address is a secret: it is never printed and reaches curl through its standard
+# input, never as an argument. curl is silent because its messages may hold the address.
+# Bounded to about 40 seconds; a notice that cannot be sent does not change the result.
+ping_url=''
+send_notice() {
+  local url=$ping_url
+  [[ -n $url ]] || return 0
+  [[ $1 == success ]] || url+=/fail
+  # -q must be first: no curlrc is read.
+  printf 'url = "%s"\n' "$url" |
+    curl -q --config - --silent --fail --max-time 10 --retry 2 --retry-max-time 30 \
+      >/dev/null 2>&1 ||
+    echo "The $1 notice could not be sent to healthchecks.io (curl exit $?)" >&2
+}
+
+# Runs on every exit, signals included. Success is reported only if the end of the script was
+# reached without errors; the exit status alone is not enough, as an untrapped signal may
+# leave it at 0. A second signal must not cut the notice short, which is bounded anyway.
+completed=''
+finish() {
+  trap '' HUP INT TERM
+  discard_temporary || true
+  # Neither lock is held while notifying.
+  exec 8>&- 9>&-
+  if [[ -n $completed ]]; then send_notice success; else send_notice failure; fi
+}
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
+
+# Read first, so that every later failure can be reported. Without a usable address the
+# backup still runs, but the run ends as failed.
+status=0
+read_ping_url() {
+  local lines
+  command -v curl >/dev/null || { echo 'curl is not installed' >&2; return 1; }
+  [[ -f $ping_url_file && -r $ping_url_file ]] || {
+    echo "Ping address file not found: $ping_url_file" >&2; return 1;
+  }
+  mapfile -t lines < "$ping_url_file" || return 1
+  # Only characters that cannot change the curl configuration, and no trailing slash or
+  # query, so that /fail can be appended.
+  [[ ${#lines[@]} == 1 &&
+     ${lines[0]} =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9_-]+)+$ ]] || {
+    echo "Invalid ping address: $ping_url_file must hold one line with an https URL" >&2
+    return 1
+  }
+  ping_url=${lines[0]}
+}
+read_ping_url || {
+  echo 'No notice will be sent to healthchecks.io and this run will end as failed' >&2
+  status=1
+}
 
 # Read and validate the whole list before touching anything: one database per line as
 # "name container user database". Blank lines and lines starting with # are ignored.
@@ -41,16 +104,6 @@ while IFS= read -r line || [[ -n $line ]]; do
   databases+=("${fields[*]}")
 done < "$config"
 (( ${#databases[@]} > 0 )) || { echo "No databases listed in $config" >&2; exit 1; }
-
-temporary=''
-discard_temporary() {
-  if [[ -n $temporary ]]; then rm -f -- "$temporary"; fi
-  temporary=''
-}
-trap discard_temporary EXIT
-trap 'exit 129' HUP
-trap 'exit 130' INT
-trap 'exit 143' TERM
 
 # Called as a condition, where errexit does not apply: every step returns explicitly.
 dump_database() {
@@ -194,7 +247,6 @@ done
 install -d -o root -g root -m 700 "$state" "$backups" "$scheduled"
 exec 9>"$state/lock"
 flock -w 600 9 || { echo 'Deployment lock not obtained; no backup was taken' >&2; exit 1; }
-status=0
 for entry in "${databases[@]}"; do
   read -r name container user database <<< "$entry"
   dump_database "$name" "$container" "$user" "$database" || {
@@ -235,4 +287,5 @@ else
   status=1
 fi
 
+[[ $status != 0 ]] || completed=1
 exit "$status"
