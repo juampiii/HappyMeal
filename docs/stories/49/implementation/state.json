@@ -162,7 +162,7 @@
       "location": "C:/Repos/HappyMeal-worktrees/49-refine",
       "how_to_remove": "git worktree remove",
       "cleanup": "auto",
-      "status": "active"
+      "status": "failed (unregistered from git; the empty folder is held open by another process)"
     },
     {
       "kind": "worktree",
@@ -170,7 +170,7 @@
       "location": "C:/Repos/HappyMeal-worktrees/49-plan",
       "how_to_remove": "git worktree remove",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -178,7 +178,7 @@
       "location": "C:/Repos/HappyMeal-worktrees/49-story",
       "how_to_remove": "git worktree remove",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -186,7 +186,7 @@
       "location": "C:/Repos/HappyMeal-worktrees/49-iac",
       "how_to_remove": "git worktree remove",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -194,7 +194,7 @@
       "location": "C:/Repos/HappyMeal",
       "how_to_remove": "git branch -d",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -202,7 +202,7 @@
       "location": "C:/Repos/HappyMeal",
       "how_to_remove": "git branch -d",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -210,7 +210,7 @@
       "location": "C:/Repos/HappyMeal",
       "how_to_remove": "git branch -d",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -218,7 +218,7 @@
       "location": "C:/Repos/HappyMeal",
       "how_to_remove": "git branch -d",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "remote-branch",
@@ -258,7 +258,7 @@
       "location": "local Docker",
       "how_to_remove": "docker image rm postgres:18-trixie",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "image",
@@ -266,7 +266,7 @@
       "location": "local Docker",
       "how_to_remove": "docker image rm debian:trixie-slim",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "image",
@@ -274,7 +274,7 @@
       "location": "local Docker (same image id as postgres:18-trixie)",
       "how_to_remove": "docker image rm postgres:18",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "remote-branch",
@@ -290,7 +290,7 @@
       "location": "local Docker (restoration of step 6)",
       "how_to_remove": "docker image rm ghcr.io/juampiii/happymeal-api:sha-2a38133ba668a305e2745457fa90d8e417e95ff0",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "image",
@@ -298,7 +298,7 @@
       "location": "local Docker (restoration of step 6)",
       "how_to_remove": "docker image rm ghcr.io/juampiii/happymeal-migrate:sha-2a38133ba668a305e2745457fa90d8e417e95ff0",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "image",
@@ -306,15 +306,95 @@
       "location": "local Docker (restoration of step 6)",
       "how_to_remove": "docker image rm postgres:18-alpine",
       "cleanup": "ask",
+      "status": "kept (owner not asked yet)"
+    },
+    {
+      "kind": "worktree",
+      "name": "49-close",
+      "location": "C:/Repos/HappyMeal-worktrees/49-close",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "kept (PR 51 open)"
+    },
+    {
+      "kind": "branch",
+      "name": "docs/49-close-story",
+      "location": "C:/Repos/HappyMeal",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "kept (PR 51 open)"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "docs/49-close-story",
+      "location": "origin",
+      "how_to_remove": "git push origin --delete",
+      "cleanup": "ask",
       "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "happymeal-backups",
+      "location": "C:/Repos/HomePiLab-worktrees/happymeal-backups",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "removed"
+    },
+    {
+      "kind": "branch",
+      "name": "docs/happymeal-backups",
+      "location": "C:/Repos/HomePiLab",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "removed"
     }
   ],
   "queue": [],
   "wrap_up": {
-    "verify_release": null,
-    "document": null,
-    "clean": null
+    "verify_release": {
+      "status": "verified",
+      "commit": "83bcce25d6606dd67fca65e8e82fc0acf781e0b4",
+      "run": "https://github.com/juampiii/HappyMeal/actions/runs/47130736063",
+      "attempts": 1,
+      "checks": {
+        "GET /": 200,
+        "GET /api/recipes (no token)": 401
+      },
+      "manual_recovery": "none"
+    },
+    "document": {
+      "files": [
+        "docs/stories/49/README.md",
+        "docs/adr/0001-database-backups.md",
+        "Happymeal-BE/deploy/backups.md",
+        "Happymeal-BE/deploy/README.md"
+      ],
+      "branch": "docs/49-close-story",
+      "tracker": {
+        "created": [
+          "task 50",
+          "user story 51"
+        ],
+        "moved_under_51": [
+          "task 47",
+          "task 50"
+        ],
+        "pending": "none",
+        "written": [
+          "comment and state Closed on 49",
+          "Azure DevOps wiki /Backups"
+        ]
+      },
+      "pull_requests": [
+        "https://github.com/juampiii/HappyMeal/pull/51",
+        "https://github.com/juampiii/HomePiLab/pull/1"
+      ]
+    },
+    "clean": {
+      "date": "2026-12-03",
+      "pending": "remote branches, postgres:18-alpine, 49-close worktree and branch"
+    }
   },
-  "phase": "wrap-up",
+  "phase": "closed",
   "updated": "2026-12-03"
 }
