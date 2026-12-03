@@ -105,6 +105,9 @@ while IFS= read -r line || [[ -n $line ]]; do
 done < "$config"
 (( ${#databases[@]} > 0 )) || { echo "No databases listed in $config" >&2; exit 1; }
 
+# Per database: the dump of this run and the local files right after writing it.
+declare -A written=() known=()
+
 # Called as a condition, where errexit does not apply: every step returns explicitly.
 dump_database() {
   local name=$1 container=$2 user=$3 database=$4 directory=$scheduled/$1 timestamp target
@@ -124,19 +127,19 @@ dump_database() {
   # Dumps are serialized by the deployment lock, so retention keeps the new one unless the
   # server clock is or was wrong. Then it removes it before the upload: the run must fail.
   # Checked here, as a later run may rightly replace this dump before this run's retention.
-  listed=$(find "$directory" -maxdepth 1 -type f -printf '%f
-') || return 1
+  listed=$(find "$directory" -maxdepth 1 -type f -printf '%f\n') || return 1
+  written[$name]=${target##*/}
+  known[$name]=$listed
   # A selection that fails removes nothing, and the retention reports it.
   expired=$(select_expired_backups <<< "$listed") || return 0
-  if [[ $'
-'$expired$'
-' == *$'
-'"${target##*/}"$'
-'* ]]; then
-    echo "Retention removes the new backup of $name: check the server clock and the dates"       "of the other backups" >&2
+  if has_line "$expired" "${written[$name]}"; then
+    echo "Retention removes the new backup of $name: check the server clock and backup dates" >&2
     return 1
   fi
 }
+
+# has_line <lines> <line>: whether one of the lines is exactly that one.
+has_line() { [[ $'\n'$1$'\n' == *$'\n'"$2"$'\n'* ]]; }
 
 # Reads file names, one per line, and prints those that are no longer kept. Kept: the newest
 # backup of each of the last 7 days that have one, and the newest of each of the 4 most recent
@@ -225,7 +228,7 @@ check_destination() {
 # verifies all local ones against it and only then applies the retention there. It never
 # mirrors the folder: what is missing locally is not removed remotely.
 upload_database() {
-  local name=$1 directory=$scheduled/$1 local_files remote_files expired file
+  local name=$1 directory=$scheduled/$1 local_files remote_files expired file others=''
   [[ -d $directory ]] || return 0
   local_files=$(find "$directory" -maxdepth 1 -type f -regextype posix-extended \
     -regex '.*/[0-9]{8}T[0-9]{15}\.dump' -printf '%f\n') || return 1
@@ -237,6 +240,23 @@ upload_database() {
     <<< "$local_files" || return 1
   echo "Verified the copy of $name at $remote:$name"
   remote_files=$(drive lsf --files-only "$remote:$name") || return 1
+  # Later dated copies that the server does not have, as a wrong clock leaves, could expire
+  # the dump of this run: then nothing is removed there and the run fails. Dumps that an
+  # overlapping run added after it are left out: they rightly replace it.
+  if [[ -n ${written[$name]:-} ]]; then
+    while IFS= read -r file; do
+      if has_line "$local_files" "$file" && ! has_line "${known[$name]}" "$file"; then
+        continue
+      fi
+      others+=$file$'\n'
+    done <<< "$remote_files"
+    expired=$(select_expired_backups <<< "$others") || return 1
+    if has_line "$expired" "${written[$name]}"; then
+      echo "Retention in Drive would remove the new copy of $name: check the server clock" \
+        "and the dates in Drive. Nothing was removed there" >&2
+      return 1
+    fi
+  fi
   expired=$(select_expired_backups <<< "$remote_files") || return 1
   while IFS= read -r file; do
     [[ -n $file ]] || continue
