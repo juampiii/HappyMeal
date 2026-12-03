@@ -2,8 +2,8 @@
 
 **Issue:** [#49](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/49) · refined story: [story.en.md](story.en.md) ([Spanish](story.es.md))
 **Plan date:** 2026-12-03
-**Plan status:** Proposed (2026-12-03). Merging the plan pull request agrees it
-**Story status:** Not started
+**Plan status:** Agreed (2026-12-03, [#47](https://github.com/juampiii/HappyMeal/pull/47))
+**Story status:** Delivered, partly verified; later checks in [Task 50](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/50)
 **Last review:** 2026-12-03
 **Origin:** Plan made before the work
 
@@ -272,11 +272,93 @@ Restoration record in this story.
 
 ## 6. Story closing
 
-To be completed at the end. The original plan is preserved in the sections above.
+The original plan stays in the sections above.
+
+### Final result
+
+Delivered on 2026-12-03. The server takes a daily backup of the database, keeps an encrypted
+copy in the household's Google Drive and reports each run to healthchecks.io. A copy downloaded
+from Drive was restored on the owner's PC with only the password and salt.
+
+The story is **partly verified**: no scheduled run had happened yet (only manual ones), and the
+upload had not been seen working more than 7 days after authorizing. Both are in
+[Task 50](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/50).
+
+Pull requests: [#47](https://github.com/juampiii/HappyMeal/pull/47) (plan),
+[#48](https://github.com/juampiii/HappyMeal/pull/48) (implementation) and
+[#50](https://github.com/juampiii/HappyMeal/pull/50) (guide fixes), into the story branch;
+[#49](https://github.com/juampiii/HappyMeal/pull/49) into `develop`, merge commit `83bcce2`.
+The deployment of the merge succeeded on its first run
+([run 47130736063](https://github.com/juampiii/HappyMeal/actions/runs/47130736063)), with no
+manual recovery.
+
+### Changes from the original plan
+
+| Plan step | Planned | Done | Reason |
+| --- | --- | --- | --- |
+| 6 | The upload more than 7 days after authorizing is checked before closing the story | Checked later, in Task 50 | Owner's decision |
+
+The server was installed from the story branch before the final pull request, so that problems
+could be fixed before `develop`. Other choices the plan left open are in
+[implementation/decisions.md](implementation/decisions.md).
+
+### Validation performed
+
+Verified:
+
+- Locally, in disposable containers: backup tests (46 passed), backup installer test with
+  `systemd-analyze verify`, deployment tests and deployment installer test. Independent review
+  of each substep and of the whole branch.
+- CI of the final pull request: no failed checks.
+- Restoration on the owner's PC ([record](implementation/step6-evidence.md)): `pg_restore` ended
+  with 0, the migration image found the database up to date, `/health` answered `200 Healthy`,
+  `/api/recipes` without a token `401`; 7 recipes and 2 members.
+- CI of the merge commit: tests, publication and deployment succeeded, with the backups already
+  installed on the server. The deploy log ends with `Deployment healthy`.
+- Read-only requests after the deployment: `/` 200 and `/api/recipes` without a token 401.
+
+Reported by the owner, not seen in this closing ([record](implementation/step4-evidence.md)):
+
+- Installation on the server with root-only configuration, and Drive authorized.
+- A manual run uploaded and verified its dump.
+- A forced failure kept the local dump and sent the email; the check recovered afterwards.
+- The 7 recipes of the restored copy are the expected ones.
+
+Not verified: the first scheduled run, the upload after 7 days, the email after 48 hours without
+a good backup, retention on real files over several weeks, restoration with method A of the
+guide (`rclone` authorized on the PC), sign-in on a restored copy and rebuilding a lost server.
+
+### Pending work and limitations
+
+- [Task 50](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/50), under
+  [story 51](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/51) (pending items before
+  the MVP): first scheduled run and upload from 2026-12-11.
+- Quarterly restoration check, first about March 2027: a routine recorded in the guide. The
+  owner reports that the calendar reminder exists.
+- healthchecks.io emails only when the check changes state: while it stays down there is no new
+  email for each failure.
+- Without the password and the salt the Drive copies cannot be recovered. Local copies are not
+  encrypted.
+- Up to one day of changes can be lost, more while backups fail.
+- Backups continue while a deployment is pending recovery, so damaged data can gradually replace
+  good copies.
+- A deployment does not update the backup scripts or units; an administrator reinstalls them.
+- Accepted theoretical limit: with a wrong clock, two overlapping runs and later-dated copies
+  only in Drive, one run can report success.
+- The wiki links of step 5 and the HomePiLab record of step 4 are published separately.
 
 ## 7. Final technical reference
 
-To be completed at the end.
+| Topic | Reference |
+| --- | --- |
+| Script, units, installer and tests | [Happymeal-BE/deploy/backup/](../../../Happymeal-BE/deploy/backup/) |
+| Operation, failures, restoration, secrets, adding a database | [backups guide](../../../Happymeal-BE/deploy/backups.md) (Spanish) |
+| Decisions | [ADR 0001](../../adr/0001-database-backups.md) |
+| Schedule | `happymeal-backup.timer`, daily at 03:30 server time |
+| Server configuration (root only) | `/etc/happymeal/backup/`: `databases.conf` (what is copied), `rclone.conf` (Drive access and encryption), `ping-url` (notice address) |
+| Backups | `/var/backups/happymeal/scheduled/<name>/` and the Drive folder `happymeal-backups` |
+| Outside the repository | Own Google Cloud project with `drive.file`, healthchecks.io check, password and salt in Bitwarden and on paper |
+| Operational requirements | [implementation/operations.md](implementation/operations.md) |
 
 ## 8. Keywords
 

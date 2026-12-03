@@ -1,7 +1,7 @@
 # ADR 0001 · Scheduled database backups
 
 - **Date:** 2026-12-03
-- **Status:** Accepted. Implemented in the repository; not yet installed on the server.
+- **Status:** Accepted. Installed on the server on 2026-12-03.
 - **Story:** [49](../stories/49/README.md)
 - **Operating guide (Spanish):** [Happymeal-BE/deploy/backups.md](../../Happymeal-BE/deploy/backups.md)
 
@@ -79,11 +79,10 @@ configuration or secrets.
 
 ## Consequences and limits
 
-- **Nothing has been verified on the real server or on Google Drive.** As of 2026-12-03 the
-  tests use disposable containers, a local folder instead of Drive and simulated notices.
-  Installation, the first scheduled run, the OAuth authorization (also after 7 days),
-  publishing the Google app, healthchecks.io limits and emails, and restoring a real Drive copy
-  are all pending.
+- On 2026-12-03 the owner installed it, authorized Drive and reported a good manual run and a
+  failure email; a Drive copy was restored on the owner's PC. **Still not verified:** the first
+  scheduled run, the upload more than 7 days after authorizing and the email after 48 hours
+  without a success.
 - healthchecks.io emails only when the check **changes state**: on a failure, or after about 48
   hours without a success. While it stays down there is no new email for each failure.
 - Up to one day of changes can be lost, more while backups fail.
