@@ -148,7 +148,7 @@
         "verdict": "pass",
         "report": "ad262f5: no code, test, guide or ADR findings; 1 major on operations.md completeness, fixed in the record by the orchestrator"
       },
-      "pr": null
+      "pr": "https://github.com/juampiii/HappyMeal/pull/48"
     }
   ],
   "created": [
@@ -270,6 +270,14 @@
       "location": "local Docker (same image id as postgres:18-trixie)",
       "how_to_remove": "docker image rm postgres:18",
       "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "feature/49-scheduled-database-backups-iac",
+      "location": "origin",
+      "how_to_remove": "git push origin --delete",
+      "cleanup": "ask",
       "status": "active"
     }
   ],
