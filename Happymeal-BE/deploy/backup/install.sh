@@ -26,12 +26,14 @@ if [[ ! -e /etc/happymeal/backup/databases.conf ]]; then
 fi
 chown root:root /etc/happymeal/backup/databases.conf
 chmod 600 /etc/happymeal/backup/databases.conf
-# The Drive authorization is created by the administrator and may not exist yet. It holds
-# secrets: only its protection is restored.
-if [[ -e /etc/happymeal/backup/rclone.conf ]]; then
-  chown root:root /etc/happymeal/backup/rclone.conf
-  chmod 600 /etc/happymeal/backup/rclone.conf
-fi
+# The Drive authorization and the ping address are created by the administrator and may not
+# exist yet. They hold secrets: only their protection is restored.
+for secret in /etc/happymeal/backup/rclone.conf /etc/happymeal/backup/ping-url; do
+  if [[ -e $secret ]]; then
+    chown root:root "$secret"
+    chmod 600 "$secret"
+  fi
+done
 install -o root -g root -m 755 "$source_dir/happymeal-backup" /usr/local/sbin/happymeal-backup
 for unit in happymeal-backup.service happymeal-backup.timer; do
   install -o root -g root -m 644 "$source_dir/$unit" "/etc/systemd/system/$unit"
@@ -43,5 +45,8 @@ systemctl restart happymeal-backup.timer
 echo 'Installed. The backup runs daily at 03:30 server time; no backup has been run.'
 echo 'The Drive copy needs rclone and /etc/happymeal/backup/rclone.conf (see rclone.conf.example);'
 echo 'without them each run keeps the local backup and ends as failed.'
+echo 'The notices need curl and /etc/happymeal/backup/ping-url (root only, mode 600): one line'
+echo 'with the healthchecks.io ping address, which is a secret. Without it no notice is sent and'
+echo 'each run ends as failed.'
 echo 'Run one now: sudo systemctl start happymeal-backup.service'
 echo 'Read its log: sudo journalctl -u happymeal-backup.service'

@@ -70,7 +70,8 @@ if command -v rclone >/dev/null; then exit 1; fi
 bash /source/install.sh >/tmp/install-log
 cmp /source/happymeal-backup /usr/local/sbin/happymeal-backup
 cmp /source/databases.conf "$config"
-[[ ! -e /etc/happymeal/backup/rclone.conf ]]
+[[ ! -e /etc/happymeal/backup/rclone.conf && ! -e /etc/happymeal/backup/ping-url ]]
+grep -q '/etc/happymeal/backup/ping-url' /tmp/install-log
 [[ $(stat -c '%a %U %G' /usr/local/sbin/happymeal-backup) == '755 root root' ]]
 [[ $(stat -c '%a %U %G' /etc/happymeal) == '700 root root' ]]
 [[ $(stat -c '%a %U %G' /etc/happymeal/backup) == '700 root root' ]]
@@ -108,6 +109,11 @@ chmod 644 "$config"
 rclone_config=/etc/happymeal/backup/rclone.conf
 echo '# test-only' > "$rclone_config"
 chmod 644 "$rclone_config"
+ping_url_file=/etc/happymeal/backup/ping-url
+echo 'https://ping.invalid/test-only' > "$ping_url_file"
+cp "$ping_url_file" /tmp/ping-url
+chown nobody "$ping_url_file"
+chmod 644 "$ping_url_file"
 echo 'test-only' > /etc/happymeal/runtime.env
 echo 'test-only' > /etc/happymeal/compose.testing.yml
 echo 'test-only' > /usr/local/sbin/happymeal-deploy
@@ -124,9 +130,12 @@ cmp /tmp/edited-list "$config"
 [[ $(stat -c '%a %U %G' "$config") == '600 root root' ]]
 cmp /source/happymeal-backup /usr/local/sbin/happymeal-backup
 [[ $(cat "$rclone_config") == '# test-only' && $(stat -c '%a %U %G' "$rclone_config") == '600 root root' ]]
+cmp /tmp/ping-url "$ping_url_file"
+[[ $(stat -c '%a %U %G' "$ping_url_file") == '600 root root' ]]
+if grep -q 'ping.invalid' /tmp/install-log; then exit 1; fi
 deployment_files > /tmp/deployment-after
 diff /tmp/deployment-before /tmp/deployment-after
 [[ $(wc -l < /tmp/systemctl-calls) == 3 ]]
 # The only Docker call the installer ever makes is the read-only check.
 [[ $(sort -u /tmp/docker-calls) == 'inspect -f {{.State.Running}} happymeal-postgres' ]]
-echo 'PASS: repeated installation keeps the edited list and rclone configuration, not the deployment'
+echo 'PASS: repeated installation keeps the edited list and secrets, not the deployment'
