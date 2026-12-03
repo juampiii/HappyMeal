@@ -167,6 +167,59 @@ public class IngredientRecognizerTests
         calls.Should().Be(1);
     }
 
+    [Theory]
+    [InlineData(null, "http://recognizer:8080/recognize")]
+    [InlineData("", "http://recognizer:8080/recognize")]
+    [InlineData("   ", "http://recognizer:8080/recognize")]
+    [InlineData("http://localhost:8092", "http://localhost:8092/recognize")]
+    [InlineData("https://recognizer.test", "https://recognizer.test/recognize")]
+    public async Task RecognizeAsync_WhenBaseUrlIsBlankOrValid_ShouldCallThatAddress(
+        string? baseUrl,
+        string expectedUri)
+    {
+        // Arrange
+        Uri? requestUri = null;
+        var network = new StubNetwork((request, _) =>
+        {
+            requestUri = request.RequestUri;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""{"lines":[]}""", Encoding.UTF8, "application/json")
+            });
+        });
+
+        // Act
+        var result = await RecognizeAsync(network, baseUrl);
+
+        // Assert
+        result.IsSuccess.Should().BeTrue();
+        requestUri.Should().Be(new Uri(expectedUri));
+    }
+
+    [Theory]
+    [InlineData("recognizer")]
+    [InlineData("recognizer:8080")]
+    [InlineData("/recognizer")]
+    [InlineData("http://")]
+    [InlineData("ftp://recognizer")]
+    public async Task RecognizeAsync_WhenBaseUrlIsNotAnHttpAddress_ShouldFailAsUnavailableWithoutCalling(string baseUrl)
+    {
+        // Arrange
+        var calls = 0;
+        var network = new StubNetwork((_, _) =>
+        {
+            calls++;
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+
+        // Act
+        var result = await RecognizeAsync(network, baseUrl);
+
+        // Assert
+        AssertUnavailable(result);
+        calls.Should().Be(0);
+    }
+
     [Fact]
     public async Task RecognizeAsync_WhenNothingListens_ShouldFailAsUnavailable()
     {
