@@ -2,7 +2,11 @@ using Happymeal.Common.Validation;
 
 namespace Happymeal.Domain.Params;
 
-public sealed record IngredientParams(string Name, decimal? Quantity = null, string? Unit = null);
+public sealed record IngredientParams(
+    string Name,
+    decimal? Quantity = null,
+    string? Unit = null,
+    string? Remark = null);
 
 public sealed record RecipeParams(
     string Name,
@@ -97,6 +101,13 @@ public sealed record RecipeParams(
                         yield return failure with { PropertyName = $"{path}.Unit" };
                     }
                 }
+            }
+
+            if (ingredient.Remark?.Trim().Length > RecipeIngredient.RemarkMaxLength)
+            {
+                yield return new ValidationFailure($"{path}.Remark",
+                    $"Ingredient remark must be {RecipeIngredient.RemarkMaxLength} characters or fewer.",
+                    ValidationErrorCodes.MaxLength, new Dictionary<string, object> { ["max"] = RecipeIngredient.RemarkMaxLength });
             }
         }
     }

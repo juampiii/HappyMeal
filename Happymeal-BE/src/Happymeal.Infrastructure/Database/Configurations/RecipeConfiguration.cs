@@ -67,6 +67,8 @@ internal sealed class RecipeConfiguration : IEntityTypeConfiguration<Recipe>
                     code => UnitOfMeasure.Create(code).Value)
                 .HasColumnType("text")
                 .IsRequired(false);
+            ingredients.Property(x => x.Remark)
+                .HasMaxLength(RecipeIngredient.RemarkMaxLength);
         });
         builder.Navigation(r => r.Ingredients).UsePropertyAccessMode(PropertyAccessMode.Field);
     }
