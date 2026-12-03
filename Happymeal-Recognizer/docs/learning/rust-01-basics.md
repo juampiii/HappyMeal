@@ -495,7 +495,7 @@ Para usar lo de dentro hay que decir qué pasa si no está.
 | `x ?? other` | `x.unwrap_or(other)` |
 | `x?.Property` | `x.map(\|v\| v.property)` |
 | `if (x is { } v)` | `if let Some(v) = x` |
-| `x!` | `x.unwrap()`, que **detiene el hilo** si no hay valor |
+| `x.Value` (en un `double?`) | `x.unwrap()`, que **detiene el hilo** si no hay valor |
 
 **Ojo: el `?` de Rust no es el `?.` de C#.** `?.` sigue adelante con `null`. `?` **sale de la
 función entera** devolviendo `None` (capítulo 7).
@@ -763,9 +763,10 @@ desciende de `recognition`.
 
 **E4.1.** `"ñora"`: 5, 4, 4. `"🥕"`: 4, 1, 2.
 
-**E4.2.** `E0502`: `first` es una referencia de lectura a un elemento y `push` necesita una de
-escritura sobre todo el vector (podría cambiarlo de sitio en memoria). En C# el código
-equivalente compila y funciona, porque el GC mantiene vivo el array antiguo.
+**E4.2.** `E0502`: `first` es una referencia de lectura a un elemento que está dentro del vector,
+y `push` necesita una de escritura sobre todo el vector (podría cambiarlo de sitio en memoria y
+la referencia quedaría colgando). En C#, `var first = names[0];` no apunta al array interno de la
+lista: copia la referencia al objeto `string`. Por eso el código equivalente compila y funciona.
 
 **E4.3.** Falla `limits::tests::counts_characters_rather_than_bytes`: 20 000 `ñ` ocupan 40 000
 bytes y se rechazarían.

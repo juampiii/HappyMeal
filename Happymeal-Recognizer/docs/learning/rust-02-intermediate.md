@@ -254,9 +254,10 @@ Rust es `HashMap`).
 - Se parece: `LimitError` hace de jerarquía de excepciones propia.
 - Se diferencia: en lugar de **excepciones** hay valores de retorno. No hay mensaje ni traza
   automáticos: el error lleva lo que tú le pongas.
-- En C# `null` y una excepción son caminos que la firma no muestra. Aquí `split_number` los
-  distingue en el tipo. Primero cómo se escribiría en C#, y después la firma real
-(`src/recognition/quantity.rs`):
+- En C# la firma sí puede mostrar el posible `null` (con `?`), pero no la excepción, y un `null`
+  por sí solo no distingue "no hay número" de "el número está roto". La firma de `split_number`
+  dice las dos cosas. Primero cómo se escribiría en C#, y después la firma real
+  (`src/recognition/quantity.rs`):
 
 ```csharp
 (double Value, string Rest)? SplitNumber(string text); // null: no hay número; lanza si está roto

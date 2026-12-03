@@ -32,6 +32,8 @@ const SPELLINGS: &[(Unit, &[&str])] = &[
 #[rustfmt::skip]
 const UNKNOWN_UNITS: &[&str] = &[
     "bote", "botes", "copa", "copas", "hoja", "hojas", "loncha", "lonchas",
+    // Cubic centimetres: not a unit of the application, and not turned into "ml"
+    "c.c", "c.c.", "cc", "cc.",
     "manojo", "manojos", "paquete", "paquetes", "rama", "ramas", "ramita", "ramitas",
     "rodaja", "rodajas", "sobre", "sobres", "taza", "tazas", "trozo", "trozos",
     "vaso", "vasos",
