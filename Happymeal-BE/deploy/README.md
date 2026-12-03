@@ -37,7 +37,7 @@ con los comandos de la sección de activación.
 | Homelab → systemd | `/etc/systemd/system/homepilab-firewall.service.d/20-public-ssh.conf` | Permite conexiones IPv4 TCP nuevas al puerto **22 interno**, en `wlp4s0` y `enp5s0f1`. El router ya transforma el puerto externo 2222 en 22. |
 | Homelab → systemd | `/etc/systemd/system/docker.service.d/41-public-ssh.conf` | Reinserta las mismas dos reglas tras el `apply.py` que `docker.service.d/40-homepilab-firewall.conf` ejecuta en cada arranque de Docker. Sin él, ese `apply.py` reconstruye `HPL_INPUT` sin el ajuste `20` y el SSH público deja de responder (timeout) hasta el siguiente reinicio del firewall. Las líneas llevan `-` para que un fallo aquí no impida arrancar Docker. |
 | Homelab → sshd | `/etc/ssh/sshd_config.d/50-global-key-only.conf` | `PasswordAuthentication no` y `KbdInteractiveAuthentication no` para todos los usuarios: con el puerto 22 expuesto a internet solo se admiten claves. |
-| Homelab → copias | `/var/backups/happymeal`, retención de tres copias completadas | Permite recuperar datos anteriores a una migración; las copias se generan durante los despliegues. |
+| Homelab → copias | `/var/backups/happymeal`, retención de tres copias completadas | Permite recuperar datos anteriores a una migración; estas copias se generan durante los despliegues. Las diarias de la historia 49 son aparte y no están instaladas (ver abajo). |
 | Router (historia 42) | TCP `80` y `443` externos → `192.168.1.142`, la misma dirección reservada que usa SSH. Hecho el 30 de noviembre de 2026 | Lleva al servidor las conexiones web; Caddy necesita el 80 para demostrar el control del nombre al pedir el certificado. |
 | Homelab → systemd (historia 42) | `/etc/systemd/system/homepilab-firewall.service.d/21-public-web.conf` y `/etc/systemd/system/docker.service.d/42-public-web.conf`, con el mismo patrón que los drop-ins SSH `20` y `41`. Hecho el 30 de noviembre de 2026 | Abren los puertos 80 y 443 de forma persistente, también tras reiniciar Docker. |
 | Google Cloud (historia 42) | `https://homepilab-juampi.duckdns.org` como origen autorizado de JavaScript del cliente OAuth; pantalla de consentimiento en modo de prueba con los dos miembros del hogar como usuarios de prueba. Hecho el 30 de noviembre de 2026 | Permite el inicio de sesión de Google desde la aplicación web. En modo de prueba Google puede mostrar el aviso de «aplicación no verificada» y las autorizaciones caducan a los 7 días: hay que volver a iniciar sesión cada semana. |
@@ -66,6 +66,14 @@ el paquete `happymeal-web`, comprobar la accesibilidad externa y el certificado,
 las pruebas desde el móvil. Se describe todo en
 [Contenedor web y acceso HTTPS](#contenedor-web-y-acceso-https).
 
+**Copias programadas (historia 49), sin instalar.** El repositorio contiene una copia
+diaria de la base, con retención, copia cifrada en Google Drive y avisos con
+healthchecks.io. **Solo funcionan una vez instaladas y configuradas en el servidor**,
+lo que a 3 de diciembre de 2026 está pendiente: hasta entonces las únicas copias son
+las previas a migrar, en el propio servidor. Instalación, fallos y restauración están en
+[backups.md](backups.md); las decisiones, en el
+[ADR 0001](../../docs/adr/0001-database-backups.md).
+
 Las secciones siguientes explican cómo reproducir y mantener la instalación.
 
 ## Qué hace cada pieza
@@ -79,14 +87,20 @@ Las secciones siguientes explican cómo reproducir y mantener la instalación.
 | `happymeal-ssh-dispatch` y `happymeal-deploy.sudoers` | Homelab | Limitan la clave de Actions a una orden de despliegue concreta. |
 | `install.sh` | Sesión de administrador del homelab | Instala la configuración una vez y permite actualizarla tras revisarla. |
 | `test-deploy.sh` y `test-install.sh` | Contenedores desechables | Comprueban fallos del despliegue y la instalación de permisos. |
+| [`backup/`](backup/): `happymeal-backup`, `databases.conf`, servicio, temporizador e `install.sh` propio | Homelab, una vez instalados | Copia diaria de las bases listadas, retención, copia cifrada en Drive y aviso del resultado. Ver [backups.md](backups.md). |
+| `backup/test-backup.sh` y `backup/test-install.sh` | Contenedores desechables | Comprueban las copias programadas y su instalador. |
 
 El servidor ejecuta una copia de los scripts y del Compose instalada por `root`.
 Actions no puede sustituirlos ni ejecutar un Compose arbitrario como `root`.
 Los cambios de la aplicación solo necesitan imágenes nuevas; los cambios de
 estos scripts o de Compose requieren revisión y reinstalación por un administrador.
+Los de las copias programadas tienen su propio instalador, `backup/install.sh`:
+`install.sh` y los despliegues no los instalan ni los actualizan.
 
-Las contraseñas, datos, tres copias y estado del despliegue permanecen en el
-homelab. Duck DNS mantiene actualizado el nombre público del servidor.
+Las contraseñas, datos, tres copias previas a migrar y estado del despliegue
+permanecen en el homelab. Las copias programadas, una vez instaladas, guardan además
+copias en el servidor y las suben cifradas a Google Drive. Duck DNS mantiene
+actualizado el nombre público del servidor.
 
 ## Cómo se identifica y ejecuta un despliegue
 
@@ -173,6 +187,13 @@ router. Instala los siguientes archivos protegidos:
 | `/etc/happymeal/runtime.env` | `root`, `600`; copia del `.env` existente |
 | `/usr/local/sbin/happymeal-deploy` y `happymeal-ssh-dispatch` | `root`, `755` |
 | `/etc/sudoers.d/happymeal-deploy` | `root`, `440` |
+
+Este instalador no instala las copias programadas. `backup/install.sh` instala
+`/usr/local/sbin/happymeal-backup`, `happymeal-backup.service` y `.timer` en
+`/etc/systemd/system/` y la lista `/etc/happymeal/backup/databases.conf`; ver
+[la instalación de las copias](backups.md#instalación-en-el-servidor), que incluye
+los secretos que hay que crear aparte y los
+[propietarios y permisos](backups.md#6-comprobar-propietarios-y-permisos).
 
 El usuario de despliegue no debe poder modificar esos archivos ni sus directorios.
 No necesita pertenecer al grupo Docker. Su entrada de clave pública conserva
@@ -708,7 +729,8 @@ detener la API y se resuelve igual tras hacerlo público.
 | `/var/lib/happymeal-deploy/state/latest-run` | Última ejecución admitida y SHA, incluidos intentos fallidos. |
 | `/var/lib/happymeal-deploy/state/needs-recovery` | Bloqueo de nuevos despliegues cuando una migración o verificación falla. |
 | `/var/lib/happymeal-deploy/state/migration.log` | Salida de la última migración, legible solo por root y no impresa en CI. |
-| `/var/backups/happymeal/*.dump` | Las últimas tres copias completas verificadas de HappyMeal. |
+| `/var/backups/happymeal/*.dump` | Las últimas tres copias previas a migrar, completas y verificadas, de HappyMeal. |
+| `/var/backups/happymeal/scheduled/<nombre>/` | Copias programadas, solo si están instaladas. [Retención propia](backups.md#cómo-funciona); la del despliegue no las toca. |
 
 Antes de empezar a migrar, un fallo intenta arrancar el contenedor anterior si
 estaba en ejecución. Una vez empezadas las migraciones, cualquier fallo requiere
@@ -725,8 +747,15 @@ Volver a una imagen anterior no deshace migraciones. El administrador puede hace
 una recuperación manual deliberada; el script rechaza números de ejecución
 antiguos. Conservar ambas imágenes de cada versión en GHCR.
 
-Las copias se guardan en el mismo servidor: no protegen frente a pérdida de disco
-o del equipo. Comprobar el índice del archivo no demuestra una restauración
+Las copias previas a migrar se guardan en el mismo servidor: no protegen frente a
+pérdida de disco o del equipo. Para eso está la copia cifrada en Google Drive de las
+[copias programadas](backups.md), que **solo existe si se han instalado y configurado
+en el servidor** (pendiente a 3 de diciembre de 2026); su restauración está en
+[Restaurar desde Drive en un PC limpio](backups.md#restaurar-desde-drive-en-un-pc-limpio).
+Una vez instaladas, `needs-recovery` no las detiene: si los datos están dañados,
+[desactivar el temporizador](backups.md#bloqueo-del-despliegue).
+
+Comprobar el índice del archivo no demuestra una restauración
 correcta; ensayarla contra una base separada antes de confiar en ella.
 
 ### Ensayo de restauración en una base separada
@@ -802,6 +831,18 @@ docker run --rm --entrypoint sh -e HAPPYMEAL_DEPLOY_TEST=1 --mount "type=bind,so
 SSH y sudo reales, y simula Docker y la recarga del servicio. Comprueba permisos,
 rechazo de órdenes arbitrarias y conservación de la configuración al reinstalar.
 Las herramientas de prueba se instalan solo dentro de los contenedores temporales.
+
+El workflow también prueba las copias programadas. `backup/test-backup.sh` ejecuta el
+script real contra un PostgreSQL temporal, con Docker simulado, una carpeta local en
+lugar de Drive y avisos simulados; `backup/test-install.sh` prueba su instalador y
+las unidades de systemd, con Docker y `systemctl` simulados. Desde `Happymeal-BE`:
+
+```powershell
+docker run --rm --entrypoint bash -e HAPPYMEAL_BACKUP_TEST=1 --mount "type=bind,source=$((Get-Location).Path)/deploy/backup,target=/source,readonly" postgres:18-trixie -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq rclone curl >/dev/null && bash /source/test-backup.sh'
+docker run --rm --entrypoint bash -e HAPPYMEAL_BACKUP_TEST=1 --mount "type=bind,source=$((Get-Location).Path)/deploy/backup,target=/source,readonly" debian:trixie-slim -c 'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd >/dev/null && bash /source/test-install.sh'
+```
+
+Estas pruebas no verifican nada en el servidor real, Google Drive ni healthchecks.io.
 
 Las pruebas aisladas no sustituyen la verificación en el servidor. El primer
 despliegue real desde Actions y el ensayo de restauración en una base separada
