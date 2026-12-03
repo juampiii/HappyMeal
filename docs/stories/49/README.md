@@ -58,7 +58,7 @@ configuration and secrets are set up again by following the procedure. Household
 | A script on the server run daily by a systemd timer with `Persistent=true` | It runs after a missed hour if the server was off, and needs nothing from the application | A job inside the API or a new container: ties backups to the application or gives a container access to Docker |
 | `pg_dump -Fc` of each database, checked with `pg_restore --list` | Same format already used and restored once; it can be taken while the API is running | Copying the volume: needs PostgreSQL stopped |
 | `rclone` with a `crypt` remote over Google Drive | One tool encrypts and uploads; files downloaded from the Drive website can be decrypted with just the password, without any authorization | `restic`: built-in retention and checks, but a second tool, its own repository format and a separate server copy |
-| Same retention on both sides: newest backup of each of the last 7 days that have one, plus newest of each of the last 4 weeks that have one. Both sets can overlap, so the oldest copy is about 4 weeks old | Covers business rule 5, and never empties the folder because backups stopped | Deleting by age: after weeks of failures it would delete the last good copies |
+| Same retention on both sides: the newest backup of each of the last 7 days that have one, plus the newest of each of the 4 most recent earlier weeks (Monday to Sunday) that have one. A week with any of those 7 days does not count among the 4. With daily backups: 11 files, the oldest 28 to 34 days old | Covers business rule 5, leaves about a month to notice a mistake, and never empties the folder because backups stopped | Letting the 4 weeks overlap the 7 days: 9 files, the oldest only 15 to 21 days old. Deleting by age: after weeks of failures it would delete the last good copies |
 | Upload new files and apply retention to Drive separately; never mirror the server folder | A reinstalled or emptied server must not delete the copies in Drive | `rclone sync`: an empty server folder would empty Drive |
 | `drive.file` access with an OAuth client of its own, in a separate Google Cloud project published "In production" | The server can only touch files it created, and the authorization should not expire every 7 days; the sign-in project stays as it is | The shared `rclone` client: reported as being retired. Reusing the sign-in project: publishing it changes sign-in |
 | healthchecks.io, free plan, for the notices | An outside service also notices a server that is off or lost; the server holds no email password and sends no household data | Gmail SMTP from the server plus an Apps Script watching Drive: no new provider, but two pieces and a mail credential to maintain |
@@ -112,7 +112,7 @@ A backup that happens without anyone starting it, so at most one day of changes 
 - Write each dump to `/var/backups/happymeal/scheduled/<name>/`, readable only by root, and keep
   it only after `pg_restore --list` accepts it.
 - Take the deployment lock only while dumping.
-- Apply the retention of 7 days plus 4 weeks. A failure of one database does not stop the others,
+- Apply the retention of 7 days plus 4 earlier weeks. A failure of one database does not stop the others,
   but the run ends as failed.
 - Add tests with a real temporary PostgreSQL, covering retention and failures, to the CI workflow.
 
