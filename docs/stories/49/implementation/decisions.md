@@ -39,8 +39,10 @@ the escalation policy.
 | 32 | 2026-12-03 | Accepted theoretical limit: with two overlapping runs and later-dated copies only in Drive, one run can report success; the other and later runs fail | Needs a wrong clock and a manual overlapping run; the problem does not stay hidden | One more check | Add the check in `upload_database` | Orchestrator |
 | 33 | 2026-12-03 | The operating guide `deploy/backups.md` is written in Spanish, like the deployment guide; the ADR in English | The owner follows the guide together with `deploy/README.md` | Guide in English | Translate it | Orchestrator |
 | 34 | 2026-12-03 | The guide corrections found at installation go in a new pull request into the story branch, written by the orchestrator without a separate implementer or reviewer | Small documentation change from the owner's own report | Commit directly to the story branch, or a subagent round | Revert the commit | Orchestrator |
+| 35 | 2026-12-03 | The checks that need time (first scheduled run, upload more than 7 days after authorizing, first quarterly check) move to Task 50, child of work item 49; the story can close before they are done. The restoration of step 6 is still done before closing | The owner wants to close the story now | Keep the story open until 2026-12-11; a User Story or a Bug | Close Task 50 into this story | User |
 
 ## Deviations from the plan
 
 | Plan step | Planned | Done | Reason |
 | --- | --- | --- | --- |
+| 6 | The upload more than 7 days after authorizing is checked before closing the story | Checked later, in Task 50 | Owner decision (35) |
