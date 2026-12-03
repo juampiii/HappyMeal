@@ -49,8 +49,13 @@ expect_fail() {
   fi
 }
 reset_case success
+# Scheduled backups (deploy/backup) live in a subfolder that this retention must not touch.
+scheduled=/var/backups/happymeal/scheduled/happymeal
+install -d "$scheduled"
+for day in 1 2 3 4 5; do : > "$scheduled/2020010${day}T000000000000000.dump"; done
 for run in 1 2 3 4; do /usr/local/sbin/happymeal-deploy "$sha" "$run" >/test-output; done
-[[ $(find /var/backups/happymeal -name '*.dump' | wc -l) == 3 ]]
+[[ $(find /var/backups/happymeal -maxdepth 1 -name '*.dump' | wc -l) == 3 ]]
+[[ $(find "$scheduled" -name '*.dump' | wc -l) == 5 ]]
 [[ -f /var/lib/happymeal-deploy/state/current ]]
 [[ ! -f /var/lib/happymeal-deploy/state/needs-recovery ]]
 : > /calls

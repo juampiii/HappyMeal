@@ -63,10 +63,32 @@ if [[ $1 == -w ]]; then
 fi
 exec /usr/bin/flock "$@"
 MOCK
-chmod 755 /usr/local/bin/{docker,flock}
+# /now fixes the timestamp of the new dumps and /date-fails breaks it.
+cat > /usr/local/bin/date <<'MOCK'
+#!/bin/bash
+if [[ $* == '-u +%Y%m%dT%H%M%S%N' ]]; then
+  [[ ! -e /date-fails ]] || exit 1
+  [[ ! -e /now ]] || exec cat /now
+fi
+exec /usr/bin/date "$@"
+MOCK
+# Records whether the lock is free when a dump is removed. /rm-fails breaks the removal of
+# the dumps of the happymeal database.
+cat > /usr/local/bin/rm <<'MOCK'
+#!/bin/bash
+target=${!#}
+if [[ $target == /var/backups/happymeal/*.dump ]]; then
+  if /usr/bin/flock -n /var/lib/happymeal-deploy/state/lock true; then echo free >> /retention-seen; else echo held >> /retention-seen; fi
+  [[ ! -e /rm-fails || $target != */scheduled/happymeal/* ]] || exit 1
+fi
+exec /bin/rm "$@"
+MOCK
+chmod 755 /usr/local/bin/{docker,flock,date,rm}
 
 reset_case() {
-  rm -rf /var/lib/happymeal-deploy /var/backups/happymeal /short-wait /hanging /pwned
+  rm -rf /var/lib/happymeal-deploy /var/backups/happymeal /short-wait /hanging /pwned \
+    /now /date-fails /rm-fails
+  : > /retention-seen
   : > /calls
   : > /events
   : > /lock-seen
@@ -92,6 +114,27 @@ restored_recipe() {
   psql -U happymeal -d scratch -tA -c 'SELECT name FROM recipes'
 }
 
+# seed <database> <stamp>...: older dumps; a stamp is YYYYMMDD or YYYYMMDDTHH.
+seed() {
+  local database=$1 stamp
+  shift
+  install -d "$scheduled/$database"
+  for stamp in "$@"; do
+    [[ $stamp == *T* ]] || stamp+=T03
+    : > "$scheduled/$database/${stamp}3000000000000.dump"
+  done
+}
+# kept <database> <stamp>...: exactly these dumps and no other file remain, newest last.
+kept() {
+  local database=$1 stamp expected=''
+  shift
+  for stamp in "$@"; do
+    [[ $stamp == *T* ]] || stamp+=T03
+    expected+="${stamp}3000000000000.dump"$'\n'
+  done
+  diff <(printf '%s' "$expected") <(find "$scheduled/$database" -maxdepth 1 -type f -printf '%f\n' | sort)
+}
+
 bash -n "$script"
 reset_case
 [[ $(grep -vc '^#' /source/databases.conf) == 1 ]]
@@ -112,7 +155,9 @@ echo 'PASS: restorable root-only dump, taken under the deployment lock'
 
 reset_case
 printf '\n   # comment\n\tother \t other-postgres  happymeal other' >> "$config"
+echo 20260101T033000000000000 > /now
 run_backup
+echo 20260102T033000000000000 > /now
 run_backup
 [[ $(dumps happymeal) == 2 && $(dumps other) == 2 && $(files) == 4 ]]
 [[ $(restored_recipe other) == 'soup of other' ]]
@@ -180,9 +225,12 @@ second=$!
 wait "$first"
 wait "$second"
 [[ $(paste -sd ' ' /events) == 'start end start end' ]]
-[[ $(dumps happymeal) == 2 && $(files) == 2 ]]
+grep -q 'Backup of happymeal:' /test-output
+grep -q 'Backup of happymeal:' /test-output-second
+# Both dumps are of the same day (unless midnight passed), so retention keeps the newest.
+(( $(dumps happymeal) >= 1 && $(files) == $(dumps happymeal) ))
 for dump in "$scheduled"/happymeal/*.dump; do pg_restore --file=/dev/null "$dump"; done
-echo 'PASS: concurrent runs dump one after the other and keep both dumps complete'
+echo 'PASS: concurrent runs dump one after the other and leave complete dumps'
 
 invalid_lines=(
   '../escape happymeal-postgres happymeal happymeal'
@@ -214,3 +262,106 @@ rm "$config"
 expect_fail
 [[ ! -s /calls && ! -e /var/backups/happymeal ]]
 echo 'PASS: invalid, empty or missing database lists fail without running anything'
+
+# One backup per day across a year boundary. 2027-01-06 is a Wednesday and 2026 has 53
+# ISO weeks: the week of 2026-12-28 already holds one of the 7 days, so it adds no copy.
+reset_case
+daily=()
+for ((offset=66; offset>0; offset--)); do
+  daily+=("$(/usr/bin/date -u -d "2027-01-06 $offset days ago" +%Y%m%d)")
+done
+[[ ${daily[0]} == 20261101 && ${daily[65]} == 20270105 ]]
+seed happymeal "${daily[@]}"
+echo 20270106T033000000000000 > /now
+run_backup
+kept happymeal 20261206 20261213 20261220 20261227 \
+  20261231 20270101 20270102 20270103 20270104 20270105 20270106
+[[ $(grep -c '^Removed old backup of happymeal: ' /test-output) == 56 ]]
+[[ $(wc -l < /retention-seen) == 56 && $(sort -u /retention-seen) == free ]]
+echo 'PASS: daily backups keep 11 files across a year boundary, removed with the lock free'
+
+# Gaps and several backups per day. The 7th day is Thursday 2026-02-12: nothing else of its
+# week is kept. Weeks end on Sunday: 02-08 and 02-02 share one, 02-01 is the one before.
+reset_case
+seed happymeal 20241230 20251006 20251103 20251105 20260112T08 20260112T20 20260201 \
+  20260202 20260208 20260209 20260210 20260212T01 20260212T22 20260216 20260220 \
+  20260302 20260310 20260317T01 20260317T23 20260318T01
+echo 20260318T033000000000000 > /now
+run_backup
+kept happymeal 20251105 20260112T20 20260201 20260208 \
+  20260212T22 20260216 20260220 20260302 20260310 20260317T23 20260318
+[[ $(sort -u /retention-seen) == free ]]
+echo 'PASS: gaps, several backups per day and the week that overlaps the 7 days'
+
+# Anything that is not a dump of the script stays, whatever its date, as does everything
+# outside the folders of the listed databases.
+reset_case
+seed happymeal 20200101T01 20200101T02
+others=(
+  "$scheduled/happymeal/manual.dump"
+  "$scheduled/happymeal/20200101T000000000000000-abc.dump"
+  "$scheduled/happymeal/20200101T000000000.dump"
+  "$scheduled/happymeal/x20200101T000000000000000.dump"
+  "$scheduled/happymeal/20200101T000000000000000.dump.bak"
+  "$scheduled/happymeal/sub/20200101T000000000000000.dump"
+  "$scheduled/happymeal/sub/20200101T000000000000001.dump"
+  "$scheduled/unlisted/20200101T000000000000000.dump"
+  "$scheduled/unlisted/20200101T000000000000001.dump"
+  "$scheduled/20200101T000000000000000.dump"
+  "$scheduled/20200101T000000000000001.dump"
+  /var/backups/happymeal/20200101T000000000000000.dump
+  /var/backups/happymeal/20200101T000000000000001.dump
+)
+for file in "${others[@]}"; do
+  install -d "$(dirname "$file")"
+  : > "$file"
+done
+echo 20260318T033000000000000 > /now
+run_backup
+for file in "${others[@]}"; do [[ -f $file ]]; done
+[[ ! -e $scheduled/happymeal/20200101T013000000000000.dump ]]
+[[ -f $scheduled/happymeal/20200101T023000000000000.dump ]]
+[[ $(grep -c '^Removed old backup' /test-output) == 1 ]]
+echo 'PASS: only own dumps of the listed databases are removed'
+
+# Backups stopped long ago: age alone removes nothing, while repeated days are still reduced.
+reset_case
+echo fail > /scenario
+seed happymeal 20200101 20200102T01 20200102T02 20200103
+expect_fail
+kept happymeal 20200101 20200102T02 20200103
+[[ $(cat /retention-seen) == free ]]
+echo 'PASS: retention runs after a failed dump and never removes backups for being old'
+
+reset_case
+add_other
+seed happymeal 20200101T01 20200101T02
+seed other 20200101T01 20200101T02
+touch /rm-fails
+echo 20260318T033000000000000 > /now
+expect_fail
+grep -q 'Retention of happymeal failed' /test-output
+kept happymeal 20200101T01 20200101T02 20260318
+kept other 20200101T02 20260318
+echo 'PASS: a failed removal fails the run and does not stop other databases'
+
+# A name with the format but an impossible date: nothing of that folder is removed.
+reset_case
+add_other
+seed happymeal 20200101T01 20200101T02 20201399
+seed other 20200101T01 20200101T02
+echo 20260318T033000000000000 > /now
+expect_fail
+grep -q 'Retention of happymeal failed' /test-output
+kept happymeal 20200101T01 20200101T02 20201399 20260318
+kept other 20200101T02 20260318
+echo 'PASS: a selection that fails removes nothing and does not stop other databases'
+
+reset_case
+add_other
+touch /date-fails
+expect_fail
+grep -q 'Backup of happymeal failed' /test-output
+grep -q 'Backup of other failed' /test-output
+[[ $(files) == 0 ]]
+echo 'PASS: a failing date leaves no file and fails the run'
