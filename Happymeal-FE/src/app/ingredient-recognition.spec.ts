@@ -192,6 +192,44 @@ describe('Free-text ingredient entry', () => {
     expect(page.ingredients).toHaveLength(4);
   });
 
+  it('does not turn a quantity the browser cannot parse into no quantity', async () => {
+    const { page, ui } = await setup();
+    await ui.recognize();
+    await ui.click('[aria-label="Descartar línea 3"]');
+    // jsdom does not report bad input: a browser gives an empty value and this validity flag.
+    const input = ui.find<HTMLInputElement>('#recognized-quantity-2')!;
+    let badInput = true;
+    Object.defineProperty(input, 'validity', { get: () => ({ badInput }) });
+    await ui.click('.confirm');
+    expect(page.ingredients).toHaveLength(1);
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(ui.find('#recognized-quantity-error-2')!.textContent).toContain(
+      'Revisa «Cantidad del ingrediente 2»',
+    );
+    expect(ui.find('[role=alert]')!.textContent).toContain('estas líneas: 2.');
+    await ui.click('.confirm');
+    expect(page.ingredients).toHaveLength(1);
+    badInput = false;
+    await ui.fill('#recognized-quantity-2', '3');
+    expect(ui.find('#recognized-quantity-error-2')!.textContent!.trim()).toBe('');
+    await ui.click('.confirm');
+    expect(page.ingredients.getRawValue()[2].quantity).toBe(3);
+  });
+
+  it('counts only the lines still under review in the status message', async () => {
+    const { fixture, page, ui } = await setup();
+    const status = () => ui.find('.recognition-status')!.textContent!.trim();
+    await ui.recognize();
+    expect(status()).toBe('3 líneas para revisar. 2 necesitan atención.');
+    await ui.click('[aria-label="Descartar línea 3"]');
+    expect(status()).toBe('2 líneas para revisar. 1 necesita atención.');
+    await ui.click('[aria-label="Descartar línea 2"]');
+    expect(status()).toBe('1 línea para revisar.');
+    page.i18n.setLanguage('en');
+    await settle(fixture);
+    expect(status()).toBe('1 line to review.');
+  });
+
   it('does not let Enter in a review field submit the recipe', async () => {
     const { ui } = await setup();
     await ui.recognize();

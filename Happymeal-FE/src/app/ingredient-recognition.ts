@@ -30,10 +30,7 @@ interface ReviewLine {
   form: ReturnType<typeof createIngredientGroup>;
 }
 
-type Status =
-  | { kind: 'pending' }
-  | { kind: 'recognized'; lines: number; marked: number }
-  | { kind: 'added'; count: number };
+type Status = { kind: 'pending' } | { kind: 'recognized' } | { kind: 'added'; count: number };
 
 const markKeys: Record<string, TranslationKey> = {
   range: 'recognition.mark.range',
@@ -97,15 +94,18 @@ export class IngredientRecognition {
     switch (status?.kind) {
       case 'pending':
         return this.i18n.t('recognition.pending');
-      case 'recognized':
+      case 'recognized': {
+        const lines = this.lines() ?? [];
+        const marked = lines.filter((line) => line.mark).length;
         return [
-          this.i18n.count('recognition.found.one', 'recognition.found.other', status.lines),
-          status.marked
-            ? this.i18n.count('recognition.marked.one', 'recognition.marked.other', status.marked)
+          this.i18n.count('recognition.found.one', 'recognition.found.other', lines.length),
+          marked
+            ? this.i18n.count('recognition.marked.one', 'recognition.marked.other', marked)
             : '',
         ]
           .filter(Boolean)
           .join(' ');
+      }
       case 'added':
         return this.i18n.count('recognition.added.one', 'recognition.added.other', status.count);
       default:
@@ -139,11 +139,7 @@ export class IngredientRecognition {
       const lines = response.lines.map((line, index) => this.reviewLine(line, index + 1));
       this.confirmRejected.set(false);
       this.lines.set(lines);
-      this.statusState.set({
-        kind: 'recognized',
-        lines: lines.length,
-        marked: lines.filter((line) => line.mark).length,
-      });
+      this.statusState.set({ kind: 'recognized' });
       this.focusLater(() => this.reviewTitle());
     } catch (error) {
       if (generation !== this.generation) return;
@@ -189,7 +185,10 @@ export class IngredientRecognition {
   confirm() {
     const lines = this.lines();
     if (!lines?.length || this.excess()) return;
-    lines.forEach((line) => line.form.markAllAsTouched());
+    lines.forEach((line) => {
+      this.rejectUnreadableQuantity(line);
+      line.form.markAllAsTouched();
+    });
     const invalid = lines.find((line) => line.form.invalid);
     this.confirmRejected.set(!!invalid);
     if (invalid) {
@@ -248,6 +247,17 @@ export class IngredientRecognition {
         remark: line.remark,
       }),
     };
+  }
+
+  /**
+   * Text a number input cannot parse (such as "2-3") reaches the form as no quantity, so only
+   * the input itself can tell it apart from an empty one. Editing the field clears the error.
+   */
+  private rejectUnreadableQuantity(line: ReviewLine) {
+    const input = this.host.nativeElement.querySelector<HTMLInputElement>(
+      `#recognized-quantity-${line.number}`,
+    );
+    if (input?.validity.badInput) line.form.controls.quantity.setErrors({ badInput: true });
   }
 
   private abandonRequest() {

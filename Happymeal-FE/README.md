@@ -100,7 +100,8 @@ preview or an instance being changed by HMR. Do not stop an unrelated server to 
 
 `e2e/access.spec.ts` covers sign-in, the no-access notice and sign-out with routed API
 answers and a stubbed Google script (nothing reaches Google); `e2e/auth.ts` seeds a signed-in
-session for the other specs, which now need one because every recipe route requires it.
+session for the other specs, which now need one because every recipe route requires it. `e2e/recognition.spec.ts`
+covers the paste-and-review of free-text ingredients with a routed API.
 
 The live lifecycle suite is opt-in because it writes recipes to the configured
 backend. Start the updated backend on port 5094 with a disposable PostgreSQL
