@@ -38,6 +38,7 @@ the escalation policy.
 | 31 | 2026-12-03 | A run fails when local or Drive retention would remove the copy it has just made (wrong server clock) | Never report success without today's copy | Keep the file despite the rule | Remove the checks | Orchestrator |
 | 32 | 2026-12-03 | Accepted theoretical limit: with two overlapping runs and later-dated copies only in Drive, one run can report success; the other and later runs fail | Needs a wrong clock and a manual overlapping run; the problem does not stay hidden | One more check | Add the check in `upload_database` | Orchestrator |
 | 33 | 2026-12-03 | The operating guide `deploy/backups.md` is written in Spanish, like the deployment guide; the ADR in English | The owner follows the guide together with `deploy/README.md` | Guide in English | Translate it | Orchestrator |
+| 34 | 2026-12-03 | The guide corrections found at installation go in a new pull request into the story branch, written by the orchestrator without a separate implementer or reviewer | Small documentation change from the owner's own report | Commit directly to the story branch, or a subagent round | Revert the commit | Orchestrator |
 
 ## Deviations from the plan
 
