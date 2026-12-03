@@ -1,7 +1,7 @@
 //! Reads the quantity at the start of a line.
 
 use super::split_first_word;
-use super::units::unit_from_word;
+use super::units::{measure_from_word, unit_from_word};
 
 /// Words, and single characters, that stand for a number.
 const NUMBER_WORDS: &[(&str, f64)] = &[
@@ -171,6 +171,15 @@ fn skip_range_separator(text: &str) -> Option<&str> {
     RANGE_WORDS
         .contains(&word.to_lowercase().as_str())
         .then_some(rest)
+}
+
+/// Whether `word`, in lower case, could be telling how much.
+pub fn is_amount_word(word: &str) -> bool {
+    word.contains(char::is_numeric)
+        || number_from_word(word).is_some()
+        || UNREAD_NUMBER_WORDS.contains(&word)
+        || OPEN_ENDS.contains(&word)
+        || measure_from_word(word).is_some()
 }
 
 fn number_from_word(word: &str) -> Option<f64> {
