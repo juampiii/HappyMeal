@@ -149,7 +149,8 @@
         "report": "ad262f5: no code, test, guide or ADR findings; 1 major on operations.md completeness, fixed in the record by the orchestrator"
       },
       "pr": "https://github.com/juampiii/HappyMeal/pull/48",
-      "final_pr": "https://github.com/juampiii/HappyMeal/pull/49"
+      "final_pr": "https://github.com/juampiii/HappyMeal/pull/49",
+      "fix_prs": ["https://github.com/juampiii/HappyMeal/pull/50"]
     }
   ],
   "created": [
