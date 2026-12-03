@@ -87,19 +87,36 @@ done
 printf 'sha=%s\nprevious_image=%s\nbackup=%s\n' "$sha" "$old_image" "$backup" > "$state/current.tmp"
 mv "$state/current.tmp" "$state/current"
 rm -- "$state/needs-recovery"
-# The API is already verified and recorded; a web failure must not block later deployments.
-compose up -d --no-deps --pull never web || {
-  echo "API deployed and healthy; web failed to start for $sha; rerun the same commit to retry" >&2; exit 1;
+# The API is already verified and recorded; a web or recognizer failure must not block later
+# deployments, and neither of them prevents the other from being deployed.
+failed=false
+report_failure() {
+  echo "API deployed and healthy; $1 for $sha; rerun the same commit to retry" >&2
+  failed=true
 }
-web_ready=false
-for ((attempt=0; attempt<30; attempt++)); do
-  web_id=$(compose ps -q web) || web_id=
-  if [[ -n $web_id && $(docker inspect -f '{{.State.Health.Status}}' "$web_id") == healthy ]]; then
-    web_ready=true; break
-  fi
-  sleep 2
-done
-[[ $web_ready == true ]] || {
-  echo "API deployed and healthy; web did not become healthy for $sha; rerun the same commit to retry" >&2; exit 1;
+wait_healthy() {
+  local attempt id
+  for ((attempt=0; attempt<30; attempt++)); do
+    id=$(compose ps -q "$1") || id=
+    if [[ -n $id && $(docker inspect -f '{{.State.Health.Status}}' "$id") == healthy ]]; then
+      return 0
+    fi
+    sleep 2
+  done
+  return 1
 }
+if ! compose up -d --no-deps --pull never web; then
+  report_failure 'web failed to start'
+elif ! wait_healthy web; then
+  report_failure 'web did not become healthy'
+fi
+# The recognizer is optional: it is not even downloaded until the API no longer depends on it.
+if ! compose pull recognizer; then
+  report_failure 'recognizer image could not be pulled'
+elif ! compose up -d --no-deps --pull never recognizer; then
+  report_failure 'recognizer failed to start'
+elif ! wait_healthy recognizer; then
+  report_failure 'recognizer did not become healthy'
+fi
+[[ $failed == false ]] || exit 1
 echo "Deployment healthy: $sha"
