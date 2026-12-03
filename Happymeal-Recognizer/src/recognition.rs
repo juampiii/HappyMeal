@@ -8,7 +8,7 @@ mod units;
 use serde::Serialize;
 
 use crate::limits::MAX_LINE_LENGTH;
-use quantity::{Amount, split_quantity};
+use quantity::{Amount, split_quantity, split_second_end};
 use remarks::split_remark;
 use units::{Measure, measure_from_word};
 
@@ -109,7 +109,7 @@ fn read_parts(text: &str) -> Option<Parts<'_>> {
     let text = text.trim();
     let text = text.strip_prefix(BULLETS).unwrap_or(text).trim_start();
 
-    let (amount, rest) = split_quantity(text).ok()?;
+    let (mut amount, rest) = split_quantity(text).ok()?;
     let (measure, mut rest) = split_measure(rest, amount);
     let mut unit = match measure {
         Some(Measure::Known(unit)) => Some(unit),
@@ -122,15 +122,38 @@ fn read_parts(text: &str) -> Option<Parts<'_>> {
         unit = Some(after_vague);
         rest = after_unit;
     }
+    // "100 g o 150 g": the second end comes after the unit
+    let counted = amount != Amount::Missing || measure.is_some();
+    if counted && let Some(after_second) = split_second_end(rest).ok()? {
+        amount = Amount::Range;
+        let (second_measure, after_unit) = split_measure(after_second, amount);
+        if let Some(Measure::Known(second_unit)) = second_measure {
+            unit = unit.or(Some(second_unit));
+        }
+        rest = skip_de(after_unit);
+    }
     let (name, remark) = split_remark(rest);
 
     // "???", "200 g" or "1 1/2 kg" leave nothing that can be a name
     if !name.starts_with(char::is_alphabetic) {
         return None;
     }
-    // "una y media" or "docena y media" are amounts the rules cannot add up
-    let counted = amount != Amount::Missing || measure.is_some();
-    if counted && split_first_word(name).0.eq_ignore_ascii_case("y") {
+    // "una y media" or "una cebolla y media" are amounts the rules cannot add up
+    if counted
+        && (split_first_word(name).0.eq_ignore_ascii_case("y")
+            || ends_with_a_fraction(name)
+            || ends_with_a_fraction(rest))
+    {
+        return None;
+    }
+    // In "200 g, harina" the unit was not read, and it is not a name
+    if counted && measure_from_word(name).is_some() {
+        return None;
+    }
+    // A number left over is an amount the rules did not read: "harina 200 g", "2 x 400 g".
+    // After a quantity, a remark may have its own: "cortado en 8 trozos".
+    let unread_in_remark = amount == Amount::Missing && remark.is_some_and(has_a_number);
+    if has_a_number(name) || unread_in_remark {
         return None;
     }
 
@@ -167,10 +190,32 @@ fn split_measure(text: &str, amount: Amount) -> (Option<Measure>, &str) {
         _ => return (None, text),
     };
 
-    match split_first_word(rest) {
-        (de, name) if de.eq_ignore_ascii_case("de") => (Some(measure), name),
-        _ => (Some(measure), rest),
+    (Some(measure), skip_de(rest))
+}
+
+/// `text` without the "de" it may start with.
+fn skip_de(text: &str) -> &str {
+    match split_first_word(text) {
+        (de, rest) if de.eq_ignore_ascii_case("de") => rest,
+        _ => text,
     }
+}
+
+/// Whether `text` ends in "y medio", "y media" or "y cuarto".
+fn ends_with_a_fraction(text: &str) -> bool {
+    let text = text
+        .trim_end_matches(|c: char| !c.is_alphabetic())
+        .to_lowercase();
+
+    [" y medio", " y media", " y cuarto"]
+        .iter()
+        .any(|ending| text.ends_with(ending))
+}
+
+/// Whether a word of `text` has a number. Percentages, as in "70%", are not amounts.
+fn has_a_number(text: &str) -> bool {
+    text.split_whitespace()
+        .any(|word| word.contains(char::is_numeric) && !word.contains('%'))
 }
 
 /// The first word of `text` and what follows it, without the spaces in between.
@@ -297,6 +342,78 @@ mod tests {
         ] {
             assert_fields(text, None, None, Some("huevos"), None, Some(Mark::Range));
         }
+    }
+
+    #[test]
+    fn marks_a_range_written_after_the_unit() {
+        let cases = [
+            ("2 ó 3 dientes de ajo", Some(Unit::Diente), "ajo"),
+            (
+                "1 cucharada o dos de azúcar",
+                Some(Unit::Cucharada),
+                "azúcar",
+            ),
+            ("100 g o 150 g de azúcar", Some(Unit::G), "azúcar"),
+            ("100 g - 150 g de azúcar", Some(Unit::G), "azúcar"),
+            ("2 kg a 3 kg de patatas", Some(Unit::Kg), "patatas"),
+            ("100 g o más de azúcar", Some(Unit::G), "azúcar"),
+            ("3 o más tomates", None, "tomates"),
+            ("entre 2 y 3 huevos", None, "huevos"),
+            ("de 2 a 3 huevos", None, "huevos"),
+        ];
+
+        for (text, unit, name) in cases {
+            assert_fields(text, None, unit, Some(name), None, Some(Mark::Range));
+        }
+    }
+
+    #[test]
+    fn marks_amounts_it_would_otherwise_leave_in_the_name() {
+        for text in [
+            "1 cebolla y media",
+            "un huevo y medio",
+            "1 cebolla y media, picada",
+            "1 cebolla picada y media",
+            "2 kilos de patatas y cuarto",
+            "200 g, harina",
+            "200 g,harina",
+            "unos 200 g de harina",
+            "harina 200 g",
+            "harina, 200 g",
+            "harina (200 g)",
+            "harina ½ kg",
+            "2 x 400 g de tomate",
+            "2 huevos o 3",
+            "cien gramos de harina",
+        ] {
+            assert_fields(text, None, None, None, None, Some(Mark::NotUnderstood));
+        }
+    }
+
+    #[test]
+    fn does_not_mark_names_that_only_look_like_amounts() {
+        for name in [
+            "chocolate 70% cacao",
+            "pollo a la plancha",
+            "de la huerta",
+            "arroz y medio limón",
+        ] {
+            assert_understood(name, None, None, name);
+        }
+        assert_understood(
+            "2 filetes a la plancha",
+            Some(2.0),
+            None,
+            "filetes a la plancha",
+        );
+        assert_fields(
+            "1 pollo, cortado en 8 trozos",
+            Some(1.0),
+            None,
+            Some("pollo"),
+            Some("cortado en 8 trozos"),
+            None,
+        );
     }
 
     #[test]

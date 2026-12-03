@@ -20,8 +20,9 @@ const REMARK_PHRASES: &[&str] = &[
 /// Names that contain one of the words above, as the word before it and the word itself.
 const NAMES_WITH_REMARK_WORD: &[(&str, &str)] = &[("carne", "picada"), ("pan", "rallado")];
 
-/// Splits `text` into name and remark. The remark starts at the first comma, remark word
-/// or remark expression, and runs to the end. The first word is always part of the name.
+/// Splits `text` into name and remark. The remark starts at the first comma, parenthesis,
+/// remark word or remark expression, and runs to the end. A word or expression cannot
+/// start it if it is the first word.
 pub fn split_remark(text: &str) -> (&str, Option<&str>) {
     // Where the first word that starts a remark is, looking from the second word on
     let word_start = text
@@ -30,8 +31,9 @@ pub fn split_remark(text: &str) -> (&str, Option<&str>) {
         .map(|(at, c)| at + c.len_utf8())
         .find(|&at| starts_remark(&text[..at], &text[at..]));
 
-    // The earliest of the two, or the only one there is
-    let Some(start) = word_start.into_iter().chain(find_comma(text)).min() else {
+    // The earliest of those there are, so that nothing inside parentheses is split
+    let starts = [word_start, find_comma(text), text.find('(')];
+    let Some(start) = starts.into_iter().flatten().min() else {
         return (text, None);
     };
 
@@ -104,6 +106,8 @@ mod tests {
             ("carne picada, al gusto", "carne picada", "al gusto"),
             ("pan para servir", "pan", "para servir"),
             ("sal Al Gusto", "sal", "Al Gusto"),
+            ("tomate (muy maduro)", "tomate", "(muy maduro)"),
+            ("queso (curado, rallado)", "queso", "(curado, rallado)"),
         ];
 
         for (text, name, remark) in cases {

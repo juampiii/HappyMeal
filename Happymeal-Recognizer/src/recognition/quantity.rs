@@ -27,7 +27,23 @@ const NUMBER_WORDS: &[(&str, f64)] = &[
 const FRACTIONS: &[(char, f64)] = &[('½', 0.5), ('¼', 0.25), ('¾', 0.75)];
 
 /// Words that join the two ends of a range, as a hyphen or a dash does.
-const RANGE_WORDS: &[&str] = &["a", "o"];
+const RANGE_WORDS: &[&str] = &["a", "o", "ó"];
+
+/// Ranges that also have a word in front: "entre 2 y 3", "de 2 a 3".
+const FRAMED_RANGES: &[(&str, &str)] = &[("entre", "y"), ("de", "a")];
+
+/// What can stand for the second end of a range: "3 o más".
+const OPEN_ENDS: &[&str] = &["más", "mas"];
+
+/// Numbers written as words that the rules do not read.
+#[rustfmt::skip]
+const UNREAD_NUMBER_WORDS: &[&str] = &[
+    "trece", "catorce", "quince", "veinte", "veinticinco", "treinta", "cuarenta", "cincuenta",
+    "sesenta", "setenta", "ochenta", "noventa", "cien", "ciento", "doscientos", "doscientas",
+    "trescientos", "trescientas", "cuatrocientos", "cuatrocientas", "quinientos", "quinientas",
+    "seiscientos", "seiscientas", "setecientos", "setecientas", "ochocientos", "ochocientas",
+    "novecientos", "novecientas", "mil",
+];
 
 // Longer numbers are not kitchen quantities, and the API could not store the extreme ones
 const MAX_NUMBER_LENGTH: usize = 9;
@@ -48,17 +64,23 @@ pub struct Unreadable;
 
 /// Splits `text` into its amount and what follows.
 pub fn split_quantity(text: &str) -> Result<(Amount, &str), Unreadable> {
-    let Some((value, mut after)) = split_number(text)? else {
-        return Ok((Amount::Missing, text));
-    };
-    let mut amount = Amount::Exact(value);
-
-    if let Some(second) = skip_range_separator(after)
-        && let Some((_, after_second)) = split_number(second)?
-    {
-        amount = Amount::Range;
-        after = after_second;
+    let (first_word, _) = split_first_word(text);
+    if UNREAD_NUMBER_WORDS.contains(&first_word.to_lowercase().as_str()) {
+        return Err(Unreadable);
     }
+
+    let (amount, after) = match split_framed_range(text)? {
+        Some(after) => (Amount::Range, after),
+        None => {
+            let Some((value, after)) = split_number(text)? else {
+                return Ok((Amount::Missing, text));
+            };
+            match skip_range_separator(after).map(split_number).transpose()? {
+                Some(Some((_, after_second))) => (Amount::Range, after_second),
+                _ => (Amount::Exact(value), after),
+            }
+        }
+    };
 
     let rest = after.trim_start();
     let (word, _) = split_first_word(rest);
@@ -73,6 +95,43 @@ pub fn split_quantity(text: &str) -> Result<(Amount, &str), Unreadable> {
     }
 
     Ok((amount, rest))
+}
+
+/// What follows a range such as "entre 2 y 3", if `text` starts with one.
+fn split_framed_range(text: &str) -> Result<Option<&str>, Unreadable> {
+    let (opening, rest) = split_first_word(text);
+    let Some(&(_, joiner)) = FRAMED_RANGES
+        .iter()
+        .find(|(known, _)| opening.eq_ignore_ascii_case(known))
+    else {
+        return Ok(None);
+    };
+    let Some((_, after_first)) = split_number(rest)? else {
+        return Ok(None);
+    };
+
+    let (word, second) = split_first_word(after_first.trim_start());
+    if !word.eq_ignore_ascii_case(joiner) {
+        return Ok(None);
+    }
+
+    Ok(split_number(second)?.map(|(_, after)| after))
+}
+
+/// What follows the second end of a range written after the unit,
+/// as in "100 g o 150 g", "una cucharada o dos" or "3 o más".
+pub fn split_second_end(text: &str) -> Result<Option<&str>, Unreadable> {
+    let Some(second) = skip_range_separator(text) else {
+        return Ok(None);
+    };
+
+    let (word, rest) = split_first_word(second);
+    if OPEN_ENDS.contains(&word.to_lowercase().as_str()) {
+        return Ok(Some(rest));
+    }
+
+    let (amount, rest) = split_quantity(second)?;
+    Ok((amount != Amount::Missing).then_some(rest))
 }
 
 /// Reads the number at the start of `text`, written with digits, a fraction or a word.
@@ -211,7 +270,17 @@ mod tests {
 
     #[test]
     fn reads_ranges_without_choosing_a_number() {
-        for range in ["2-3", "2 - 3", "2–3", "2 a 3", "dos o tres", "1/2-1"] {
+        for range in [
+            "2-3",
+            "2 - 3",
+            "2–3",
+            "2 a 3",
+            "2 ó 3",
+            "dos o tres",
+            "1/2-1",
+            "entre 2 y 3",
+            "De dos a tres",
+        ] {
             let text = format!("{range} cosas");
 
             assert_eq!(
@@ -263,6 +332,8 @@ mod tests {
             "250.500",
             "dos mil",
             "2 mil",
+            "cien",
+            "Quinientos",
             "1234567890",
             "99999999999999999999999999999999999999",
         ];
