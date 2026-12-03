@@ -58,7 +58,7 @@ URLs or photos, converting units and merging repeated ingredients stay out of sc
 | HTTP with JSON, using `axum`, `tokio` and `serde` | Usual choices in Rust, easy to inspect while learning | gRPC: one more thing to learn, no benefit at this size |
 | The code lives in `Happymeal-Recognizer/` in this repository | One pull request and one deployment for the whole feature | A separate repository |
 | Claude writes the Rust code, points out what is worth learning and writes a guide in three levels (basics, intermediate, advanced) | The owner chose to learn from finished, explained code | The owner writes it, or both share it |
-| The guide is in Spanish, in `Happymeal-Recognizer/docs/learning/`, with the format of `DevFlow/docs/learning/langgraph-01-basics.md` of the `ai-tools` repository | The owner studies in Spanish and knows that format | English, as the story documents |
+| The guide is in Spanish, in `Happymeal-Recognizer/docs/learning/`, with the format of `DevFlow/docs/learning/langgraph-01-basics.md` of the `ai-tools` repository. It compares Rust with C#: what is similar and what is different | The owner studies in Spanish, knows that format and learns from what they already know of C# | English, as the story documents |
 | Repeated ingredients are allowed in every recipe | One rule, as business rule 11 asks | Only for free-text entries: the origin of each ingredient would have to be stored |
 | A new optional remark on each ingredient, also editable in the current form | Keeps the name clean for the future shopping list | Append it to the name |
 | `diente` and `lata` become units. "ramita" and others are unknown | Matches the example lines | Treat them all as unknown |
@@ -258,8 +258,12 @@ The owner learns Rust from code that is theirs and in use.
 **What we will do**
 
 - Write `rust-01-basics.md`, `rust-02-intermediate.md` and `rust-03-advanced.md` in Spanish.
-- Per chapter: theory with a .NET analogy, the real code of the service and exercises of the
+- Per chapter: theory, the comparison with C#, the real code of the service and exercises of the
   types "predict", "check" and "modify", with solutions at the end.
+- In each comparison, say both the analogy and the difference, including what Rust uses instead
+  of a C# construct: traits instead of interfaces, `Result` instead of exceptions, `Option`
+  instead of `null`, ownership instead of the garbage collector. A short C# fragment next to the
+  Rust one where it helps, and a warning where the analogy misleads.
 - Order the points of interest collected in step 2: for example ownership and borrowing,
   `Option` and `Result`, and pattern matching first; traits, error design and tests next;
   asynchronous code and the web server last. The final list follows the code that exists.
@@ -268,6 +272,7 @@ The owner learns Rust from code that is theirs and in use.
 **How we will check it is done**
 
 - Every code fragment matches the repository and every command works.
+- Every chapter states how its concept differs from C#, not only what it resembles.
 - The solutions of the "check" and "modify" exercises have been tried.
 - Owner: reads the first part and confirms the level fits.
 
