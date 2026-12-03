@@ -65,9 +65,12 @@ done
 [[ ! -e /etc/happymeal && ! -e /usr/local/sbin/happymeal-backup ]]
 echo 'PASS: a missing prerequisite changes nothing'
 
+# Neither rclone nor its configuration exist here: the installation does not need them.
+if command -v rclone >/dev/null; then exit 1; fi
 bash /source/install.sh >/tmp/install-log
 cmp /source/happymeal-backup /usr/local/sbin/happymeal-backup
 cmp /source/databases.conf "$config"
+[[ ! -e /etc/happymeal/backup/rclone.conf ]]
 [[ $(stat -c '%a %U %G' /usr/local/sbin/happymeal-backup) == '755 root root' ]]
 [[ $(stat -c '%a %U %G' /etc/happymeal) == '700 root root' ]]
 [[ $(stat -c '%a %U %G' /etc/happymeal/backup) == '700 root root' ]]
@@ -102,6 +105,9 @@ echo 'PASS: systemd accepts the units: daily persistent timer and bounded onesho
 echo 'other other-postgres happymeal other' >> "$config"
 cp "$config" /tmp/edited-list
 chmod 644 "$config"
+rclone_config=/etc/happymeal/backup/rclone.conf
+echo '# test-only' > "$rclone_config"
+chmod 644 "$rclone_config"
 echo 'test-only' > /etc/happymeal/runtime.env
 echo 'test-only' > /etc/happymeal/compose.testing.yml
 echo 'test-only' > /usr/local/sbin/happymeal-deploy
@@ -117,9 +123,10 @@ bash /source/install.sh >/tmp/install-log
 cmp /tmp/edited-list "$config"
 [[ $(stat -c '%a %U %G' "$config") == '600 root root' ]]
 cmp /source/happymeal-backup /usr/local/sbin/happymeal-backup
+[[ $(cat "$rclone_config") == '# test-only' && $(stat -c '%a %U %G' "$rclone_config") == '600 root root' ]]
 deployment_files > /tmp/deployment-after
 diff /tmp/deployment-before /tmp/deployment-after
 [[ $(wc -l < /tmp/systemctl-calls) == 3 ]]
 # The only Docker call the installer ever makes is the read-only check.
 [[ $(sort -u /tmp/docker-calls) == 'inspect -f {{.State.Running}} happymeal-postgres' ]]
-echo 'PASS: repeated installation keeps an edited database list and does not touch the deployment'
+echo 'PASS: repeated installation keeps the edited list and rclone configuration, not the deployment'
