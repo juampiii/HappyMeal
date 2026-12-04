@@ -404,7 +404,7 @@ Open:
 - Owner: read the rewritten guides and say whether the level fits.
 - Owner: edit the description of epic 33 in Azure DevOps, which still excludes the Rust service
   (a comment records the change, see
-  [tracker updates](implementation/tracker-updates.md)), and choose the state of work item 37.
+  [tracker updates](implementation/tracker-updates.md)).
 
 Known limits of the recognizer: some doubtful wordings keep a quantity without a mark ("y un
 cuarto", "o menos", an alternative inside a remark, "3/4 de un litro", "3/4 del litro"); a

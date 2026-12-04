@@ -544,12 +544,11 @@
     },
     {
       "kind": "worktree and branch",
-      "name": "37-close, docs/37-phone-validation",
+      "name": "37-close, docs/37-closed-state",
       "location": "C:/Repos/HappyMeal-worktrees/37-close",
       "how_to_remove": "git worktree remove; git branch -d",
       "cleanup": "auto",
-      "status": "kept",
-      "reason": "until the pull request with the phone validation is merged"
+      "status": "removed"
     }
   ],
   "queue": [],
@@ -604,16 +603,17 @@
       "tracker_written": [
         "comment on 37",
         "comment on 39",
-        "comment on epic 33"
+        "comment on epic 33",
+        "work item 37 state: Closed"
       ],
-      "tracker_note": "written on 2026-12-04 after the owner reconnected the connector; no state changed"
+      "tracker_note": "written on 2026-12-04 after the owner reconnected the connector"
     },
     "clean": {
       "date": "2026-12-04",
-      "status": "local and remote resources removed, except the closing worktree and kept images"
+      "status": "local and remote resources removed, except kept images"
     }
   },
-  "phase": "wrap-up",
+  "phase": "closed",
   "updated": "2026-12-04",
   "integration": {
     "date": "2026-12-03",
