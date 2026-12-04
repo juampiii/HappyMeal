@@ -1,7 +1,7 @@
 # Tracker updates · 37 · Enter ingredients as free text
 
-Comments written in Azure DevOps on 2026-12-04, at the owner's request. No state, description
-or link was changed.
+Comments written in Azure DevOps on 2026-12-04, at the owner's request. Work item 37 was then
+moved to Closed. No description or link was changed.
 
 ## Work item 37: comment
 
