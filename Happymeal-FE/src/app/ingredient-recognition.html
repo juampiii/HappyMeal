@@ -1,0 +1,180 @@
+<section class="recognition" aria-labelledby="recognition-title">
+  <h3 id="recognition-title" #title tabindex="-1">{{ i18n.t('recognition.title') }}</h3>
+  <p class="muted recognition-status" role="status">{{ status() }}</p>
+  @if (lines(); as review) {
+    <div (keydown.enter)="keepRecipeUnsaved($event)">
+      <h4 id="recognition-review-title" #reviewTitle tabindex="-1">
+        {{ i18n.t('recognition.reviewTitle') }}
+      </h4>
+      <p class="muted">{{ i18n.t('recognition.reviewHelp') }}</p>
+      <ol class="recognized-lines" aria-labelledby="recognition-review-title">
+        @for (line of review; track line) {
+          <li class="recognized-line" [class.marked]="line.mark" [attr.data-line]="line.number">
+            <div
+              role="group"
+              [attr.aria-labelledby]="'recognized-title-' + line.number"
+              [attr.aria-describedby]="
+                'recognized-original-' +
+                line.number +
+                (line.mark ? ' recognized-mark-' + line.number : '')
+              "
+            >
+              <p class="line-title" [id]="'recognized-title-' + line.number">
+                {{ i18n.t('recognition.line', { index: i18n.number(line.number) }) }}
+              </p>
+              <p class="original" [id]="'recognized-original-' + line.number">{{ line.text }}</p>
+              @if (line.mark) {
+                <p class="mark-reason" [id]="'recognized-mark-' + line.number">
+                  {{ markReason(line.mark) }}
+                </p>
+              }
+              <div class="ingredient-row" [formGroup]="line.form">
+                <div class="form-field">
+                  <label [for]="'recognized-name-' + line.number">{{
+                    i18n.t('field.ingredientInput')
+                  }}</label>
+                  <input
+                    [id]="'recognized-name-' + line.number"
+                    formControlName="name"
+                    [maxlength]="limits.ingredientName"
+                    required
+                    [attr.aria-describedby]="'recognized-name-error-' + line.number"
+                    [attr.aria-invalid]="fieldInvalid(line.form.controls.name)"
+                  />
+                  <app-field-error
+                    [id]="'recognized-name-error-' + line.number"
+                    [control]="line.form.controls.name"
+                    [path]="fieldPath(line, 'name')"
+                  />
+                </div>
+                <div class="form-field">
+                  <label [for]="'recognized-quantity-' + line.number">{{
+                    i18n.t('field.quantity')
+                  }}</label>
+                  <input
+                    [id]="'recognized-quantity-' + line.number"
+                    type="number"
+                    step="any"
+                    min="0"
+                    formControlName="quantity"
+                    [attr.aria-describedby]="'recognized-quantity-error-' + line.number"
+                    [attr.aria-invalid]="fieldInvalid(line.form.controls.quantity)"
+                  />
+                  <app-field-error
+                    [id]="'recognized-quantity-error-' + line.number"
+                    [control]="line.form.controls.quantity"
+                    [path]="fieldPath(line, 'quantity')"
+                  />
+                </div>
+                <div class="form-field">
+                  <label [for]="'recognized-unit-' + line.number">{{ i18n.t('field.unit') }}</label>
+                  <select [id]="'recognized-unit-' + line.number" formControlName="unit">
+                    <option value="">{{ i18n.t('recipe.noUnit') }}</option>
+                    @for (unit of units; track unit.code) {
+                      <option [value]="unit.code">{{ i18n.t(unit.labelKey) }}</option>
+                    }
+                  </select>
+                </div>
+                <div class="form-field remark-field">
+                  <label [for]="'recognized-remark-' + line.number">{{
+                    i18n.t('field.remark')
+                  }}</label>
+                  <input
+                    [id]="'recognized-remark-' + line.number"
+                    formControlName="remark"
+                    [maxlength]="limits.ingredientRemark"
+                    [attr.aria-describedby]="'recognized-remark-error-' + line.number"
+                    [attr.aria-invalid]="fieldInvalid(line.form.controls.remark)"
+                  />
+                  <app-field-error
+                    [id]="'recognized-remark-error-' + line.number"
+                    [control]="line.form.controls.remark"
+                    [path]="fieldPath(line, 'remark')"
+                  />
+                </div>
+                <button
+                  type="button"
+                  class="remove"
+                  [attr.aria-label]="
+                    i18n.t('recognition.discardLine', { index: i18n.number(line.number) })
+                  "
+                  (click)="discard(line)"
+                >
+                  {{ i18n.t('recognition.discard') }}
+                </button>
+              </div>
+            </div>
+          </li>
+        }
+      </ol>
+      @if (!review.length) {
+        <p>{{ i18n.t('recognition.allDiscarded') }}</p>
+      }
+      @if (excess()) {
+        <p id="recognition-limit" class="notice error" role="alert">
+          {{
+            i18n.t('recognition.limit', {
+              max: i18n.number(limits.ingredients),
+              room: i18n.number(room()),
+              excess: i18n.number(excess()),
+            })
+          }}
+        </p>
+      }
+      @if (rejectedLines(); as numbers) {
+        <p class="notice error" role="alert">
+          {{ i18n.t('recognition.incomplete', { lines: numbers }) }}
+        </p>
+      }
+      <div class="actions">
+        <button
+          type="button"
+          class="confirm"
+          [disabled]="!review.length || excess() > 0"
+          [attr.aria-describedby]="excess() ? 'recognition-limit' : null"
+          (click)="confirm()"
+        >
+          {{ i18n.count('recognition.confirm.one', 'recognition.confirm.other', review.length) }}
+        </button>
+        <button type="button" class="quiet cancel" (click)="cancel()">
+          {{ i18n.t('action.cancel') }}
+        </button>
+      </div>
+    </div>
+  } @else {
+    <div class="form-field">
+      <label for="recognition-text">{{ i18n.t('field.recognitionText') }}</label>
+      <textarea
+        id="recognition-text"
+        #textBox
+        rows="5"
+        [formControl]="text"
+        [placeholder]="i18n.t('recognition.placeholder')"
+        aria-describedby="recognition-help recognition-error"
+        [attr.aria-invalid]="textInvalid()"
+      ></textarea>
+      <small id="recognition-help">{{ i18n.t('recognition.help') }}</small>
+    </div>
+    <div id="recognition-error">
+      @if (error()) {
+        <p class="notice error" role="alert">{{ error() }}</p>
+      }
+    </div>
+    <div class="actions">
+      <button
+        type="button"
+        class="secondary recognize"
+        #recognizeButton
+        [disabled]="pending() || !text.value.trim()"
+        (click)="recognize()"
+      >
+        {{ i18n.t(pending() ? 'recognition.pending' : 'recognition.action') }}
+      </button>
+      @if (pending()) {
+        <button type="button" class="quiet cancel" (click)="cancel()">
+          {{ i18n.t('action.cancel') }}
+        </button>
+      }
+    </div>
+  }
+</section>

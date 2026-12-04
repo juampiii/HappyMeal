@@ -50,6 +50,21 @@ public sealed class RecipesController(ISender sender) : ControllerBase
         return this.ToActionResult(result, dto => CreatedAtAction(nameof(GetByIdAsync), new { id = dto.Id }, dto));
     }
 
+    /// <summary>Recognizes one ingredient per line of a free text. Stores nothing.</summary>
+    [HttpPost("ingredients/recognition")]
+    [ProducesResponseType<IngredientRecognitionDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status503ServiceUnavailable)]
+    public async Task<IActionResult> RecognizeIngredientsAsync(
+        [FromBody] RecognizeIngredientsRequestDto request,
+        CancellationToken cancellationToken)
+    {
+        var query = RecipeMapper.MapToQuery(request);
+        var result = await sender.SendAsync(query, cancellationToken);
+
+        return this.ToActionResult(result);
+    }
+
     [HttpPut("{id:guid}")]
     [ProducesResponseType<RecipeDto>(StatusCodes.Status200OK)]
     [ProducesResponseType<ValidationProblemDetails>(StatusCodes.Status400BadRequest)]

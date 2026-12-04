@@ -12,9 +12,11 @@ public sealed record UnitOfMeasure
     public static UnitOfMeasure Unit { get; } = new("ud");
     public static UnitOfMeasure Teaspoon { get; } = new("cucharadita");
     public static UnitOfMeasure Tablespoon { get; } = new("cucharada");
+    public static UnitOfMeasure Clove { get; } = new("diente");
+    public static UnitOfMeasure Can { get; } = new("lata");
 
     private static readonly IReadOnlyDictionary<string, UnitOfMeasure> SupportedUnits =
-        new[] { Gram, Kilogram, Millilitre, Litre, Unit, Teaspoon, Tablespoon }
+        new[] { Gram, Kilogram, Millilitre, Litre, Unit, Teaspoon, Tablespoon, Clove, Can }
             .ToDictionary(unit => unit.Code, StringComparer.Ordinal);
 
     public string Code { get; }

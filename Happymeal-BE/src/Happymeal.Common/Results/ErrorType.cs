@@ -21,5 +21,8 @@ public enum ErrorType
     Unauthorized,
 
     /// <summary>The caller is authenticated but is not allowed to perform the operation.</summary>
-    Forbidden
+    Forbidden,
+
+    /// <summary>Something the operation depends on cannot serve it now. The caller can retry later.</summary>
+    Unavailable
 }

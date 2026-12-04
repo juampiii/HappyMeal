@@ -9,7 +9,7 @@ const draft = {
   id: 'example',
   name: 'Sopa de casa',
   description: null,
-  ingredients: [{ name: 'Sal', quantity: 1, unit: 'g' }],
+  ingredients: [{ name: 'Sal', quantity: 1, unit: 'g', remark: null }],
   steps: ['Mezclar'],
   tags: [],
   servings: null,
@@ -207,7 +207,7 @@ test('switches language immediately and remembers it after reload', async ({ pag
 
 test('retranslates coded errors without losing form input or changing unit codes', async ({
   page,
-}) => {
+}, testInfo) => {
   const submitted: Record<string, unknown>[] = [];
   await page.route('**/api/recipes', async (route) => {
     if (route.request().method() === 'GET') return route.fulfill({ json: [] });
@@ -231,6 +231,7 @@ test('retranslates coded errors without losing form input or changing unit codes
   await page.getByRole('textbox', { name: 'Ingrediente', exact: true }).fill('Sal al gusto');
   await page.getByRole('spinbutton', { name: 'Cantidad', exact: true }).fill('0.5');
   await page.getByRole('combobox', { name: 'Unidad', exact: true }).selectOption('cucharada');
+  await page.getByRole('textbox', { name: 'Observación', exact: true }).fill('molida');
   await page.getByRole('button', { name: 'Guardar borrador' }).click();
   await expect(page.locator('#tags-error')).toContainText('5 caracteres');
   await page.getByRole('combobox', { name: 'Idioma' }).selectOption('en');
@@ -244,14 +245,19 @@ test('retranslates coded errors without losing form input or changing unit codes
     'Sal al gusto',
   );
   await expect(page.getByRole('combobox', { name: 'Unit', exact: true })).toHaveValue('cucharada');
+  await expect(page.getByRole('textbox', { name: 'Remark', exact: true })).toHaveValue('molida');
   await expect(page.getByRole('option', { name: 'tablespoons', exact: true })).toHaveAttribute(
     'value',
     'cucharada',
   );
   expect(submitted).toHaveLength(1);
   expect(submitted[0]['ingredients']).toEqual([
-    { name: 'Sal al gusto', quantity: 0.5, unit: 'cucharada' },
+    { name: 'Sal al gusto', quantity: 0.5, unit: 'cucharada', remark: 'molida' },
   ]);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(
+    true,
+  );
+  await page.screenshot({ path: testInfo.outputPath('ingredient-form.png'), fullPage: true });
   await expect(page.locator('body')).not.toContainText('INTERNAL SERVER MESSAGE');
 });
 
@@ -262,7 +268,10 @@ test('localizes a published detail while preserving user content', async ({ page
         id: 'example',
         name: 'Tortilla de casa',
         description: 'Como la de mi abuela',
-        ingredients: [{ name: 'Sal al gusto', quantity: 0.5, unit: 'cucharada' }],
+        ingredients: [
+          { name: 'Sal al gusto', quantity: 0.5, unit: 'cucharada', remark: null },
+          { name: 'ajo', quantity: 2, unit: 'diente', remark: 'x'.repeat(200) },
+        ],
         steps: ['Mezclar despacio'],
         tags: ['rápida'],
         servings: 2,
@@ -277,6 +286,7 @@ test('localizes a published detail while preserving user content', async ({ page
   await expect(page.locator('.ingredients')).toContainText('0,5 cucharadas');
   await page.getByRole('combobox', { name: 'Idioma' }).selectOption('en');
   await expect(page.locator('.ingredients')).toContainText('0.5 tablespoons');
+  await expect(page.locator('.ingredients')).toContainText('2 cloves');
   await expect(page.locator('.recipe-meta')).toContainText('2 servings');
   await expect(page.getByRole('heading', { name: 'Tortilla de casa' })).toBeVisible();
   await expect(page.locator('.steps')).toContainText('Mezclar despacio');
