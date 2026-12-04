@@ -180,11 +180,19 @@ Antes de instalar, revisar los archivos y confirmar:
 Conservar el proyecto y el volumen actuales. No usar `down -v`, cambiar el nombre
 del proyecto ni inicializar una base de reemplazo para instalar la automatización.
 
+El servidor solo admite claves, así que `ssh` y `scp` indican tu clave personal; sin ella
+responden `Permission denied (publickey)`. Para abrir la sesión del servidor (y después
+`sudo -i` para ser root):
+
+```powershell
+ssh -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" juampi@192.168.1.142
+```
+
 Desde **PowerShell en el ordenador**, empaquetar y transferir los archivos:
 
 ```powershell
 tar -czf "$env:TEMP\happymeal-deploy-setup.tgz" -C C:\Repos\HappyMeal\Happymeal-BE deploy
-scp "$env:TEMP\happymeal-deploy-setup.tgz" juampi@192.168.1.142:/home/juampi/
+scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" juampi@192.168.1.142:/home/juampi/
 ```
 
 Desde la **sesión SSH del servidor como root**:
@@ -472,7 +480,7 @@ sesión en la aplicación web y dejar esa sesión abierta para comprobarla al fi
    ```powershell
    git -C C:\Repos\HappyMeal fetch origin
    git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-deploy-setup.tgz" "origin/feature/45-multi-service-household-auth:Happymeal-BE" deploy
-   scp "$env:TEMP\happymeal-deploy-setup.tgz" juampi@192.168.1.142:/home/juampi/
+   scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" juampi@192.168.1.142:/home/juampi/
    ```
 
    En el servidor, como root:
@@ -785,7 +793,7 @@ Desde **PowerShell en el ordenador**:
 ```powershell
 git -C C:\Repos\HappyMeal fetch origin
 git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-deploy-setup.tgz" "origin/feature/37-free-text-ingredients:Happymeal-BE" deploy
-scp "$env:TEMP\happymeal-deploy-setup.tgz" juampi@192.168.1.142:/home/juampi/
+scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" juampi@192.168.1.142:/home/juampi/
 ```
 
 En el servidor, como root:
