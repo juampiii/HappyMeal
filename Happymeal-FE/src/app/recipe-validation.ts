@@ -4,6 +4,7 @@ export const recipeLimits = {
   name: 200,
   description: 2000,
   ingredientName: 200,
+  ingredientRemark: 200,
   step: 2000,
   tag: 50,
   ingredients: 100,
