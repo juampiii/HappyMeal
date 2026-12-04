@@ -1,0 +1,12 @@
+{
+  "tracker": { "type": "azure-devops", "organization": "your-organization", "project": "HappyMeal", "tokenEnv": "WORKFLOW_ADO_TOKEN" },
+  "verify": {
+    "workflow": "testing.yml",
+    "job": "deploy",
+    "baseUrl": "https://your-application.example",
+    "checks": [
+      { "path": "/", "status": 200 },
+      { "path": "/api/recipes", "status": 401 }
+    ]
+  }
+}
