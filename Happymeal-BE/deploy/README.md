@@ -56,11 +56,12 @@ ejecutar `apply.py` sin los ajustes `20` y `41`; reaplicar con
 `systemctl restart homepilab-firewall.service`. Esta combinación se verificó con
 un reinicio completo del servidor y un despliegue posterior desde Actions.
 
-**Reconocedor de ingredientes (historia 37).** El repositorio añade una cuarta imagen,
-`happymeal-recognizer`, y un cuarto contenedor desplegado, `recognizer`. Este documento
-no acredita que nada de ello esté hecho en el servidor ni en GHCR: antes de la fusión
-final hay que reinstalar con `install.sh` y, tras la primera publicación, hacer público
-el paquete. Ver [Reconocedor de ingredientes](#reconocedor-de-ingredientes).
+**Reconocedor de ingredientes (historia 37), desplegado.** El **4 de diciembre de 2026** se
+reinstaló con `install.sh` y el despliegue
+([ejecución 47331152064](https://github.com/juampiii/HappyMeal/actions/runs/47331152064))
+terminó con `Deployment healthy`, con el contenedor `recognizer` sano, 64 MB de límite y sin
+puertos publicados. El paquete `happymeal-recognizer` se pudo descargar sin cambiar su
+visibilidad. Ver [Reconocedor de ingredientes](#reconocedor-de-ingredientes).
 
 **Contenedor web (historia 42), configuración parcial.** Todo lo de esta
 sección y de las siguientes se refiere a la API; el contenedor web añade un tercer
@@ -276,7 +277,7 @@ y `happymeal-migrate`. Los paquetes nuevos de GHCR pueden ser privados aunque el
 repositorio sea público. Comprobar su descarga anónima antes de continuar. El
 paquete `happymeal-web` se trata igual, pero solo existe tras la primera
 publicación: ver [Contenedor web y acceso HTTPS](#contenedor-web-y-acceso-https).
-Lo mismo ocurre con `happymeal-recognizer`: ver
+Sobre `happymeal-recognizer`, ver
 [Paquete `happymeal-recognizer` público](#paquete-happymeal-recognizer-público).
 
 ## 3. Configurar acceso externo y secretos
@@ -776,22 +777,17 @@ variables ni secretos nuevos en `runtime.env` ni en GitHub. Ni `api` ni `web` de
   `needs-recovery`. El script termina igualmente con estado 1, el job `deploy` queda en
   rojo y no se imprime `Deployment healthy`.
 
-### Reinstalar antes de la fusión final
+### Reinstalar los archivos del servidor
 
-**Pendiente de hacer en el servidor.** `compose.testing.yml` y `happymeal-deploy` solo
-cambian con `install.sh`. Hacerlo **justo antes de la fusión final de la historia en
-`develop`**, cuando la rama `feature/37-free-text-ingredients` esté subida con todos sus
-cambios, incluidos los de despliegue. Con la configuración antigua los despliegues
-funcionan como antes y no arranca ningún reconocedor. Con la nueva, desplegar un commit
-sin imagen publicada del reconocedor termina en rojo con
-`recognizer image could not be pulled`, aunque la API y la web quedan desplegadas: por
-eso, entre la reinstalación y la fusión no lanzar otros despliegues.
+**Hecho el 4 de diciembre de 2026.** `compose.testing.yml` y `happymeal-deploy` solo cambian con
+`install.sh`; hay que repetirlo cuando cambien en el repositorio. Con la configuración anterior a
+la historia 37 los despliegues no arrancan ningún reconocedor.
 
 Desde **PowerShell en el ordenador**:
 
 ```powershell
 git -C C:\Repos\HappyMeal fetch origin
-git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-deploy-setup.tgz" "origin/feature/37-free-text-ingredients:Happymeal-BE" deploy
+git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-deploy-setup.tgz" "origin/develop:Happymeal-BE" deploy
 scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" juampi@192.168.1.142:/home/juampi/
 ```
 
@@ -809,18 +805,17 @@ Reinstalar no despliega ni reinicia ningún contenedor.
 
 ### Paquete `happymeal-recognizer` público
 
-El paquete solo existe tras la primera publicación, que ocurre en la ejecución de
-`develop` de la fusión final. Es de esperar que el despliegue de esa ejecución termine
-con `recognizer image could not be pulled`, con la API y la web ya desplegadas. El
-propietario, en GitHub > perfil > Packages > `happymeal-recognizer` > Package settings,
-lo cambia a **Public**. Comprobar la descarga sin iniciar sesión en GHCR:
+En la primera publicación (4 de diciembre de 2026) el servidor pudo descargar la imagen sin
+cambiar nada en GitHub. Si un despliegue termina con `recognizer image could not be pulled`,
+comprobar la descarga sin iniciar sesión en GHCR:
 
 ```bash
 docker manifest inspect ghcr.io/juampiii/happymeal-recognizer:sha-<commit>
 ```
 
-Después, usar **Re-run all jobs** en esa misma ejecución: debe terminar con
-`Deployment healthy: <commit>`.
+Si falla, en GitHub > perfil > Packages > `happymeal-recognizer` > Package settings, cambiarlo a
+**Public** y usar **Re-run all jobs** en esa misma ejecución. La API y la web quedan desplegadas
+entretanto.
 
 ### Comprobar el reconocedor
 

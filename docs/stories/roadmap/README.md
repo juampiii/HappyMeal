@@ -17,6 +17,15 @@ will be refined individually before technical planning.
 
 ## Current revision · 2026-11-26
 
+**Update 2026-12-04 ([#37](../37/README.md)).** Delivery B is deployed. The recognizer was built
+directly as a rule-based Rust service, with no .NET baseline, so step 4 and step 12 of the
+baseline are joined in part, and the Rust recognizer is no longer outside the delivered work.
+Delivered: free-text recognition of quantity, unit, name and remark with review before saving,
+30 example lines as its evaluation set (30 of 30), and its container in `testing`. Remaining of
+step 4: the ingredient catalog with synonyms and store sections, and a larger evaluation set
+(50 to 100 lines). Remaining of step 12: the optional low-confidence fallback with a local model
+and a review queue.
+
 **Update 2026-12-02 ([#45](../45/README.md)).** Household membership is not replicated through
 `HouseholdMembershipChanged`: the session token carries `household_id`, and a service checks it
 with the public key it reads from the API. Replication can be added later if a service needs the

@@ -3,8 +3,8 @@
 **Issue:** [#37](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/37) · refined story: [story.en.md](story.en.md) · [example lines](ingredient-examples.md)
 **Plan date:** 2026-12-03
 **Plan status:** Agreed (2026-12-03)
-**Story status:** Not started
-**Last review:** 2026-12-03
+**Story status:** Delivered, partly verified (see section 6)
+**Last review:** 2026-12-04
 **Origin:** Plan made before the work
 
 ## 1. Objective
@@ -305,11 +305,141 @@ which excludes the Rust service, is left to the owner.
 
 ## 6. Closing the story
 
-Pending until the end. The original plan is preserved in the sections above.
+The original plan stays in the sections above.
+
+### Final result
+
+Delivered on 2026-12-04. A household member types or pastes one ingredient per line in the
+recipe editor, sees how each line was understood, corrects or discards it and adds the rest to
+the recipe. The lines are read by a rule-based service in Rust that runs in the homelab next to
+the API. Recipes now keep an optional remark per ingredient, accept repeated names and have the
+units `diente` and `lata`.
+
+The story is **partly verified**: the owner tried it from a browser, not stating a phone, and
+left a thorough test with real household lines for later.
+
+Pull requests: [#52](https://github.com/juampiii/HappyMeal/pull/52),
+[#53](https://github.com/juampiii/HappyMeal/pull/53) and
+[#54](https://github.com/juampiii/HappyMeal/pull/54) (refinement and plan),
+[#55](https://github.com/juampiii/HappyMeal/pull/55) (recognizer and guides),
+[#56](https://github.com/juampiii/HappyMeal/pull/56) (API),
+[#57](https://github.com/juampiii/HappyMeal/pull/57) (web) and
+[#58](https://github.com/juampiii/HappyMeal/pull/58) (delivery), into the story branch;
+[#59](https://github.com/juampiii/HappyMeal/pull/59) and
+[#60](https://github.com/juampiii/HappyMeal/pull/60) into `develop`.
+
+The deployment needed two merges. The run of #59
+([47326070565](https://github.com/juampiii/HappyMeal/actions/runs/47326070565)) failed in a
+browser test that read the editor before it was drawn again, so nothing was published or
+deployed. #60 fixed the test, and its run
+([47331152064](https://github.com/juampiii/HappyMeal/actions/runs/47331152064)) ended with
+`Deployment healthy` for commit `3a645a9`. No manual recovery was needed.
+
+### Changes from the original plan
+
+| Plan step | Planned | Done | Reason |
+| --- | --- | --- | --- |
+| 6 | Guides with the format of `DevFlow/docs/learning/langgraph-01-basics.md` | Rewritten with a template the owner approved: the idea without code, the comparison with C#, a minimal example, the repository code, a summary and exercises, after an opening chapter on reading Rust | The first version was too abrupt for a first contact with Rust |
+
+The new `happymeal-recognizer` package did not have to be made public by hand: the first
+deployment that published it could already pull it, so the expected failed run did not happen.
+Other choices the plan left open are in
+[implementation/decisions.md](implementation/decisions.md).
+
+### Validation performed
+
+Verified before the merge, locally and in CI:
+
+- Backend build with code style, 220 unit and 134 integration tests; recognizer format, `clippy`
+  and tests, with 30 of 30 example lines fully correct; frontend format check, 127 unit tests,
+  build and browser tests on desktop and mobile widths (44 passed, 6 skipped); deployment script
+  and installer tests; CI of #59 and #60.
+- The four parts run together with the real recognizer and database: recognition, request
+  limits, a request without a session, repeated names, remark, `diente`, `lata`, publishing, and
+  the recognizer stopped (`503 recognition.unavailable`, the typed text kept, recipes still
+  saved).
+- Guides: repository fragments match the code; minimal examples and exercise solutions run on
+  Linux containers.
+
+Verified on the server and after the deployment:
+
+- `install.sh` ended with `Installed.` before the merge, and the installed Compose and script
+  include the recognizer.
+- Deploy log: `Deployment healthy: 3a645a946f9f785f1654ce0ca783f0fcbb9e2319`.
+- Read-only requests: `/` 200; `/api/recipes` and the recognition endpoint without a session 401.
+- `happymeal-recognizer-1` is `healthy`, with a 64 MB limit and no published port.
+
+Reported by the owner on 2026-12-04:
+
+- Recognition works very well from a browser and reads the lines fairly well.
+- The recognizer answers very fast, perhaps in about 20 ms (an impression, not a measurement).
+
+Acceptance criteria of the [refined story](story.en.md):
+
+| Criterion | Status |
+| --- | --- |
+| Each typed line shows quantity, unit, name and remark | Verified locally; reported by the owner on the deployment |
+| "200 g de harina" and "sal al gusto" are read as described | Verified locally |
+| Quantities as digits, decimals, fractions and words | Verified by the recognizer tests |
+| Corrected, discarded and confirmed lines give exactly the kept ingredients, without changing existing ones | Verified by browser tests and the local run |
+| At least 80% of the 30 examples fully correct | Verified: 30 of 30 |
+| A failure is reported, the text is kept and the member can retry or type by hand | Verified locally; not tried on the deployment |
+| Doubtful lines are marked, kept and can be completed; no line disappears | Verified by tests, with the exceptions listed below |
+| Ranges and vague amounts are marked without a made-up number | Verified by tests, with the exceptions listed below |
+| An unknown unit is marked and can be chosen or left empty | Verified by tests |
+| Repeated ingredients are separate entries | Verified locally |
+| Leaving without confirming adds nothing | Verified by browser tests |
+
+Not verified: use from a phone, existing recipes looked at after the migration, the failure case
+on the deployment, the host installation of Rust on Windows described in the guides, and the
+recovery to an older API image.
+
+### Pending work and limitations
+
+Open:
+
+- Try more real household lines, from the phone, and write down the ones read badly.
+- Try the failure case on the deployment (`docker stop happymeal-recognizer-1`, then `start`).
+- Owner: read the rewritten guides and say whether the level fits.
+- Owner: update epic 33 in Azure DevOps, which excludes the Rust service
+  ([texts to paste](implementation/tracker-updates.md)).
+
+Known limits of the recognizer: some doubtful wordings keep a quantity without a mark ("y un
+cuarto", "o menos", an alternative inside a remark, "3/4 de un litro", "3/4 del litro"); a
+dangling "o" can remain before a remark; "cucharada sopera" and "cucharada colmada" leave the
+qualifier in the name; "un buen puñado" is not marked; some clear lines are marked; the service
+also accepts a JSON array as request body.
+
+Known limits elsewhere: discarding a line moves the focus to the review title; Shift+Enter or
+Ctrl+Enter in a review field can save the recipe; a review left open is dropped on "Save"; a
+line-count mismatch from the recognizer is not logged; part of one leave-page browser test
+cannot fail, because it reloads the page; once a recipe uses `diente` or `lata`, an older API
+image cannot read it (recovery in the deployment guide); `docker-compose.prod.yml` has no
+recognizer.
+
+Left for later, outside this story: the ingredient catalog with synonyms and store sections
+(roadmap step 4, natural home in #39) and the low-confidence fallback with a local model and a
+review queue (roadmap step 12).
 
 ## 7. Final technical reference
 
-Pending until the end.
+| What | Where |
+| --- | --- |
+| Recognizer service, rules and tests | `Happymeal-Recognizer/` (`src/recognition.rs`, `src/recognition/`, `tests/`) |
+| Endpoint | `POST /api/recipes/ingredients/recognition`, household members only |
+| Internal endpoints of the recognizer | `POST /recognize`, `GET /health`, port 8080, no published port |
+| Contract | [implementation/contract.md](implementation/contract.md), [ADR 0002](../../adr/0002-ingredient-recognizer.md) |
+| Setting | `Recognizer:BaseUrl`, optional; default `http://recognizer:8080`, `http://localhost:8092` in Development. No new secret |
+| Database | Nullable remark column of `RecipeIngredients`, migration `AddIngredientRemark` |
+| Web | Paste and review in `Happymeal-FE/src/app/ingredient-recognition.ts` |
+| Image and container | `ghcr.io/juampiii/happymeal-recognizer:sha-<commit>`, `happymeal-recognizer-1`, 64 MB |
+| CI and deployment | `.github/workflows/testing.yml`, `Happymeal-BE/deploy/` |
+| Logs on the server | `docker logs happymeal-recognizer-1`, `docker logs happymeal-api-1` |
+
+Guides: [deployment and recovery](../../../Happymeal-BE/deploy/README.md),
+[backend](../../../Happymeal-BE/README.md),
+[recognizer](../../../Happymeal-Recognizer/README.md) and
+[Rust study guide](../../../Happymeal-Recognizer/docs/learning/rust-01-basics.md).
 
 ## 8. Keywords
 
