@@ -23,6 +23,7 @@ the escalation policy. Add a row before acting on the decision.
 | 16 | 2026-12-03 | A line with a number the rules cannot place (for example a pack size, `2 yogures de 125 g`) is marked `notUnderstood`; `%` figures are kept in the name | No number is guessed or hidden in a name without warning | Add rules for pack sizes | Add the rule later | Orchestrator |
 | 17 | 2026-12-03 | `Microsoft.Extensions.Options.ConfigurationExtensions` goes from 10.0.13 to 10.0.15 in Infrastructure | Refit 17.1.0 needs it; restore fails otherwise | An older Refit version | Revert with the package | Orchestrator |
 | 18 | 2026-12-03 | With an amount, `de` before a known measure is skipped (`3/4 de litro de leche` is 0.75 l of leche); `cc` and `c.c.` are marked as unknown units (branch review finding) | Common Spanish wording that was read as units without a mark | Mark the whole line as not understood; read `cc` as `ml` | Change the unit rules | Orchestrator |
+| 19 | 2026-12-04 | The three Rust guides are rewritten with a fixed template per concept (idea without code, C# comparison, minimal example, repository code, summary and exercises) plus an opening chapter on reading Rust | The owner found part 1 too abrupt for a first contact with Rust and approved the template | Keep the guides as delivered | Revert the rewrite commit | User |
 
 ## Deviations from the plan
 
