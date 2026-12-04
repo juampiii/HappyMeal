@@ -6,6 +6,16 @@ export interface Ingredient {
   name: string;
   quantity: number | null;
   unit: string | null;
+  remark: string | null;
+}
+/** One input line as the API understood it. Marked lines need the member's attention. */
+export interface RecognizedLine {
+  text: string;
+  quantity: number | null;
+  unit: string | null;
+  name: string | null;
+  remark: string | null;
+  mark: string | null;
 }
 export interface RecipeInput {
   name: string;
@@ -30,6 +40,8 @@ export const units = [
   { code: 'ud', labelKey: 'unit.ud' },
   { code: 'cucharadita', labelKey: 'unit.cucharadita' },
   { code: 'cucharada', labelKey: 'unit.cucharada' },
+  { code: 'diente', labelKey: 'unit.diente' },
+  { code: 'lata', labelKey: 'unit.lata' },
 ] as const;
 @Injectable({ providedIn: 'root' })
 export class Recipes {
@@ -45,6 +57,11 @@ export class Recipes {
       id
         ? this.http.put<Recipe>(`/api/recipes/${id}`, body)
         : this.http.post<Recipe>('/api/recipes', body),
+    );
+  }
+  recognizeIngredients(text: string) {
+    return firstValueFrom(
+      this.http.post<{ lines: RecognizedLine[] }>('/api/recipes/ingredients/recognition', { text }),
     );
   }
   publish(id: string) {
