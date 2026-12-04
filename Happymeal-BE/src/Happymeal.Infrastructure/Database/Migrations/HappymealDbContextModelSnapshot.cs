@@ -289,6 +289,10 @@ namespace Happymeal.Infrastructure.Database.Migrations
                             b1.Property<decimal?>("Quantity")
                                 .HasColumnType("numeric");
 
+                            b1.Property<string>("Remark")
+                                .HasMaxLength(200)
+                                .HasColumnType("character varying(200)");
+
                             b1.Property<string>("Unit")
                                 .HasColumnType("text");
 

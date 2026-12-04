@@ -67,6 +67,39 @@ public class RecipesEndpointsTests(HappymealApiFactory factory) : TestBase(facto
     }
 
     [Fact]
+    public async Task CreateAndUpdateAsync_WhenIngredientNamesRepeat_ShouldPersistAndReturnThemInOrder()
+    {
+        // Arrange
+        var createRequest = new CreateRecipeRequestDto(
+            Id: null,
+            Name: "Soup",
+            Description: null,
+            Ingredients: [new("ajo", 2m, "ud"), new("ajo", 1m, "cucharada")]);
+        var updateRequest = new UpdateRecipeRequestDto(
+            Name: "Soup",
+            Description: null,
+            Ingredients: [new("sal", 1m, "g"), new("sal"), new("sal", 2m, "g")]);
+
+        // Act
+        var createResponse = await Client.PostAsJsonAsync(RecipesRoute, createRequest, CancellationToken);
+
+        // Assert
+        createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+        var created = await createResponse.Content.ReadFromJsonAsync<RecipeDto>(CancellationToken);
+        var recipeRoute = $"{RecipesRoute}/{created!.Id}";
+        var afterCreate = await Client.GetFromJsonAsync<RecipeDto>(recipeRoute, CancellationToken);
+        afterCreate!.Ingredients.Should().Equal(createRequest.Ingredients);
+
+        // Act
+        var updateResponse = await Client.PutAsJsonAsync(recipeRoute, updateRequest, CancellationToken);
+
+        // Assert
+        updateResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        var afterUpdate = await Client.GetFromJsonAsync<RecipeDto>(recipeRoute, CancellationToken);
+        afterUpdate!.Ingredients.Should().Equal(updateRequest.Ingredients);
+    }
+
+    [Fact]
     public async Task CreateAsync_WhenRequestHasId_ShouldUseThatId()
     {
         // Arrange
