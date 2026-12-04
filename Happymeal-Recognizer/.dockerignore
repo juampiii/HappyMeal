@@ -1,0 +1,9 @@
+# Build output
+target
+
+# Not needed to build the binary
+docs
+tests
+.gitignore
+.dockerignore
+Dockerfile
