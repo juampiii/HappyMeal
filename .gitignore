@@ -1,0 +1,3 @@
+# Private settings of the story workflow (see .workflow/project.example.json)
+.workflow/project.json
+.workflow/published.json
