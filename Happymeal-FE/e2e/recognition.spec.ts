@@ -185,8 +185,9 @@ test('adds and writes nothing when the review or the editor is left', async ({ p
   await page.locator('.recipe-form > .actions').getByRole('button', { name: 'Cancelar' }).click();
   await expect(page.locator('.ingredients li')).toHaveCount(1);
   await page.getByRole('button', { name: 'Editar borrador' }).click();
+  // Polled: the click returns before the editor is drawn again.
+  await expect.poll(() => formRows(page)).toEqual([['Sal', '1', 'g', '']]);
   await expect(page.locator('.recognized-line')).toHaveCount(0);
-  expect(await formRows(page)).toEqual([['Sal', '1', 'g', '']]);
 
   // Leaving the page with a review open.
   await recognize(page);
