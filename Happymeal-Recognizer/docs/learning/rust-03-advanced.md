@@ -595,8 +595,11 @@ Los parámetros dicen qué se lee y el tipo de retorno, qué se responde.
 ### Ejercicios
 
 - **E6.1 · Predice.** Cambias el parámetro de `recognize` a
-  `Json(request): Json<RecognizeRequest>` y borras el `let ... else`. ¿Qué test falla y con qué
-  código? Compruébalo (tendrás que borrar también el `use` de `JsonRejection`).
+  `Json(request): Json<RecognizeRequest>` y borras el `let ... else`. A la izquierda de los dos
+  puntos ya no hay un simple nombre, sino un **patrón**, como en un `let`: `Json(request)` quita la
+  envoltura `Json` y deja dentro la variable `request`. A la derecha sigue estando el tipo. ¿Qué
+  test falla y con qué código? Compruébalo (tendrás que borrar también el `use` de
+  `JsonRejection`).
 
 ---
 

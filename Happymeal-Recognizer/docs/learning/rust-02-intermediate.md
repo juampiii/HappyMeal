@@ -1026,8 +1026,10 @@ librerías: aquí nadie lo necesita.
 
 - **E9.2 · Modifica.** Haz que la respuesta 400 diga el motivo: que la función `recognize` de
   `src/web.rs` devuelva como error una tupla `(StatusCode, String)`. El código y el texto de esa
-  tupla pasan a ser la respuesta HTTP. Los tests actuales deben seguir en verde. Para ver el
-  cuerpo, arranca el servicio y envía `{ "text": " " }` con el comando de la parte 1.
+  tupla pasan a ser la respuesta HTTP. Solo cambian el tipo de retorno y los dos valores de error
+  (el `return Err(...)` y el `map_err`). Lo demás, como `async` o el tipo del parámetro, déjalo
+  igual: se explica en la parte 3, capítulos 1 y 6. Los tests actuales deben seguir en verde. Para
+  ver el cuerpo, arranca el servicio y envía `{ "text": " " }` con el comando de la parte 1.
 
 ---
 
