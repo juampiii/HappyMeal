@@ -1,0 +1,4 @@
+# Keep the version equal to the builder image in the Dockerfile.
+[toolchain]
+channel = "1.100.1"
+components = ["clippy", "rustfmt"]

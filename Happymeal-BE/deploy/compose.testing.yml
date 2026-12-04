@@ -43,6 +43,12 @@ services:
       - happymeal-web-data:/data
       - happymeal-web-config:/config
     restart: unless-stopped
+  # Internal only: the API calls it at http://recognizer:8080. No published ports, and neither
+  # api nor web depends on it. The image defines its own health check.
+  recognizer:
+    image: ghcr.io/juampiii/happymeal-recognizer:${HAPPYMEAL_TAG:?Commit tag required}
+    mem_limit: 64m
+    restart: unless-stopped
 volumes:
   happymeal-postgres-data:
   happymeal-web-data:

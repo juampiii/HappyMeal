@@ -20,3 +20,6 @@ public sealed record UpdateRecipeRequestDto(
     int? Servings = null,
     int? PreparationMinutes = null,
     IReadOnlyList<string>? Tags = null);
+
+/// <param name="Text">One ingredient per line, in Spanish.</param>
+public sealed record RecognizeIngredientsRequestDto(string? Text);

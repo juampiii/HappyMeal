@@ -342,6 +342,57 @@ app-field-error:empty {
   grid-template-columns: 2fr 1fr 1.2fr auto;
   gap: 12px;
   align-items: center;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.ingredient-row > .remark-field {
+  grid-column: 1 / 4;
+}
+.recognition {
+  border-top: 1px solid var(--line);
+  padding-top: 8px;
+  margin-top: 8px;
+}
+.recognition h3:focus,
+.recognition h4:focus {
+  outline: 3px solid #e6ab42;
+  outline-offset: 3px;
+}
+.recognition-status:empty {
+  margin: 0;
+}
+.recognized-lines {
+  list-style: none;
+  padding: 0;
+}
+.recognized-line {
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  padding: 14px;
+  margin-bottom: 14px;
+}
+.recognized-line.marked {
+  background: #fdf7ea;
+  border-color: #b9852b;
+  border-left-width: 6px;
+}
+.recognized-line .ingredient-row {
+  border-top: 0;
+  padding-top: 0;
+}
+.line-title {
+  font-weight: 600;
+  margin: 0 0 4px;
+}
+.original {
+  margin: 0 0 12px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mark-reason {
+  color: #7a5214;
+  font-weight: 600;
+  margin: 0 0 12px;
 }
 .step-row {
   border-top: 1px solid var(--line);
@@ -386,6 +437,13 @@ app-field-error:empty {
   gap: 20px;
   border-bottom: 1px solid var(--line);
   padding: 16px 0;
+}
+.ingredient-text {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 .ingredients span {
   color: #718579;
@@ -486,10 +544,9 @@ app-field-error:empty {
   }
   .ingredient-row {
     grid-template-columns: 1fr 1fr;
-    border-top: 1px solid var(--line);
-    padding-top: 16px;
   }
-  .ingredient-row > .form-field:first-child {
+  .ingredient-row > .form-field:first-child,
+  .ingredient-row > .remark-field {
     grid-column: 1/-1;
   }
   .ingredient-row .remove {

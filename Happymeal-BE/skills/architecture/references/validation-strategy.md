@@ -34,6 +34,7 @@ HTTP request (DTO)
 | `ErrorType.NotFound` | 404 | `ProblemDetails` with `detail` |
 | `ErrorType.Conflict` | 409 | `ProblemDetails` with `detail` |
 | `ErrorType.Failure` | 500 | `ProblemDetails` with `detail` |
+| `ErrorType.Unavailable` | 503 | `ProblemDetails` with `detail` |
 
 All `ProblemDetails` bodies get `type`, `title`, `status` and `traceId` from the ASP.NET Core `ProblemDetailsFactory`. Unhandled exceptions become a `500` ProblemDetails through `UseExceptionHandler` + `AddProblemDetails`.
 

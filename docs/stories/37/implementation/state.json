@@ -1,0 +1,553 @@
+{
+  "story": {
+    "id": "37",
+    "title": "Enter ingredients as free text"
+  },
+  "story_doc": "docs/stories/37/README.md",
+  "story_branch": "feature/37-free-text-ingredients",
+  "mode": "parallel",
+  "contract": "docs/stories/37/implementation/contract.md",
+  "operations": "docs/stories/37/implementation/operations.md",
+  "permissions": {
+    "commit": true,
+    "push_and_open_pr": true,
+    "cleanup": "local-auto"
+  },
+  "preflight": {
+    "tools": [
+      {
+        "name": "Docker 29.9.3, Node 24.16.0, .NET SDK 10.0.404",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "cargo/rustc",
+        "status": "missing",
+        "decision": "Rust 1.100.1 in a local Docker tools image (user chose Docker)"
+      }
+    ],
+    "external_data": []
+  },
+  "repos": [
+    {
+      "id": "rec",
+      "role": "backend",
+      "path": "C:/Repos/HappyMeal",
+      "scope": [
+        "Happymeal-Recognizer"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "cargo build (in a Rust container)",
+        "unit_tests": "cargo test",
+        "style": "cargo fmt --check && cargo clippy --all-targets -- -D warnings",
+        "integration_tests": "",
+        "e2e_tests": ""
+      },
+      "bootstrap": [],
+      "integration_local": "allowed",
+      "plan_steps": [
+        "2",
+        "6"
+      ],
+      "branch": "feature/37-free-text-ingredients-rec",
+      "worktree": "C:/Repos/HappyMeal-worktrees/37-rec",
+      "substeps": [
+        {
+          "id": "R1",
+          "title": "HTTP service, limits and Dockerfile",
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "444115f",
+          "review": {
+            "verdict": "pass",
+            "report": "pass; 1 minor: a JSON array body is accepted (web.rs:12)"
+          }
+        },
+        {
+          "id": "R2",
+          "title": "Quantities, units and names",
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "4ca5d9b",
+          "review": {
+            "verdict": "pass",
+            "report": "pass; 3 minors, folded into R3"
+          }
+        },
+        {
+          "id": "R3",
+          "title": "Remarks, marks and the 30-example test",
+          "status": "done",
+          "fix_rounds": 2,
+          "commit": "f77b135",
+          "review": {
+            "verdict": "pass",
+            "report": "Third review pass. Minors left: \"y un cuarto\", \"o menos\", alternative inside a remark, dangling \"o\", spoon qualifiers read as name"
+          }
+        },
+        {
+          "id": "R4",
+          "title": "Learning guides in three levels",
+          "status": "done",
+          "fix_rounds": 1,
+          "commit": "d42509f",
+          "review": {
+            "verdict": "pass",
+            "report": "Pass after 1 fix round"
+          }
+        }
+      ],
+      "full_review": {
+        "verdict": "pass",
+        "fix_rounds": 1,
+        "report": "d42509f: minors only ('3/4 de un litro' and 'del litro' not marked; '200cc' is notUnderstood)"
+      }
+    },
+    {
+      "id": "be",
+      "role": "backend",
+      "path": "C:/Repos/HappyMeal",
+      "scope": [
+        "Happymeal-BE (except deploy)",
+        "docs/adr"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "dotnet build Happymeal.slnx -p:EnforceCodeStyleInBuild=true",
+        "unit_tests": "dotnet test --project tests/Happymeal.UnitTests",
+        "style": "(part of build)",
+        "integration_tests": "dotnet test --project tests/Happymeal.IntegrationTests",
+        "e2e_tests": ""
+      },
+      "bootstrap": [
+        "dotnet restore Happymeal.slnx"
+      ],
+      "integration_local": "allowed",
+      "plan_steps": [
+        "1",
+        "3"
+      ],
+      "branch": "feature/37-free-text-ingredients-be",
+      "worktree": "C:/Repos/HappyMeal-worktrees/37-be",
+      "substeps": [
+        {
+          "id": "B1",
+          "title": "Allow repeated ingredients",
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "35ee2c1",
+          "review": {
+            "verdict": "pass",
+            "report": "pass; 1 minor: story 34 summary still names the removed rule"
+          }
+        },
+        {
+          "id": "B2",
+          "title": "Remark, diente, lata and migration",
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "9de114b",
+          "review": {
+            "verdict": "pass",
+            "report": "pass"
+          }
+        },
+        {
+          "id": "B3",
+          "title": "Recognition endpoint and Refit client",
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "3fcb110",
+          "review": {
+            "verdict": "pass",
+            "report": "2 minors (malformed BaseUrl gives 500; ErrorType table in skill docs), folded into B4"
+          }
+        },
+        {
+          "id": "B4",
+          "title": "Local Compose, ADR 0002 and API docs",
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "b2c1a2f",
+          "review": {
+            "verdict": "pass",
+            "report": "Reviewed with the full branch"
+          }
+        }
+      ],
+      "full_review": {
+        "verdict": "pass",
+        "report": "b2c1a2f: 1 minor (line-count mismatch from the recognizer is not logged)"
+      }
+    },
+    {
+      "id": "fe",
+      "role": "frontend",
+      "path": "C:/Repos/HappyMeal",
+      "scope": [
+        "Happymeal-FE"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "npm run build",
+        "unit_tests": "npm test -- --watch=false",
+        "style": "npm run format:check",
+        "integration_tests": "",
+        "e2e_tests": "npm run test:e2e"
+      },
+      "bootstrap": [
+        "npm ci"
+      ],
+      "integration_local": "allowed",
+      "plan_steps": [
+        "1",
+        "4"
+      ],
+      "branch": "feature/37-free-text-ingredients-fe",
+      "worktree": "C:/Repos/HappyMeal-worktrees/37-fe",
+      "substeps": [
+        {
+          "id": "F1",
+          "title": "New units and remark in form and detail",
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "44776f5",
+          "review": {
+            "verdict": "pass",
+            "report": "pass"
+          }
+        },
+        {
+          "id": "F2",
+          "title": "Paste and review",
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "fa17224",
+          "review": {
+            "verdict": "pass",
+            "report": "pass; 3 minors, 2 folded into F3; open review dropped on save is allowed by the story"
+          }
+        },
+        {
+          "id": "F3",
+          "title": "Browser tests desktop and mobile",
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "9eeb0b8",
+          "review": {
+            "verdict": "pass",
+            "report": "1 minor: e2e leave-page block reloads the document, so part of it cannot fail"
+          }
+        }
+      ],
+      "full_review": {
+        "verdict": "pass",
+        "report": "9eeb0b8: 2 minors (focus jumps to the review title on discard; Shift/Ctrl+Enter in a review field can submit the recipe form)"
+      }
+    },
+    {
+      "id": "iac",
+      "role": "iac",
+      "path": "C:/Repos/HappyMeal",
+      "scope": [
+        "Happymeal-BE/deploy",
+        ".github/workflows",
+        ".gitattributes"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "bash -n on changed scripts",
+        "unit_tests": "test-deploy.sh in a disposable container, as in testing.yml",
+        "style": "",
+        "integration_tests": "test-install.sh in debian:trixie-slim, as in testing.yml",
+        "e2e_tests": ""
+      },
+      "bootstrap": [],
+      "integration_local": "allowed",
+      "plan_steps": [
+        "5"
+      ],
+      "branch": "feature/37-free-text-ingredients-iac",
+      "worktree": "C:/Repos/HappyMeal-worktrees/37-iac",
+      "substeps": [
+        {
+          "id": "I1",
+          "title": "Compose and deployment script",
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "fef1037",
+          "review": {
+            "verdict": "pass",
+            "report": "pass; 1 minor: unbounded optional pull, folded into I2"
+          }
+        },
+        {
+          "id": "I2",
+          "title": "CI checks and image publication",
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "0bb8ed0",
+          "review": {
+            "verdict": "pass",
+            "report": "pass"
+          }
+        },
+        {
+          "id": "I3",
+          "title": "Deployment guide",
+          "status": "done",
+          "fix_rounds": 1,
+          "commit": "9f0384d",
+          "review": {
+            "verdict": "pass",
+            "report": "Round 1 major fixed"
+          }
+        }
+      ],
+      "full_review": {
+        "verdict": "pass",
+        "report": "9f0384d: 1 minor (reinstall section does not check develop deploy files are in the story branch)"
+      }
+    }
+  ],
+  "created": [
+    {
+      "kind": "worktree",
+      "name": "37-refine",
+      "location": "C:/Repos/HappyMeal-worktrees/37-refine",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "37-refine-2",
+      "location": "C:/Repos/HappyMeal-worktrees/37-refine-2",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "37-plan",
+      "location": "C:/Repos/HappyMeal-worktrees/37-plan",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "37-story",
+      "location": "C:/Repos/HappyMeal-worktrees/37-story",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/37-free-text-ingredients and its -refine, -refine-2, -plan branches",
+      "location": "C:/Repos/HappyMeal",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "origin/feature/37-free-text-ingredients and its -refine, -refine-2, -plan branches",
+      "location": "origin",
+      "how_to_remove": "git push origin --delete",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "rust:slim-trixie",
+      "location": "local Docker",
+      "how_to_remove": "docker rmi",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "happymeal-37-rust-tools (and base rust:1.100.1-slim-trixie)",
+      "location": "local Docker",
+      "how_to_remove": "docker rmi",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "volume",
+      "name": "happymeal-37-cargo-registry",
+      "location": "local Docker",
+      "how_to_remove": "docker volume rm",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "volume",
+      "name": "happymeal-37-cargo-target",
+      "location": "local Docker",
+      "how_to_remove": "docker volume rm",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "37-rec",
+      "location": "C:/Repos/HappyMeal-worktrees/37-rec",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "37-be",
+      "location": "C:/Repos/HappyMeal-worktrees/37-be",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "37-fe",
+      "location": "C:/Repos/HappyMeal-worktrees/37-fe",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "37-iac",
+      "location": "C:/Repos/HappyMeal-worktrees/37-iac",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/37-free-text-ingredients-rec",
+      "location": "C:/Repos/HappyMeal",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/37-free-text-ingredients-be",
+      "location": "C:/Repos/HappyMeal",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/37-free-text-ingredients-fe",
+      "location": "C:/Repos/HappyMeal",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/37-free-text-ingredients-iac",
+      "location": "C:/Repos/HappyMeal",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "happymeal-recognizer:37-dev",
+      "location": "local Docker",
+      "how_to_remove": "docker rmi",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "debian:trixie-slim",
+      "location": "local Docker",
+      "how_to_remove": "docker rmi",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "testcontainers/ryuk:0.14.0 (may predate the run)",
+      "location": "local Docker",
+      "how_to_remove": "docker rmi",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "37-integration (detached, local merges for verification)",
+      "location": "C:/Repos/HappyMeal-worktrees/37-integration",
+      "how_to_remove": "git worktree remove --force",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "containers, volume, network, images",
+      "name": "hm37int Compose stack and :37int images",
+      "location": "local",
+      "how_to_remove": "docker compose down -v",
+      "cleanup": "auto",
+      "status": "removed"
+    },
+    {
+      "kind": "process",
+      "name": "ng serve on 4300",
+      "location": "local",
+      "how_to_remove": "stop process",
+      "cleanup": "auto",
+      "status": "removed"
+    },
+    {
+      "kind": "generated env file",
+      "name": "scratchpad test.env and token (test values only)",
+      "location": "local",
+      "how_to_remove": "delete",
+      "cleanup": "auto",
+      "status": "removed"
+    }
+  ],
+  "queue": [],
+  "wrap_up": {
+    "verify_release": null,
+    "document": null,
+    "clean": null
+  },
+  "phase": "wrap-up",
+  "updated": "2026-12-04",
+  "integration": {
+    "date": "2026-12-03",
+    "merge": "be, fe, iac, rec merged without conflicts in 37-integration (not pushed)",
+    "verified": [
+      "API against real recognizer: recognition lines, 400 limits, 401, repeated names, remark, diente, lata, publish",
+      "Recognizer stopped: 503 recognition.unavailable, recipes still saved and listed",
+      "UI desktop and mobile against real API and recognizer: recognize, correct, discard, save, reload; failure message keeps the text",
+      "All nine unit codes accepted"
+    ],
+    "not_run": [
+      "Existing live Playwright suite (HAPPYMEAL_LIVE_API=1): it does not sign in",
+      "testing.yml on GitHub",
+      "Deployment on the homelab"
+    ]
+  },
+  "pull_requests": {
+    "roles": {
+      "rec": 55,
+      "be": 56,
+      "fe": 57,
+      "iac": 58,
+      "status": "merged into the story branch"
+    },
+    "final": null
+  }
+}

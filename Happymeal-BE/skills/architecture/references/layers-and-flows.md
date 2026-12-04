@@ -116,7 +116,7 @@ public interface IQueryHandler<in TQuery, TResponse> where TQuery : IQuery<TResp
 |------|----------|
 | `Result` | Operations without a value: entity mutators, `ICommand` handlers, domain event handlers, the dispatcher. |
 | `Result<T>` | Operations with a value: entity factories, `ICommand<T>` and `IQuery<T>` handlers, the outbox serializer. |
-| `Error(ErrorType Type, string Message)` | The failure. `ErrorType`: `Failure`, `Validation`, `BadRequest`, `NotFound`, `Conflict`. `Validation` errors also carry `ValidationErrors` (C# property path -> messages). |
+| `Error(ErrorType Type, string Message)` | The failure. `ErrorType`: `Failure`, `Validation`, `BadRequest`, `NotFound`, `Conflict`, `Unavailable` (a service the API depends on gives no usable answer; 503). `Validation` errors also carry `ValidationErrors` (C# property path -> messages). |
 
 `Happymeal.Common.Validation` has `IValidatable`, `ValidationFailure(PropertyName, Message)` and `ToValidationError()`, which returns an `Error` of type `Validation`, or `null` when there are no failures.
 

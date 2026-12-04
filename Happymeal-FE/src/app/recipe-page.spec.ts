@@ -8,7 +8,7 @@ const published: Recipe = {
   id: 'one',
   name: 'Tortilla',
   description: null,
-  ingredients: [{ name: 'Sal', quantity: null, unit: null }],
+  ingredients: [{ name: 'Sal', quantity: null, unit: null, remark: null }],
   steps: ['Mezclar'],
   tags: [],
   servings: null,
@@ -179,9 +179,15 @@ describe('Recipe lifecycle controls', () => {
 
   it('does not add separator whitespace when an ingredient has no quantity', async () => {
     const { page } = await setup(published);
-    expect(page.ingredientAmount({ name: 'Salt', quantity: null, unit: 'g' })).toBe('gramos');
-    expect(page.ingredientAmount({ name: 'Salt', quantity: 1, unit: null })).toBe('1');
-    expect(page.ingredientAmount({ name: 'Salt', quantity: null, unit: null })).toBe('');
+    expect(page.ingredientAmount({ name: 'Salt', quantity: null, unit: 'g', remark: null })).toBe(
+      'gramos',
+    );
+    expect(page.ingredientAmount({ name: 'Salt', quantity: 1, unit: null, remark: null })).toBe(
+      '1',
+    );
+    expect(page.ingredientAmount({ name: 'Salt', quantity: null, unit: null, remark: null })).toBe(
+      '',
+    );
   });
 
   it('publishes without clearing content or fetching the detail again', async () => {
@@ -363,7 +369,7 @@ describe('Recipe lifecycle controls', () => {
     page.addStep();
     page.form.patchValue({
       name: 'Sopa pendiente',
-      ingredients: [{ name: 'Sal', quantity: 0.5, unit: 'cucharada' }],
+      ingredients: [{ name: 'Sal', quantity: 0.5, unit: 'cucharada', remark: '' }],
       steps: ['Mezclar'],
     });
     page.form.markAsDirty();
@@ -391,7 +397,7 @@ describe('Recipe lifecycle controls', () => {
   it('translates units, numbers and notices while keeping published recipe content intact', async () => {
     const { fixture, page } = await setup({
       ...published,
-      ingredients: [{ name: 'Sal al gusto', quantity: 0.5, unit: 'cucharada' }],
+      ingredients: [{ name: 'Sal al gusto', quantity: 0.5, unit: 'cucharada', remark: null }],
     });
     expect(fixture.nativeElement.textContent).toContain('0,5');
     page.i18n.setLanguage('en');
@@ -413,5 +419,105 @@ describe('Recipe lifecycle controls', () => {
     page.i18n.setLanguage('en');
     expect(page.message()).toBe('Draft saved.');
     expect(api.save).toHaveBeenCalledTimes(1);
+  });
+
+  it('offers the clove and tin units with singular and plural labels in both languages', async () => {
+    const { fixture, page } = await setup(null);
+    page.addIngredient();
+    fixture.detectChanges();
+    const option = (code: string) =>
+      fixture.nativeElement.querySelector(`option[value="${code}"]`).textContent.trim();
+    expect([option('diente'), option('lata')]).toEqual(['dientes', 'latas']);
+    expect([page.unitLabel('diente', 1), page.unitLabel('lata', 1)]).toEqual(['diente', 'lata']);
+    expect([page.unitLabel('diente', 2), page.unitLabel('lata', 2)]).toEqual(['dientes', 'latas']);
+    page.i18n.setLanguage('en');
+    fixture.detectChanges();
+    expect([option('diente'), option('lata')]).toEqual(['cloves', 'tins']);
+    expect([page.unitLabel('diente', 1), page.unitLabel('lata', 1)]).toEqual(['clove', 'tin']);
+    expect([page.unitLabel('diente', 2), page.unitLabel('lata', 2)]).toEqual(['cloves', 'tins']);
+  });
+
+  it('saves repeated ingredient names with trimmed remarks and blank remarks as null', async () => {
+    const { page, api } = await setup(null);
+    page.form.controls.name.setValue('Sopa');
+    page.addIngredient();
+    page.addIngredient();
+    page.addIngredient();
+    page.ingredients.at(0).patchValue({ name: 'ajo', unit: 'diente', remark: '  picado ' });
+    page.ingredients.at(1).patchValue({ name: 'ajo', remark: '   ' });
+    page.ingredients.at(2).patchValue({ name: 'tomate', unit: 'lata' });
+    api.save.mockResolvedValue({ ...published, isPublished: false });
+    await page.save();
+    expect(api.save.mock.calls[0][1].ingredients).toEqual([
+      { name: 'ajo', quantity: null, unit: 'diente', remark: 'picado' },
+      { name: 'ajo', quantity: null, unit: null, remark: null },
+      { name: 'tomate', quantity: null, unit: 'lata', remark: null },
+    ]);
+  });
+
+  it('shows the remark in the detail and loads it into the form when editing', async () => {
+    const { fixture, page } = await setup({
+      ...published,
+      isPublished: false,
+      ingredients: [
+        { name: 'ajo', quantity: 2, unit: 'diente', remark: 'picado' },
+        { name: 'sal', quantity: null, unit: null, remark: null },
+      ],
+    });
+    const rows = fixture.nativeElement.querySelectorAll('.ingredients li');
+    expect(rows[0].querySelector('small').textContent).toBe('picado');
+    expect(rows[1].querySelector('small')).toBeNull();
+    page.edit();
+    fixture.detectChanges();
+    expect(fixture.nativeElement.querySelector('#ingredient-remark-0').value).toBe('picado');
+    expect(fixture.nativeElement.querySelector('#ingredient-remark-1').value).toBe('');
+  });
+
+  it('rejects a remark over 200 characters without calling the API', async () => {
+    const { fixture, page, api } = await setup(null);
+    page.form.controls.name.setValue('Sopa');
+    page.addIngredient();
+    page.ingredients.at(0).patchValue({ name: 'ajo', remark: 'x'.repeat(201) });
+    await page.save();
+    fixture.detectChanges();
+    expect(api.save).not.toHaveBeenCalled();
+    expect(fixture.nativeElement.querySelector('#ingredient-remark-error-0').textContent).toContain(
+      'Observación del ingrediente 1» admite hasta 200 caracteres',
+    );
+    page.ingredients.at(0).controls.remark.setValue('x'.repeat(200));
+    fixture.detectChanges();
+    expect(
+      fixture.nativeElement.querySelector('#ingredient-remark-error-0').textContent.trim(),
+    ).toBe('');
+  });
+
+  it('shows a server remark error beside its field and clears it on edit', async () => {
+    const { fixture, page, api } = await setup(null);
+    page.form.controls.name.setValue('Sopa');
+    page.addIngredient();
+    page.ingredients.at(0).patchValue({ name: 'ajo', remark: 'picado' });
+    api.save.mockRejectedValue(
+      new HttpErrorResponse({
+        status: 400,
+        error: {
+          validationErrors: {
+            'ingredients[0].remark': [{ code: 'validation.maxLength', parameters: { max: 200 } }],
+          },
+        },
+      }),
+    );
+    await page.save();
+    page.i18n.setLanguage('en');
+    fixture.detectChanges();
+    const input = fixture.nativeElement.querySelector('#ingredient-remark-0');
+    const error = fixture.nativeElement.querySelector('#ingredient-remark-error-0');
+    expect(error.textContent).toContain('Ingredient 1 remark allows up to 200 characters.');
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe('ingredient-remark-error-0');
+    page.ingredients.at(0).controls.remark.setValue('troceado');
+    fixture.detectChanges();
+    expect(error.textContent.trim()).toBe('');
+    expect(input.getAttribute('aria-invalid')).toBe('false');
+    expect(page.error()).toBe('');
   });
 });

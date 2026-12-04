@@ -34,7 +34,7 @@ Requires Docker with Compose; the SDK runs inside the build container.
 docker compose up -d --build
 ```
 
-Compose builds `happymeal-api` and `happymeal-migrate`. PostgreSQL must become healthy, then the migration container applies the EF Core migrations and exits successfully before the API starts. This creates the schema on a new database without running the API in Development.
+Compose builds `happymeal-api`, `happymeal-migrate` and `happymeal-recognizer` (from `../Happymeal-Recognizer`). The API calls the recognizer at `http://recognizer:8080` and does not wait for it. PostgreSQL must become healthy, then the migration container applies the EF Core migrations and exits successfully before the API starts. This creates the schema on a new database without running the API in Development.
 
 - Health: `http://localhost:8080/health` (200, `Healthy`)
 - `http://localhost:8080/api/recipes` returns 401 without a bearer token, so use `/health` as the smoke test.
@@ -42,10 +42,10 @@ Compose builds `happymeal-api` and `happymeal-migrate`. PostgreSQL must become h
 
 ## Run the API with the local SDK
 
-Requires .NET SDK 10.0.400 or later and Docker. Start only PostgreSQL and pass the password from `.env` in a local connection string; `dotnet run` does not load `.env`. Compose still reads the whole `.env`, so it must define the access settings above even when only PostgreSQL starts; the API run with `dotnet run` takes its settings from environment variables, as shown below. In PowerShell:
+Requires .NET SDK 10.0.400 or later and Docker. Start only PostgreSQL and the recognizer, and pass the password from `.env` in a local connection string; `dotnet run` does not load `.env`. Compose still reads the whole `.env`, so it must define the access settings above even when only these two services start; the API run with `dotnet run` takes its settings from environment variables, as shown below. In PowerShell:
 
 ```powershell
-docker compose up -d postgres
+docker compose up -d --build postgres recognizer
 $dbPassword = Read-Host 'POSTGRES_PASSWORD from .env'
 $env:ConnectionStrings__Happymeal = "Host=localhost;Port=5432;Database=happymeal;Username=happymeal;Password=$dbPassword"
 $env:Authentication__Jwt__PrivateKey = '<output of the key generation command>'
@@ -57,7 +57,7 @@ dotnet run --project src/Happymeal.API
 
 In Bash use `export Authentication__Jwt__PrivateKey=...` and the same names. The project has no user-secrets store; use environment variables as shown.
 
-In Development the API applies migrations at startup.
+In Development the API applies migrations at startup. It reaches the recognizer at `http://localhost:8092`, which Compose publishes on this machine only. Without it, only ingredient recognition fails.
 
 - Scalar UI: `https://localhost:7180/scalar/v1`
 - OpenAPI: `https://localhost:7180/openapi/v1.json`
@@ -69,7 +69,7 @@ For automated deployment from `develop` to `testing` using GitHub Actions and
 GHCR, follow the [setup guide](deploy/README.md). The manual procedure below
 remains available; do not run it concurrently with automated deployment.
 
-Build both images with `./build.ps1` from PowerShell. It appends the Git short SHA to the version in `.env` and sets `$env:HAPPYMEAL_TAG` for that shell. Transfer both `happymeal-api:<tag>` and `happymeal-migrate:<tag>` to the server. Put `docker-compose.prod.yml` and a server-specific `.env` in the deployment folder, with `HAPPYMEAL_TAG` set to that exact tag, then run:
+Build the images with `./build.ps1` from PowerShell. It appends the Git short SHA to the version in `.env` and sets `$env:HAPPYMEAL_TAG` for that shell. Transfer both `happymeal-api:<tag>` and `happymeal-migrate:<tag>` to the server. Put `docker-compose.prod.yml` and a server-specific `.env` in the deployment folder, with `HAPPYMEAL_TAG` set to that exact tag, then run:
 
 ```bash
 docker compose -f docker-compose.prod.yml up -d
@@ -78,7 +78,7 @@ docker compose -f docker-compose.prod.yml logs --tail 50 migrate api
 curl --fail-with-body http://127.0.0.1:8091/health   # run on the server; see deploy/README.md for the web checks
 ```
 
-The server `.env` must also define `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `HOUSEHOLD_MEMBER_1` and `HOUSEHOLD_MEMBER_2` (see [Access settings](#access-settings)); Compose refuses to start without them. The production file uses prebuilt images, publishes the API on port 8091 and keeps PostgreSQL on the internal network. A successful `migrate` container exits with code 0. Keep the deployment folder (Compose project name) unchanged to reuse the database volume.
+The server `.env` must also define `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `HOUSEHOLD_MEMBER_1` and `HOUSEHOLD_MEMBER_2` (see [Access settings](#access-settings)); Compose refuses to start without them. The production file does not include the recognizer, so ingredient recognition is unavailable there. It uses prebuilt images, publishes the API on port 8091 and keeps PostgreSQL on the internal network. A successful `migrate` container exits with code 0. Keep the deployment folder (Compose project name) unchanged to reuse the database volume.
 
 See the [build and deployment guide](docs/learning/02-docker-compose-build-and-deploy.md#deploy-by-hand-to-the-debian-server) for image transfer, backups, migration checks and rollback.
 
@@ -96,10 +96,18 @@ See the [build and deployment guide](docs/learning/02-docker-compose-build-and-d
 | POST | `/api/recipes` | 201, 400, 401, 403 |
 | PUT | `/api/recipes/{id}` | 200, 400, 401, 403, 404 |
 | DELETE | `/api/recipes/{id}` | 204, 401, 403, 404 |
+| POST | `/api/recipes/ingredients/recognition` | 200 recognized lines, 400, 401, 403, 503 |
 
 `/api/auth/*`, `/health` and the two `/.well-known` key documents are anonymous. The key documents let other services check sessions; the public web address does not forward them to the API. Every `/api/recipes/**` call needs `Authorization: Bearer <accessToken>`: 401 means missing or invalid token, 403 means the account is not a household member. See [API error codes](docs/api-error-codes.md).
 
 Recipes belong to the household: each recipe route only works on the recipes of the caller's household, a recipe of another household answers 404, and recipe names are unique within a household.
+
+Ingredient recognition reads a free text, one ingredient per line, and stores nothing.
+The API asks the recognizer service at `Recognizer:BaseUrl` (default
+`http://recognizer:8080`; `http://localhost:8092` in Development). The setting is
+optional: without a running recognizer only this endpoint fails, with 503. A blank value
+means the default; a value that is not an absolute `http` or `https` address also answers 503.
+See [ADR 0002](../docs/adr/0002-ingredient-recognizer.md).
 
 Create, update, publish and hide raise `RecipeCreatedDomainEvent`,
 `RecipeUpdatedDomainEvent`, `RecipePublishedDomainEvent` and `RecipeHiddenDomainEvent`.
