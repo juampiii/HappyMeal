@@ -322,7 +322,7 @@
       "location": "C:/Repos/HappyMeal-worktrees/37-refine",
       "how_to_remove": "git worktree remove",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -330,7 +330,7 @@
       "location": "C:/Repos/HappyMeal-worktrees/37-refine-2",
       "how_to_remove": "git worktree remove",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -338,7 +338,7 @@
       "location": "C:/Repos/HappyMeal-worktrees/37-plan",
       "how_to_remove": "git worktree remove",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -346,7 +346,7 @@
       "location": "C:/Repos/HappyMeal-worktrees/37-story",
       "how_to_remove": "git worktree remove",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -354,7 +354,7 @@
       "location": "C:/Repos/HappyMeal",
       "how_to_remove": "git branch -d",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "remote-branch",
@@ -362,7 +362,8 @@
       "location": "origin",
       "how_to_remove": "git push origin --delete",
       "cleanup": "ask",
-      "status": "active"
+      "status": "kept",
+      "reason": "waiting for the owner's confirmation; all merged into develop"
     },
     {
       "kind": "image",
@@ -370,7 +371,7 @@
       "location": "local Docker",
       "how_to_remove": "docker rmi",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "image",
@@ -378,7 +379,8 @@
       "location": "local Docker",
       "how_to_remove": "docker rmi",
       "cleanup": "auto",
-      "status": "active"
+      "status": "kept",
+      "reason": "tools image removed; the base image rust:1.100.1-slim-trixie is used by the Docker route of the guides"
     },
     {
       "kind": "volume",
@@ -386,7 +388,7 @@
       "location": "local Docker",
       "how_to_remove": "docker volume rm",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "volume",
@@ -394,7 +396,7 @@
       "location": "local Docker",
       "how_to_remove": "docker volume rm",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -402,7 +404,7 @@
       "location": "C:/Repos/HappyMeal-worktrees/37-rec",
       "how_to_remove": "git worktree remove",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -410,7 +412,7 @@
       "location": "C:/Repos/HappyMeal-worktrees/37-be",
       "how_to_remove": "git worktree remove",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -418,7 +420,7 @@
       "location": "C:/Repos/HappyMeal-worktrees/37-fe",
       "how_to_remove": "git worktree remove",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -426,7 +428,7 @@
       "location": "C:/Repos/HappyMeal-worktrees/37-iac",
       "how_to_remove": "git worktree remove",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -434,7 +436,7 @@
       "location": "C:/Repos/HappyMeal",
       "how_to_remove": "git branch -d",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -442,7 +444,7 @@
       "location": "C:/Repos/HappyMeal",
       "how_to_remove": "git branch -d",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -450,7 +452,7 @@
       "location": "C:/Repos/HappyMeal",
       "how_to_remove": "git branch -d",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -458,7 +460,7 @@
       "location": "C:/Repos/HappyMeal",
       "how_to_remove": "git branch -d",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "image",
@@ -466,7 +468,7 @@
       "location": "local Docker",
       "how_to_remove": "docker rmi",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "image",
@@ -474,7 +476,7 @@
       "location": "local Docker",
       "how_to_remove": "docker rmi",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "image",
@@ -482,7 +484,8 @@
       "location": "local Docker",
       "how_to_remove": "docker rmi",
       "cleanup": "ask",
-      "status": "active"
+      "status": "kept",
+      "reason": "may predate the run; waiting for the owner"
     },
     {
       "kind": "worktree",
@@ -490,7 +493,7 @@
       "location": "C:/Repos/HappyMeal-worktrees/37-integration",
       "how_to_remove": "git worktree remove --force",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "containers, volume, network, images",
@@ -515,13 +518,99 @@
       "how_to_remove": "delete",
       "cleanup": "auto",
       "status": "removed"
+    },
+    {
+      "kind": "worktree",
+      "name": "37-ssh",
+      "location": "C:/Repos/HappyMeal-worktrees/37-ssh",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "removed"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/37-free-text-ingredients-ssh-guide",
+      "location": "repository",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "removed"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "origin/feature/37-free-text-ingredients-ssh-guide and the four role branches",
+      "location": "repository",
+      "how_to_remove": "git push origin --delete",
+      "cleanup": "ask",
+      "status": "kept",
+      "reason": "waiting for the owner's confirmation; all merged into develop"
+    },
+    {
+      "kind": "worktree and branch",
+      "name": "37-close, docs/37-close-story",
+      "location": "C:/Repos/HappyMeal-worktrees/37-close",
+      "how_to_remove": "git worktree remove; git branch -d",
+      "cleanup": "auto",
+      "status": "kept",
+      "reason": "until the closing pull request is merged"
     }
   ],
   "queue": [],
   "wrap_up": {
-    "verify_release": null,
-    "document": null,
-    "clean": null
+    "verify_release": {
+      "status": "verified",
+      "date": "2026-12-04",
+      "commit": "3a645a946f9f785f1654ce0ca783f0fcbb9e2319",
+      "run": 47331152064,
+      "attempts": 2,
+      "previous": {
+        "status": "not-deployed",
+        "commit": "ac82dd702d7d4c6a2ec26a313de614e76ea95838",
+        "run": 47326070565,
+        "attempts": 1,
+        "cause": "test job failed: timing-dependent browser test; publish and deploy skipped",
+        "install_sh": "run by the owner before the merge; both checks printed 1",
+        "checks": {
+          "GET /": 200,
+          "GET /api/recipes": 401
+        },
+        "fix_pr": 60
+      },
+      "fix_pr": 60,
+      "checks": {
+        "deploy_log": "Deployment healthy: 3a645a946f9f785f1654ce0ca783f0fcbb9e2319",
+        "GET /": 200,
+        "GET /api/recipes": 401,
+        "GET /api/recipes/ingredients/recognition": 401,
+        "anonymous manifest recognizer": 200,
+        "server (owner terminal)": "healthy 67108864; no published port"
+      },
+      "manual_recovery": "none",
+      "note": "The recognizer package was already downloadable without login on its first deployment; operations item 2 and the expected red run did not happen",
+      "not_verified": [
+        "use from a phone",
+        "existing recipes looked at after the migration",
+        "failure case on the deployment"
+      ],
+      "reported_by_owner": "Works very well from a browser; reads lines fairly well; recognizer answers in about 20 ms (impression)"
+    },
+    "document": {
+      "date": "2026-12-04",
+      "branch": "docs/37-close-story",
+      "files": [
+        "docs/stories/37/README.md",
+        "docs/stories/37/implementation/decisions.md",
+        "docs/stories/37/implementation/tracker-updates.md",
+        "docs/stories/roadmap/README.md",
+        "docs/stories/roadmap/README.es.md",
+        "Happymeal-BE/deploy/README.md"
+      ],
+      "tracker_written": [],
+      "tracker_note": "Azure DevOps connector unavailable; texts in tracker-updates.md for the owner to paste"
+    },
+    "clean": {
+      "date": "2026-12-04",
+      "status": "local resources removed; remote branches pending"
+    }
   },
   "phase": "wrap-up",
   "updated": "2026-12-04",
@@ -548,6 +637,6 @@
       "iac": 58,
       "status": "merged into the story branch"
     },
-    "final": null
+    "final": 59
   }
 }

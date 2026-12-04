@@ -24,6 +24,7 @@ the escalation policy. Add a row before acting on the decision.
 | 17 | 2026-12-03 | `Microsoft.Extensions.Options.ConfigurationExtensions` goes from 10.0.13 to 10.0.15 in Infrastructure | Refit 17.1.0 needs it; restore fails otherwise | An older Refit version | Revert with the package | Orchestrator |
 | 18 | 2026-12-03 | With an amount, `de` before a known measure is skipped (`3/4 de litro de leche` is 0.75 l of leche); `cc` and `c.c.` are marked as unknown units (branch review finding) | Common Spanish wording that was read as units without a mark | Mark the whole line as not understood; read `cc` as `ml` | Change the unit rules | Orchestrator |
 | 19 | 2026-12-04 | The three Rust guides are rewritten with a fixed template per concept (idea without code, C# comparison, minimal example, repository code, summary and exercises) plus an opening chapter on reading Rust | The owner found part 1 too abrupt for a first contact with Rust and approved the template | Keep the guides as delivered | Revert the rewrite commit | User |
+| 20 | 2026-12-04 | The browser test that failed after #59 polls the editor rows; #60 was retargeted to `develop` with that fix and the guide commands | Nothing was deployed; the test read the editor before it was drawn | Re-run the failed run and hope it passes | Revert the commit | Orchestrator |
 
 ## Deviations from the plan
 
@@ -33,3 +34,4 @@ as deviations appear.
 
 | Plan step | Planned | Done | Reason |
 | --- | --- | --- | --- |
+| 6 | Guides with the format of `DevFlow/docs/learning/langgraph-01-basics.md` | Rewritten with a template the owner approved, after an opening chapter on reading Rust | The first version was too abrupt for a first contact with Rust |
