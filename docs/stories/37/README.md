@@ -3,7 +3,7 @@
 **Issue:** [#37](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/37) · refined story: [story.en.md](story.en.md) · [example lines](ingredient-examples.md)
 **Plan date:** 2026-12-03
 **Plan status:** Agreed (2026-12-03)
-**Story status:** Delivered, partly verified (see section 6)
+**Story status:** Delivered and validated from the phone; some checks open (see section 6)
 **Last review:** 2026-12-04
 **Origin:** Plan made before the work
 
@@ -315,8 +315,8 @@ the recipe. The lines are read by a rule-based service in Rust that runs in the 
 the API. Recipes now keep an optional remark per ingredient, accept repeated names and have the
 units `diente` and `lata`.
 
-The story is **partly verified**: the owner tried it from a browser, not stating a phone, and
-left a thorough test with real household lines for later.
+The owner validated it from a browser and from the phone. Some checks are still open: the
+failure case on the deployment and a thorough test with real household lines.
 
 Pull requests: [#52](https://github.com/juampiii/HappyMeal/pull/52),
 [#53](https://github.com/juampiii/HappyMeal/pull/53) and
@@ -372,6 +372,7 @@ Verified on the server and after the deployment:
 Reported by the owner on 2026-12-04:
 
 - Recognition works very well from a browser and reads the lines fairly well.
+- It also works well from the phone.
 - The recognizer answers very fast, perhaps in about 20 ms (an impression, not a measurement).
 
 Acceptance criteria of the [refined story](story.en.md):
@@ -390,19 +391,20 @@ Acceptance criteria of the [refined story](story.en.md):
 | Repeated ingredients are separate entries | Verified locally |
 | Leaving without confirming adds nothing | Verified by browser tests |
 
-Not verified: use from a phone, existing recipes looked at after the migration, the failure case
-on the deployment, the host installation of Rust on Windows described in the guides, and the
-recovery to an older API image.
+Not verified: existing recipes looked at after the migration, the failure case on the
+deployment, the host installation of Rust on Windows described in the guides, and the recovery
+to an older API image.
 
 ### Pending work and limitations
 
 Open:
 
-- Try more real household lines, from the phone, and write down the ones read badly.
+- Try more real household lines and write down the ones read badly.
 - Try the failure case on the deployment (`docker stop happymeal-recognizer-1`, then `start`).
 - Owner: read the rewritten guides and say whether the level fits.
-- Owner: update epic 33 in Azure DevOps, which excludes the Rust service
-  ([texts to paste](implementation/tracker-updates.md)).
+- Owner: edit the description of epic 33 in Azure DevOps, which still excludes the Rust service
+  (a comment records the change, see
+  [tracker updates](implementation/tracker-updates.md)), and choose the state of work item 37.
 
 Known limits of the recognizer: some doubtful wordings keep a quantity without a mark ("y un
 cuarto", "o menos", an alternative inside a remark, "3/4 de un litro", "3/4 del litro"); a

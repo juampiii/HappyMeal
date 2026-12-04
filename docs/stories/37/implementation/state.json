@@ -362,8 +362,7 @@
       "location": "origin",
       "how_to_remove": "git push origin --delete",
       "cleanup": "ask",
-      "status": "kept",
-      "reason": "waiting for the owner's confirmation; all merged into develop"
+      "status": "removed"
     },
     {
       "kind": "image",
@@ -541,17 +540,16 @@
       "location": "repository",
       "how_to_remove": "git push origin --delete",
       "cleanup": "ask",
-      "status": "kept",
-      "reason": "waiting for the owner's confirmation; all merged into develop"
+      "status": "removed"
     },
     {
       "kind": "worktree and branch",
-      "name": "37-close, docs/37-close-story",
+      "name": "37-close, docs/37-phone-validation",
       "location": "C:/Repos/HappyMeal-worktrees/37-close",
       "how_to_remove": "git worktree remove; git branch -d",
       "cleanup": "auto",
       "status": "kept",
-      "reason": "until the closing pull request is merged"
+      "reason": "until the pull request with the phone validation is merged"
     }
   ],
   "queue": [],
@@ -587,11 +585,10 @@
       "manual_recovery": "none",
       "note": "The recognizer package was already downloadable without login on its first deployment; operations item 2 and the expected red run did not happen",
       "not_verified": [
-        "use from a phone",
         "existing recipes looked at after the migration",
         "failure case on the deployment"
       ],
-      "reported_by_owner": "Works very well from a browser; reads lines fairly well; recognizer answers in about 20 ms (impression)"
+      "reported_by_owner": "Works very well from a browser; reads lines fairly well; recognizer answers in about 20 ms (impression); works well from the phone too"
     },
     "document": {
       "date": "2026-12-04",
@@ -604,12 +601,16 @@
         "docs/stories/roadmap/README.es.md",
         "Happymeal-BE/deploy/README.md"
       ],
-      "tracker_written": [],
-      "tracker_note": "Azure DevOps connector unavailable; texts in tracker-updates.md for the owner to paste"
+      "tracker_written": [
+        "comment on 37",
+        "comment on 39",
+        "comment on epic 33"
+      ],
+      "tracker_note": "written on 2026-12-04 after the owner reconnected the connector; no state changed"
     },
     "clean": {
       "date": "2026-12-04",
-      "status": "local resources removed; remote branches pending"
+      "status": "local and remote resources removed, except the closing worktree and kept images"
     }
   },
   "phase": "wrap-up",
