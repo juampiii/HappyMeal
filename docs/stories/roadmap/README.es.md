@@ -18,6 +18,16 @@ antes de la planificación técnica.
 
 ## Revisión vigente · 2026-11-26
 
+**Actualización del 2026-12-04 ([#37](../37/README.md)).** La entrega B está desplegada. El
+reconocedor se hizo directamente como un servicio en Rust basado en reglas, sin la versión base
+en .NET: los pasos 4 y 12 del plan original quedan unidos en parte, y el reconocedor en Rust ya
+no está fuera de lo entregado. Entregado: reconocimiento de cantidad, unidad, nombre y
+observación a partir de texto libre, con revisión antes de guardar; 30 líneas de ejemplo como
+conjunto de evaluación (30 de 30), y su contenedor en `testing`. Del paso 4 queda el catálogo de
+ingredientes con sinónimos y secciones de tienda, y un conjunto de evaluación mayor (de 50 a 100
+líneas). Del paso 12 queda, como opcional, el apoyo de un modelo local para las líneas de baja
+confianza, con una cola de revisión.
+
 **Actualización del 2026-12-02 ([#45](../45/README.md)).** La pertenencia al hogar no se replica
 con `HouseholdMembershipChanged`: el token de sesión lleva `household_id` y cada servicio lo
 comprueba con la clave pública que lee de la API. La réplica puede añadirse más adelante si un

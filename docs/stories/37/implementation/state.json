@@ -515,11 +515,69 @@
       "how_to_remove": "delete",
       "cleanup": "auto",
       "status": "removed"
+    },
+    {
+      "kind": "worktree",
+      "name": "37-ssh",
+      "location": "C:/Repos/HappyMeal-worktrees/37-ssh",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/37-free-text-ingredients-ssh-guide",
+      "location": "repository",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "origin/feature/37-free-text-ingredients-ssh-guide and the four role branches",
+      "location": "repository",
+      "how_to_remove": "git push origin --delete",
+      "cleanup": "ask",
+      "status": "active"
     }
   ],
   "queue": [],
   "wrap_up": {
-    "verify_release": null,
+    "verify_release": {
+      "status": "verified",
+      "date": "2026-12-04",
+      "commit": "3a645a946f9f785f1654ce0ca783f0fcbb9e2319",
+      "run": 47331152064,
+      "attempts": 2,
+      "previous": {
+        "status": "not-deployed",
+        "commit": "ac82dd702d7d4c6a2ec26a313de614e76ea95838",
+        "run": 47326070565,
+        "attempts": 1,
+        "cause": "test job failed: timing-dependent browser test; publish and deploy skipped",
+        "install_sh": "run by the owner before the merge; both checks printed 1",
+        "checks": {
+          "GET /": 200,
+          "GET /api/recipes": 401
+        },
+        "fix_pr": 60
+      },
+      "fix_pr": 60,
+      "checks": {
+        "deploy_log": "Deployment healthy: 3a645a946f9f785f1654ce0ca783f0fcbb9e2319",
+        "GET /": 200,
+        "GET /api/recipes": 401,
+        "GET /api/recipes/ingredients/recognition": 401,
+        "anonymous manifest recognizer": 200
+      },
+      "manual_recovery": "none",
+      "note": "The recognizer package was already downloadable without login on its first deployment; operations item 2 and the expected red run did not happen",
+      "not_verified": [
+        "recognition by a signed-in member",
+        "recognizer container ports and memory limit on the server",
+        "existing recipes unchanged after the migration"
+      ]
+    },
     "document": null,
     "clean": null
   },
@@ -548,6 +606,6 @@
       "iac": 58,
       "status": "merged into the story branch"
     },
-    "final": null
+    "final": 59
   }
 }
