@@ -343,8 +343,8 @@ archivo de la carpeta `tests/`.
 - **Cambia:** los dos viven en el mismo `Cargo.toml`. Un archivo `.rs` **no se compila solo por
   estar en la carpeta**: alguien tiene que declararlo con `mod`.
 - **Cambia:** casi todo es privado salvo que lleve `pub`, también los módulos. (Las excepciones
-  son las opciones de un `enum` y los métodos de un *trait*, que se ven tanto como el `enum` o el
-  *trait* al que pertenecen.)
+  son las opciones de un `enum` (capítulo 6) y los métodos de un *trait* (parte 2, capítulo 2),
+  que se ven tanto como el `enum` o el *trait* al que pertenecen.)
 - **Cuidado con la analogía:** un módulo no es un namespace. Varios archivos no pueden repartirse
   el mismo módulo, y lo que se ve depende de qué módulo está dentro de cuál.
 
@@ -703,8 +703,9 @@ pub struct Line {
 
 Por partes:
 
-1. `#[derive(...)]`: un atributo que pide al compilador que escriba código por ti: poder imprimir
-   el valor, compararlo y convertirlo a JSON (parte 2, capítulo 3).
+1. `#[derive(...)]`: un atributo que pide al compilador que escriba código por ti. Aquí, poder
+   imprimir el valor (`Debug`), compararlo (`PartialEq`) y convertirlo a JSON (`Serialize`)
+   (parte 2, capítulo 3).
 2. `pub struct Line`: un tipo público. Cada campo lleva además su propio `pub`.
 3. `Option<f64>`: «quizá un número» (capítulo 11). Solo `text` está siempre.
 
@@ -727,7 +728,29 @@ pub enum Unit {
 }
 ```
 
-Son nueve variantes. `#[serde(...)]` indica cómo se escriben en el JSON: en minúsculas.
+Son nueve variantes. Su `derive` pide además `Clone`, que permite duplicar el valor a propósito, y
+`Copy`, que hace que se duplique solo al asignarlo (los dos, en el capítulo 7). `#[serde(...)]`
+indica cómo se escriben en el JSON: en minúsculas.
+
+Por último, el campo `mark` de `Line` dice por qué una línea necesita que la revises. Estos son
+todos los motivos posibles (`src/recognition.rs`):
+
+```rust
+/// Why a line needs the attention of the user.
+#[derive(Clone, Copy, Debug, PartialEq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Mark {
+    Range,
+    VagueAmount,
+    UnknownUnit,
+    NotUnderstood,
+    TooLong,
+}
+```
+
+En orden: la cantidad es un intervalo (`Range`, como `2-3`), es imprecisa (`VagueAmount`, como
+`un puñado`), la unidad no es de la aplicación (`UnknownUnit`), la línea no se ha entendido
+(`NotUnderstood`) o es demasiado larga (`TooLong`). Aquí el JSON usa `camelCase`: `notUnderstood`.
 
 ### Resumen
 
@@ -1243,6 +1266,34 @@ fn read_parts(text: &str) -> Option<Parts<'_>> {
 
 Devuelve quizá un `Parts` que mira dentro de `text`.
 
+Ese préstamo no puede salir en la respuesta, que tiene que vivir por su cuenta. Por eso quien
+recibe las partes **las copia** al construir el `Line` (`src/recognition.rs`):
+
+```rust
+    match read_parts(text) {
+        Some(parts) => Line {
+            text: text.to_owned(),
+            quantity: parts.quantity,
+            unit: parts.unit,
+            name: Some(parts.name.to_owned()),
+            remark: parts.remark.map(str::to_owned),
+            mark: parts.mark,
+        },
+        None => unread_line(text, Mark::NotUnderstood),
+    }
+```
+
+Por partes:
+
+1. `match` mira qué ha devuelto `read_parts`: `Some(parts)` si entendió la línea, o `None` si no
+   (capítulos 11 y 13).
+2. `text: text.to_owned()`: el `Line` guarda su propia copia de la línea original, entera.
+3. `name: Some(parts.name.to_owned())`: también copia el nombre, que era un préstamo.
+4. `parts.remark.map(str::to_owned)`: copia la observación, si la hay. `map` se explica en el
+   capítulo 11, y pasar así una función por su nombre, en la parte 2, capítulo 6.
+5. `quantity`, `unit` y `mark` no prestan nada: son valores `Copy` (capítulo 7).
+6. Si no se entendió, `unread_line` (capítulo 1) crea un `Line` solo con el texto y la marca.
+
 Verás también `'static`: un préstamo que vale durante todo el programa, como el de un texto
 escrito en el código.
 
@@ -1731,9 +1782,17 @@ fn run_healthcheck() -> ExitCode {
 }
 ```
 
-La función pregunta a la propia máquina (`LOCALHOST`) en el puerto del servicio. Un brazo puede
-ser un bloque `{ }`. `eprintln!` escribe en la salida de errores y `ExitCode` es el código con el
-que termina el programa (parte 3, capítulo 7).
+La función pregunta a la propia máquina en el puerto del servicio. La dirección se construye con
+`SocketAddr::from((Ipv4Addr::LOCALHOST, PORT))`:
+
+- `SocketAddr` es una dirección de red: máquina y puerto.
+- `SocketAddr::from(...)` la crea a partir de otro valor, aquí una tupla (capítulo 5).
+- Por eso hay **dobles paréntesis**: los de fuera son los de la llamada y los de dentro forman la
+  tupla.
+- `Ipv4Addr::LOCALHOST` es la propia máquina (127.0.0.1) y `PORT`, la constante con el puerto.
+
+Un brazo puede ser un bloque `{ }`. `eprintln!` escribe en la salida de errores y `ExitCode` es el
+código con el que termina el programa (parte 3, capítulo 7).
 
 ### Resumen
 
@@ -1903,15 +1962,15 @@ La línea `"- 2 dientes de ajo picados"`:
 | 6 | `split_second_end` | `Ok(None)`: no es un rango | capítulos 11 y 12 |
 | 7 | `split_remark` | `("ajo", Some("picados"))` | préstamos, capítulos 9 y 10 |
 | 8 | los dos `match` | sin marca, cantidad `Some(2.0)` | `match`, capítulo 13 |
-| 9 | `recognize_line` | un `Line` con sus propios `String` | `to_owned`, capítulo 9 |
+| 9 | `recognize_line` | un `Line` con sus propios `String` | `to_owned`, capítulos 9 y 10 |
 
 Entre los pasos 3 y 8 no se copia el nombre ni la observación: son ventanas sobre el texto
 original. Si entiendes por qué el paso 9 sí tiene que copiar, has entendido la parte 1.
 
 ### Ejercicios
 
-- **E15.1 · Predice.** ¿Qué marca recibe `"1/0 l de leche"`? Pista: dividir entre cero no da un
-  número válido, y las reglas no inventan.
+- **E15.1 · Predice.** ¿Qué marca (capítulo 6) recibe `"1/0 l de leche"`? Pista: dividir entre cero
+  no da un número válido, y las reglas no inventan.
 
 Continúa en la [parte 2](rust-02-intermediate.md).
 
@@ -1971,7 +2030,8 @@ funciona.
 **E9.2.** Falla `limits::tests::counts_characters_rather_than_bytes`: 20 000 `ñ` ocupan 40 000
 bytes y se rechazarían.
 
-**E9.3.** Hay un `panic`: la posición 1 está en medio de la `ñ`, que ocupa dos bytes. Por eso el
+**E9.3.** Hay un *panic* (un fallo que interrumpe el programa en ese punto; capítulo 11): la
+posición 1 está en medio de la `ñ`, que ocupa dos bytes. Por eso el
 código solo corta en posiciones que le han dado funciones de búsqueda, o junto a caracteres cuyo
 tamaño conoce, como la coma.
 
