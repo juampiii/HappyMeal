@@ -6,7 +6,7 @@
 
 Use the [skill index](skills/INDEX.md) to choose a skill for the task. Read the architecture skill before designing or reviewing a feature. Read [code-style](skills/code-style/SKILL.md) when writing or reviewing C# code and tests. Open the selected skill's `SKILL.md` and follow its relative links to the references that apply.
 
-For feature planning and closure, apply [plan-feature](../../AITools/skills/planning/plan-feature/SKILL.md)
+For feature planning and closure, apply [plan-feature](../../ai-tools/skills/planning/plan-feature/SKILL.md)
 as described in the repository's [root instructions](../AGENTS.md).
 
 ## Commands
