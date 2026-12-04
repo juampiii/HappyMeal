@@ -60,6 +60,27 @@ jobs:
       - name: Integration tests (isolated PostgreSQL via Testcontainers)
         working-directory: Happymeal-BE
         run: dotnet test --project tests/Happymeal.IntegrationTests -c Release --no-build
+      - name: Recognizer format, lint and tests
+        working-directory: Happymeal-Recognizer
+        run: |
+          rustup toolchain install
+          cargo fmt --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
+      - name: Recognizer production image smoke test
+        working-directory: Happymeal-Recognizer
+        run: |
+          docker build --tag happymeal-recognizer:ci .
+          trap 'docker rm --force recognizer-smoke >/dev/null' EXIT
+          docker run --detach --name recognizer-smoke --memory 64m happymeal-recognizer:ci
+          for _ in $(seq 30); do
+            status=$(docker inspect -f '{{.State.Health.Status}}' recognizer-smoke)
+            [[ $status != healthy ]] || exit 0
+            sleep 2
+          done
+          echo "Recognizer did not become healthy: $status" >&2
+          docker logs recognizer-smoke
+          exit 1
       - name: Deployment failure scenarios
         run: |
           bash -n Happymeal-BE/deploy/install.sh
@@ -107,7 +128,7 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-      - name: Publish API, migration and web images without replacing existing commit tags
+      - name: Publish API, migration, web and recognizer images without replacing existing commit tags
         env:
           COMMIT_SHA: ${{ github.sha }}
         run: |
@@ -117,7 +138,7 @@ jobs:
         env:
           COMMIT_SHA: ${{ github.sha }}
         run: |
-          printf 'Published API, migration and web images: `sha-%s`\n' "$COMMIT_SHA" >> "$GITHUB_STEP_SUMMARY"
+          printf 'Published API, migration, web and recognizer images: `sha-%s`\n' "$COMMIT_SHA" >> "$GITHUB_STEP_SUMMARY"
 
   deploy:
     needs: publish

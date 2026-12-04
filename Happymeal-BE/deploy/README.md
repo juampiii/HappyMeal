@@ -56,6 +56,12 @@ ejecutar `apply.py` sin los ajustes `20` y `41`; reaplicar con
 `systemctl restart homepilab-firewall.service`. Esta combinación se verificó con
 un reinicio completo del servidor y un despliegue posterior desde Actions.
 
+**Reconocedor de ingredientes (historia 37).** El repositorio añade una cuarta imagen,
+`happymeal-recognizer`, y un cuarto contenedor desplegado, `recognizer`. Este documento
+no acredita que nada de ello esté hecho en el servidor ni en GHCR: antes de la fusión
+final hay que reinstalar con `install.sh` y, tras la primera publicación, hacer público
+el paquete. Ver [Reconocedor de ingredientes](#reconocedor-de-ingredientes).
+
 **Contenedor web (historia 42), configuración parcial.** Todo lo de esta
 sección y de las siguientes se refiere a la API; el contenedor web añade un tercer
 paquete de GHCR, `happymeal-web`, y pasos del propietario en el router, el firewall
@@ -81,8 +87,9 @@ Las secciones siguientes explican cómo reproducir y mantener la instalación.
 | Pieza | Dónde se usa | Para qué sirve |
 |---|---|---|
 | [Workflow de Actions](../../.github/workflows/testing.yml) | GitHub | Prueba las PR y, tras el merge, publica imágenes y solicita el despliegue. |
-| `publish-images.sh` | GitHub Actions | Publica API, migraciones y web en GHCR, sin sobrescribir las etiquetas de commit existentes. |
-| `happymeal-deploy` y `compose.testing.yml` | Homelab | Descargan imágenes, guardan una copia, aplican migraciones, actualizan la API y, ya verificada, el contenedor web. |
+| `publish-images.sh` | GitHub Actions | Publica API, migraciones, web y reconocedor en GHCR, sin sobrescribir las etiquetas de commit existentes. |
+| `happymeal-deploy` y `compose.testing.yml` | Homelab | Descargan imágenes, guardan una copia, aplican migraciones, actualizan la API y, ya verificada, los contenedores web y del reconocedor. |
+| Contenedor `recognizer` (`Happymeal-Recognizer`) | Homelab | Servicio en Rust que interpreta las líneas de ingredientes escritas como texto. Solo lo llama la API, por la red de Compose; no publica puertos. |
 | Contenedor `web` (`Happymeal-FE/docker`) | Homelab | Caddy sirve la aplicación Angular por HTTPS (certificado automático con un nombre real) en los puertos 80 y 443 y, en el mismo origen, solo reenvía `/api/*` a la API. `/health` de la API no es accesible desde fuera. |
 | `happymeal-ssh-dispatch` y `happymeal-deploy.sudoers` | Homelab | Limitan la clave de Actions a una orden de despliegue concreta. |
 | `install.sh` | Sesión de administrador del homelab | Instala la configuración una vez y permite actualizarla tras revisarla. |
@@ -110,13 +117,15 @@ La clave restringida admite únicamente esta orden:
 deploy <SHA completo de 40 caracteres> <número de ejecución del workflow>
 ```
 
-Antes deben existir estas tres imágenes públicas para `linux/amd64`:
+Deben existir estas cuatro imágenes públicas para `linux/amd64`:
 
 - `ghcr.io/juampiii/happymeal-api:sha-<SHA>`
 - `ghcr.io/juampiii/happymeal-migrate:sha-<SHA>`
 - `ghcr.io/juampiii/happymeal-web:sha-<SHA>`
+- `ghcr.io/juampiii/happymeal-recognizer:sha-<SHA>`
 
-Las tres corresponden al mismo commit. El workflow conserva una etiqueta ya
+Las cuatro corresponden al mismo commit. Sin las tres primeras no se despliega nada; la
+del reconocedor se descarga al final y, si falta, la API y la web quedan desplegadas. El workflow conserva una etiqueta ya
 publicada y, si una publicación quedó a medias, publica solo la imagen que falta.
 Hay que proteger `develop` y los permisos de publicación de GHCR: las imágenes
 son código que el servidor acepta ejecutar.
@@ -130,7 +139,7 @@ El orden del despliegue es:
 
 1. Descargar las tres imágenes (API, migraciones y web) antes de interrumpir el
    servicio. Si falta alguna o `web` sigue privada, el despliegue falla aquí y no
-   se detiene nada.
+   se detiene nada. La imagen del reconocedor se descarga más tarde (paso 7).
 2. Comprobar el PostgreSQL existente y detener la API, incluido el outbox.
 3. Crear una copia completa de la base de HappyMeal en formato personalizado de
    PostgreSQL, comprobar el índice del archivo y conservar las últimas tres
@@ -140,10 +149,19 @@ El orden del despliegue es:
    token de acceso y responde 401 sin él, así que ya no sirve como prueba de vida.
    La API solo se publica en `127.0.0.1:8091` del servidor, no en la red local.
 6. Con la API verificada y `needs-recovery` retirado, arrancar el contenedor `web`
-   y esperar a que su comprobación de salud sea correcta. Si falla, el script
-   termina con error, pero **no** crea `needs-recovery`: la API y la base están
-   bien y los despliegues posteriores no se bloquean. Ver
+   y esperar a que su comprobación de salud sea correcta. Si falla, el script lo
+   anota, sigue con el paso 7 y al final termina con error, pero **no** crea
+   `needs-recovery`: la API y la base están bien y los despliegues posteriores no se
+   bloquean. Ver
    [Recuperar un fallo del contenedor web](#recuperar-un-fallo-del-contenedor-web).
+7. Haya fallado o no `web`, descargar la imagen del reconocedor, con un límite de
+   180 segundos, arrancar el contenedor `recognizer` y esperar a que esté sano. Un
+   fallo se trata como el de `web`. Ver
+   [Recuperar un fallo del reconocedor](#recuperar-un-fallo-del-reconocedor).
+
+El script termina con `Deployment healthy: <SHA>` solo si `web` y `recognizer` quedan
+sanos; si falla cualquiera de los dos, termina con estado 1 y el job `deploy` queda en
+rojo.
 
 El script no recrea ni actualiza PostgreSQL y no gestiona otros proyectos.
 La preparación inicial de una base vacía es manual.
@@ -251,6 +269,8 @@ y `happymeal-migrate`. Los paquetes nuevos de GHCR pueden ser privados aunque el
 repositorio sea público. Comprobar su descarga anónima antes de continuar. El
 paquete `happymeal-web` se trata igual, pero solo existe tras la primera
 publicación: ver [Contenedor web y acceso HTTPS](#contenedor-web-y-acceso-https).
+Lo mismo ocurre con `happymeal-recognizer`: ver
+[Paquete `happymeal-recognizer` público](#paquete-happymeal-recognizer-público).
 
 ## 3. Configurar acceso externo y secretos
 
@@ -349,7 +369,7 @@ ejecución. El job `publish` lo usa para autenticarse en GHCR con permiso
 ## 4. Primera prueba y activación
 
 Para reproducir la activación, probar la conexión desde fuera de la LAN y la
-descarga de ambas imágenes: Duck DNS no demuestra por sí solo que la redirección
+descarga de las imágenes: Duck DNS no demuestra por sí solo que la redirección
 del router funcione. El interruptor siguiente **ya estaba activado en la ejecución
 7 que completó el despliegue**:
 
@@ -370,7 +390,7 @@ opción es fusionar una nueva PR a `develop` para publicar y desplegar otra vers
 
 Si más adelante está disponible Run workflow, seleccionar `develop` y marcar
 `deploy`: esa casilla solicita el despliegue manual, pero también necesita el
-interruptor en `true`. El resultado esperado es publicación de las dos imágenes y
+interruptor en `true`. El resultado esperado es publicación de las cuatro imágenes y
 `Deployment healthy: <commit>`. Desde entonces, cada merge a `develop` ejecuta
 pruebas, publicación y despliegue automático.
 
@@ -385,7 +405,8 @@ sudo find /var/backups/happymeal -maxdepth 1 -type f -name '*.dump' -printf '%f\
 
 `/health` debe responder correctamente, `/api/recipes` debe responder 401, `current` debe identificar el commit
 desplegado y debe existir la copia previa. Las comprobaciones del contenedor web
-están en [Comprobar el contenedor web](#comprobar-el-contenedor-web). La retención dejará como máximo tres
+están en [Comprobar el contenedor web](#comprobar-el-contenedor-web) y las del
+reconocedor en [Comprobar el reconocedor](#comprobar-el-reconocedor). La retención dejará como máximo tres
 copias completadas cuando se hayan realizado suficientes despliegues. Ninguna de
 estas comprobaciones equivale a haber ensayado una restauración.
 
@@ -703,8 +724,8 @@ móviles.
 
 ### Recuperar un fallo del contenedor web
 
-Si el despliegue termina con `web failed to start` o `web did not become healthy`,
-la API y la base ya están verificadas y `state/current` apunta al commit nuevo; no
+Si el despliegue termina con error y su salida contiene `web failed to start` o
+`web did not become healthy`, la API y la base ya están verificadas y `state/current` apunta al commit nuevo; no
 se crea `needs-recovery` y los despliegues posteriores no se bloquean. Queda el
 contenedor `web` anterior o ninguno. Un administrador revisa la causa en el servidor:
 
@@ -720,6 +741,217 @@ completo, con la copia y las migraciones, que ya están aplicadas, y vuelve a ar
 `web`; si se cambió un archivo instalado, reinstalarlo antes con
 `install.sh`. Un fallo al descargar `happymeal-web` (paquete privado) ocurre antes de
 detener la API y se resuelve igual tras hacerlo público.
+
+## Reconocedor de ingredientes
+
+Desde la historia 37, `compose.testing.yml` incluye el servicio `recognizer`: imagen
+`ghcr.io/juampiii/happymeal-recognizer:sha-<commit>`, contenedor
+`happymeal-recognizer-1`, límite de memoria de 64 MB, reinicio `unless-stopped` y la
+comprobación de salud definida en la propia imagen. No publica puertos: la API lo llama
+en `http://recognizer:8080`, el valor por defecto de `Recognizer:BaseUrl`. No hay
+variables ni secretos nuevos en `runtime.env` ni en GitHub. Ni `api` ni `web` dependen de
+él: sin reconocedor, solo el reconocimiento de texto responde que no está disponible.
+
+### Qué hacen CI y el despliegue
+
+- El job `test` comprueba en `Happymeal-Recognizer` el formato (`cargo fmt --check`),
+  `clippy` y las pruebas, construye la imagen, la arranca con 64 MB y espera a que esté
+  sana. También se ejecuta en las PR.
+- El job `publish` publica la cuarta imagen con `publish-images.sh`. Si falla su
+  construcción o publicación, falla el job y no se despliega nada, como con las demás.
+- En el servidor, `happymeal-deploy` no toca el reconocedor hasta que la API está
+  verificada y registrada en `state/current` y ha terminado el paso de `web`.
+- Solo la descarga de esta imagen tiene límite de tiempo (`timeout` de 180 segundos, y
+  10 más antes de forzar el cierre), porque entretanto se mantiene el bloqueo de
+  despliegues. Después arranca el contenedor y espera a que esté sano con 30 intentos
+  separados 2 segundos.
+- Un fallo **no bloquea** nada: la API y la web siguen desplegadas y no se crea
+  `needs-recovery`. El script termina igualmente con estado 1, el job `deploy` queda en
+  rojo y no se imprime `Deployment healthy`.
+
+### Reinstalar antes de la fusión final
+
+**Pendiente de hacer en el servidor.** `compose.testing.yml` y `happymeal-deploy` solo
+cambian con `install.sh`. Hacerlo **justo antes de la fusión final de la historia en
+`develop`**, cuando la rama `feature/37-free-text-ingredients` esté subida con todos sus
+cambios, incluidos los de despliegue. Con la configuración antigua los despliegues
+funcionan como antes y no arranca ningún reconocedor. Con la nueva, desplegar un commit
+sin imagen publicada del reconocedor termina en rojo con
+`recognizer image could not be pulled`, aunque la API y la web quedan desplegadas: por
+eso, entre la reinstalación y la fusión no lanzar otros despliegues.
+
+Desde **PowerShell en el ordenador**:
+
+```powershell
+git -C C:\Repos\HappyMeal fetch origin
+git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-deploy-setup.tgz" "origin/feature/37-free-text-ingredients:Happymeal-BE" deploy
+scp "$env:TEMP\happymeal-deploy-setup.tgz" juampi@192.168.1.142:/home/juampi/
+```
+
+En el servidor, como root:
+
+```bash
+install -d -m 700 /root/happymeal-deploy-setup
+tar -xzf /home/juampi/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
+bash /root/happymeal-deploy-setup/deploy/install.sh   # debe mostrar "Installed."
+grep -c 'happymeal-recognizer:' /etc/happymeal/compose.testing.yml   # debe imprimir 1
+grep -c 'pull recognizer' /usr/local/sbin/happymeal-deploy   # debe imprimir 1
+```
+
+Reinstalar no despliega ni reinicia ningún contenedor.
+
+### Paquete `happymeal-recognizer` público
+
+El paquete solo existe tras la primera publicación, que ocurre en la ejecución de
+`develop` de la fusión final. Es de esperar que el despliegue de esa ejecución termine
+con `recognizer image could not be pulled`, con la API y la web ya desplegadas. El
+propietario, en GitHub > perfil > Packages > `happymeal-recognizer` > Package settings,
+lo cambia a **Public**. Comprobar la descarga sin iniciar sesión en GHCR:
+
+```bash
+docker manifest inspect ghcr.io/juampiii/happymeal-recognizer:sha-<commit>
+```
+
+Después, usar **Re-run all jobs** en esa misma ejecución: debe terminar con
+`Deployment healthy: <commit>`.
+
+### Comprobar el reconocedor
+
+En el servidor:
+
+```bash
+sudo docker inspect -f '{{.State.Health.Status}}' happymeal-recognizer-1   # healthy
+sudo docker inspect -f '{{.Config.Image}} {{.HostConfig.Memory}}' happymeal-recognizer-1   # imagen del commit y 67108864
+sudo docker ps --filter name=happymeal-recognizer-1
+sudo docker port happymeal-recognizer-1   # no imprime nada
+```
+
+En `docker ps`, la columna `PORTS` puede mostrar `8080/tcp` (el puerto que declara la
+imagen), pero sin ninguna dirección ni `->`. Estas órdenes no prueban que la API llegue
+al servicio: para eso, reconocer unas líneas de ingredientes desde la aplicación.
+
+### Recuperar un fallo del reconocedor
+
+La salida del despliegue dice `API deployed and healthy; ... for <commit>; rerun the same
+commit to retry`, con una de estas causas:
+
+| Mensaje | Qué queda | Qué revisar |
+|---|---|---|
+| `recognizer image could not be pulled` | No se toca el contenedor: sigue el anterior, si lo había. | Paquete privado, imagen del commit sin publicar, red o GHCR lentos (límite de 180 segundos), o Compose instalado sin el servicio `recognizer`. |
+| `recognizer failed to start` | El anterior, el nuevo parado o ninguno. | La salida del job `deploy` y `docker ps -a --filter name=recognizer`. |
+| `recognizer did not become healthy` | El contenedor nuevo, sin estar sano. | `docker logs --tail 50 happymeal-recognizer-1` y `docker inspect -f '{{.State.OOMKilled}}' happymeal-recognizer-1` (límite de memoria). |
+
+Corregir la causa (reinstalar con `install.sh` si falta el servicio, o hacer público el
+paquete) y usar **Re-run all jobs** de la misma ejecución. Repite el despliegue
+completo, con una breve interrupción de la API y una copia previa más (solo se conservan
+tres). Si el error está en el código o en la imagen, se corrige con una nueva PR: la
+reejecución conserva la imagen ya publicada. No hay `needs-recovery` que borrar.
+
+### Volver a una API anterior a la historia 37
+
+La historia añade las unidades `diente` y `lata`. Una API anterior no las conoce y
+**lanza una excepción al leer** una receta que las use: responde con error 500 el listado
+completo del hogar (si la receta no está oculta) y el detalle de esa receta, y tampoco se
+puede editar, publicar ni borrar desde ella. `/health` no lee recetas, así que el
+despliegue **termina correctamente** aunque ocurra. Este procedimiento no se ha ensayado
+en el servidor.
+
+La migración de la historia solo añade la columna opcional
+`"Happymeal"."RecipeIngredients"."Remark"`. Una API anterior la ignora y el esquema
+puede quedarse como está: **no** revertir la migración ni borrar la columna.
+
+Preferir corregir con una nueva PR, o revertir solo la parte defectuosa conservando las
+dos unidades en la API; así no hay que tocar los datos. Si no es posible:
+
+1. Volver a la versión anterior. La vía normal es revertir en `develop` con una PR, ya
+   que el servidor rechaza ejecuciones antiguas. Si la reversión deja de publicar la
+   imagen del reconocedor y siguen instalados el Compose y el script nuevos, el
+   despliegue acabará en rojo con `recognizer image could not be pulled`, con API y web
+   desplegadas; reinstalar entonces desde `origin/develop` con los comandos anteriores,
+   cambiando la rama. El contenedor `recognizer` existente no se elimina solo; si la
+   versión restaurada no lo usa, se puede retirar (opcional) con
+   `docker rm -f happymeal-recognizer-1`.
+2. Con la API anterior ya en marcha (no puede guardar unidades nuevas), como root,
+   guardar una copia completa y la lista de ingredientes afectados:
+
+   ```bash
+   (
+   set -euo pipefail
+   set -C   # no sobrescribir archivos existentes
+   umask 077
+   stamp=$(date -u +%Y%m%dT%H%M%S)
+   dump=/root/happymeal-pre-unidades-$stamp.dump
+   csv=/root/happymeal-unidades-$stamp.csv
+   docker exec happymeal-postgres pg_dump -U happymeal -d happymeal -Fc > "$dump"
+   docker exec -i happymeal-postgres pg_restore --list < "$dump" > /dev/null
+   docker exec -i happymeal-postgres psql -U happymeal -d happymeal -v ON_ERROR_STOP=1 --csv \
+     > "$csv" <<'SQL'
+   SELECT r."Id", r."Name" AS receta, r."IsPublished", r."IsHidden",
+     i."Position", i."Name" AS ingrediente, i."Quantity", i."Unit"
+   FROM "Happymeal"."RecipeIngredients" i
+   JOIN "Happymeal"."Recipes" r ON r."Id" = i."RecipeId"
+   WHERE i."Unit" IN ('diente', 'lata')
+   ORDER BY r."Name", i."Position";
+   SQL
+   cat "$csv"
+   test -s "$dump"
+   test -s "$csv"
+   printf 'Paso 2 correcto:\n%s\n%s\n' "$dump" "$csv"
+   )
+   ```
+
+   Cada ejecución crea archivos nuevos. Los datos originales son los de una ejecución
+   **anterior al paso 3**: conservarlos.
+3. Ejecutarlo **solo si el paso 2 terminó sin errores**, con `Paso 2 correcto`, y
+   existen los dos archivos que nombra. Quita la unidad a esos ingredientes, incluidos
+   los de recetas publicadas y ocultas:
+
+   ```bash
+   docker exec -i happymeal-postgres psql -U happymeal -d happymeal -v ON_ERROR_STOP=1 <<'SQL'
+   UPDATE "Happymeal"."RecipeIngredients" SET "Unit" = NULL WHERE "Unit" IN ('diente', 'lata');
+   SELECT count(*) AS pendientes FROM "Happymeal"."RecipeIngredients" WHERE "Unit" IN ('diente', 'lata');
+   SQL
+   ```
+
+   `pendientes` debe ser 0. La cantidad se conserva, pero sin unidad cambia el sentido
+   (por ejemplo, «2 latas» pasa a ser «2»). Los borradores se pueden corregir en la
+   aplicación con ayuda de la lista. Las recetas **publicadas u ocultas** (columnas
+   `IsPublished` e `IsHidden` con `t`) **no se pueden corregir en la aplicación**: no se
+   pueden editar ni hay forma de despublicarlas, y siguen sin unidad, también al volver a
+   la versión nueva, hasta [reponerlas](#reponer-las-unidades).
+4. Abrir la aplicación y comprobar que el listado y las recetas de la lista cargan. No
+   hace falta reiniciar la API.
+
+Mientras siga la API anterior, tener en cuenta además que no permite guardar una receta
+con ingredientes repetidos y que no conoce las observaciones: editar una receta puede
+perderlas o dejarlas en otro ingrediente (no se ha probado). Al volver a la versión
+nueva, las unidades quitadas no se recuperan solas. Restaurar la copia en lugar de
+cambiar los datos perdería todo lo guardado después.
+
+#### Reponer las unidades
+
+Solo cuando esté desplegada y sana una API que conozca `diente` y `lata`; con la
+anterior volvería el error. En el servidor, como root, abrir el CSV guardado antes del
+paso 3 y entrar en la base:
+
+```bash
+ls /root/happymeal-unidades-*.csv
+docker exec -it happymeal-postgres psql -U happymeal -d happymeal
+```
+
+Por **cada fila** del CSV, ejecutar una orden como esta, con su `Id`, `Position`,
+`ingrediente` y `Unit` (si el nombre lleva un apóstrofo, escribirlo doble):
+
+```sql
+UPDATE "Happymeal"."RecipeIngredients" SET "Unit" = '<Unit>'
+WHERE "RecipeId" = '<Id>' AND "Position" = <Position>
+  AND "Name" = '<ingrediente>' AND "Unit" IS NULL;
+```
+
+Debe responder `UPDATE 1`. Editar una receta entretanto puede cambiar las posiciones:
+por eso se comprueba también el nombre. Con `UPDATE 0`, no forzar el cambio: revisar la
+receta. En un borrador editado, comparar además la cantidad y los nombres repetidos
+antes de ejecutar la orden. Salir con `\q`.
 
 ## Estado, copias y recuperación
 
@@ -745,7 +977,9 @@ aplicación y sea seguro reintentar; no borrarlo automáticamente desde CI.
 
 Volver a una imagen anterior no deshace migraciones. El administrador puede hacer
 una recuperación manual deliberada; el script rechaza números de ejecución
-antiguos. Conservar ambas imágenes de cada versión en GHCR.
+antiguos. Conservar las imágenes de cada versión en GHCR. Antes de volver a una API sin
+`diente` ni `lata`, ver
+[Volver a una API anterior a la historia 37](#volver-a-una-api-anterior-a-la-historia-37).
 
 Las copias previas a migrar se guardan en el mismo servidor: no protegen frente a
 pérdida de disco o del equipo. Para eso está la copia cifrada en Google Drive de las
@@ -816,10 +1050,12 @@ consultas y limpieza antes de marcar la recuperación como verificada.
 ## Pruebas y límites de la validación
 
 El workflow ejecuta las pruebas unitarias y de integración antes de publicar
-imágenes. Las de integración crean su propio PostgreSQL temporal.
+imágenes. Las de integración crean su propio PostgreSQL temporal. También
+[comprueba el reconocedor](#qué-hacen-ci-y-el-despliegue).
 
 `test-deploy.sh` simula Docker y HTTP, pero ejecuta los scripts reales y comprueba
-retención, fallos, orden de ejecuciones, publicación y gramática de órdenes SSH.
+retención, fallos (también los de `web` y `recognizer` y el límite de la descarga),
+orden de ejecuciones, publicación y gramática de órdenes SSH.
 No monta el socket de Docker ni se conecta al homelab. Puede ejecutarse desde
 `Happymeal-BE`, con Docker activo:
 

@@ -5,7 +5,7 @@ sha=$1
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 error_file=$(mktemp)
 trap 'rm -f -- "$error_file"' EXIT
-for component in api migrate web; do
+for component in api migrate web recognizer; do
   image="ghcr.io/juampiii/happymeal-$component:sha-$sha"
   if docker manifest inspect "$image" >/dev/null 2>"$error_file"; then
     echo "Already published, preserving $image"
@@ -18,13 +18,16 @@ for component in api migrate web; do
     cat "$error_file" >&2
     exit 1
   fi
-  # api and migrate are stages of the backend Dockerfile; web is the default
-  # (final) stage of the frontend Dockerfile.
+  # api and migrate are stages of the backend Dockerfile; web and recognizer are the
+  # default (final) stage of their own Dockerfile.
   context=$root/Happymeal-BE
   target=(--target final)
   [[ $component != migrate ]] || target=(--target migrate)
   if [[ $component == web ]]; then
     context=$root/Happymeal-FE
+    target=()
+  elif [[ $component == recognizer ]]; then
+    context=$root/Happymeal-Recognizer
     target=()
   fi
   docker buildx build --platform linux/amd64 "${target[@]}" \
