@@ -523,8 +523,8 @@
     "document": null,
     "clean": null
   },
-  "phase": "deliver",
-  "updated": "2026-12-03",
+  "phase": "wrap-up",
+  "updated": "2026-12-04",
   "integration": {
     "date": "2026-12-03",
     "merge": "be, fe, iac, rec merged without conflicts in 37-integration (not pushed)",
@@ -539,5 +539,15 @@
       "testing.yml on GitHub",
       "Deployment on the homelab"
     ]
+  },
+  "pull_requests": {
+    "roles": {
+      "rec": 55,
+      "be": 56,
+      "fe": 57,
+      "iac": 58,
+      "status": "merged into the story branch"
+    },
+    "final": null
   }
 }
