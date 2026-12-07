@@ -18,6 +18,26 @@ antes de la planificación técnica.
 
 ## Revisión vigente · 2026-11-26
 
+**Actualización del 2026-12-07 ([#48](../48/README.md), [ADR 0003](../../adr/0003-reliable-messaging.md)).**
+Cambia el contrato del mensaje de recetas. `recipe.changed` lleva un estado recortado de la receta
+(id, hogar, versión, estado, nombre, raciones, etiquetas e ingredientes; sin pasos ni
+descripción), así que **no hay endpoint interno**: ni de detalle, ni lista `updatedSince`, ni
+claves de API para las recetas. Un consumidor posterior obtiene las recetas existentes con el
+comando `resend-recipes`. Esto sustituye la decisión del plan original de que un evento de
+integración sea solo una notificación, y las partes de recetas de los pasos 6, 7, 8 y 14 que
+dependen del endpoint interno; también resuelve cómo llegan las recetas al planificador de menús,
+que quedaba para #38. El paso 11 necesita la descripción y los pasos, que el mensaje no lleva: se
+decide al refinarlo. La historia 48 implementa RabbitMQ en el despliegue y la librería de
+mensajería; no incluye el esqueleto de `MenuPlanning` ni las imágenes por servicio del paso 5, y
+todavía no se despliega ningún consumidor.
+Los tipos de los eventos de integración terminan en `IntegrationEvent` e implementan
+`IIntegrationEvent`: donde este roadmap dice `RecipeChanged`, el tipo es
+`RecipeChangedIntegrationEvent` y el tipo del mensaje, `recipe.changed`. Los eventos de dominio se
+quedan dentro de su servicio y de su transacción: sus handlers se ejecutan antes de guardar y
+nunca guardan, y uno de ellos añade el evento de integración al outbox. El outbox solo guarda
+eventos de integración y es parte de `Happymeal.Messaging`, así que ya no es cierto lo que dice el
+plan original: que `OutboxDispatcher` envía los eventos de dominio a handlers en proceso.
+
 **Actualización del 2026-12-04 ([#37](../37/README.md)).** La entrega B está desplegada. El
 reconocedor se hizo directamente como un servicio en Rust basado en reglas, sin la versión base
 en .NET: los pasos 4 y 12 del plan original quedan unidos en parte, y el reconocedor en Rust ya

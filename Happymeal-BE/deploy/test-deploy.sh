@@ -16,6 +16,13 @@ case "$*" in
     [[ $scenario != web-unhealthy && $scenario != web-and-recognizer-fail ]] && echo healthy || echo starting ;;
   *'inspect -f {{.State.Health.Status}} recognizer-container')
     [[ $scenario != recognizer-unhealthy ]] && echo healthy || echo unhealthy ;;
+  *'inspect -f {{.State.Health.Status}} rabbitmq-container')
+    case $scenario in
+      rabbitmq-unhealthy) echo unhealthy ;;
+      # Healthy only on the 45th check, 90 seconds after the start.
+      rabbitmq-slow) (( $(grep -c 'rabbitmq-container$' /calls) >= 45 )) && echo healthy || echo starting ;;
+      *) echo healthy ;;
+    esac ;;
   *'inspect -f {{.State.Health.Status}}'*) echo healthy ;;
   *'inspect -f {{.State.Running}}'*) echo true ;;
   *'inspect -f {{.Config.Image}}'*) echo happymeal-api:previous ;;
@@ -35,6 +42,15 @@ case "$*" in
     [[ -f /var/lib/happymeal-deploy/state/current && ! -e /var/lib/happymeal-deploy/state/needs-recovery ]]
     [[ $scenario != recognizer-up-fail && $scenario != web-and-recognizer-fail ]] ;;
   *' ps -q recognizer') echo recognizer-container ;;
+  # RabbitMQ is only handled once the API is recorded as current and recovery is cleared.
+  *' pull rabbitmq')
+    [[ -f /var/lib/happymeal-deploy/state/current && ! -e /var/lib/happymeal-deploy/state/needs-recovery ]]
+    [[ $scenario != rabbitmq-pull-hangs ]] || exec /bin/sleep 30
+    [[ $scenario != rabbitmq-image-missing ]] ;;
+  *' up -d --no-deps --pull never rabbitmq')
+    [[ -f /var/lib/happymeal-deploy/state/current && ! -e /var/lib/happymeal-deploy/state/needs-recovery ]]
+    [[ $scenario != rabbitmq-up-fail ]] ;;
+  *' ps -q rabbitmq') echo rabbitmq-container ;;
   *' exec -T postgres pg_dump '*) [[ $scenario != backup-fail ]]; echo dump ;;
   *' exec -T postgres pg_restore --list') cat >/dev/null ;;
   *' run --rm --no-deps migrate') [[ $scenario != migration-fail ]] ;;
@@ -45,7 +61,7 @@ cat > /usr/local/bin/curl <<'MOCK'
 [ "$(cat /scenario)" != health-fail ]
 MOCK
 printf '#!/bin/sh\nexit 0\n' > /usr/local/bin/sleep
-# Only the recognizer pull is time-limited. Check the requested limit and shorten it.
+# Only the recognizer and RabbitMQ pulls are time-limited. Check the requested limit and shorten it.
 cat > /usr/local/bin/timeout <<'MOCK'
 #!/bin/bash
 set -eu
@@ -107,9 +123,22 @@ recognizer_health=$(grep -n 'inspect -f {{.State.Health.Status}} recognizer-cont
 (( web_health < recognizer_pull && recognizer_pull < recognizer_up && recognizer_up < recognizer_health ))
 echo 'PASS: recognizer is pulled, started and checked after the API is verified'
 
-[[ $(wc -l < /timeout-calls) == 1 ]]
+rabbitmq_pull=$(grep -n ' pull rabbitmq$' /calls | cut -d: -f1)
+rabbitmq_up=$(grep -n ' up -d --no-deps --pull never rabbitmq$' /calls | cut -d: -f1)
+rabbitmq_health=$(grep -n 'inspect -f {{.State.Health.Status}} rabbitmq-container$' /calls | head -1 | cut -d: -f1)
+[[ -n $rabbitmq_pull && -n $rabbitmq_up && -n $rabbitmq_health ]]
+(( api_up < rabbitmq_pull && rabbitmq_pull < rabbitmq_up && rabbitmq_up < rabbitmq_health ))
+echo 'PASS: a healthy RabbitMQ is pulled, started and checked after the API is verified'
+
+[[ $(wc -l < /timeout-calls) == 2 ]]
 grep -q '^--kill-after=10s 180s docker compose .* pull recognizer$' /timeout-calls
-echo 'PASS: only the recognizer pull has a time limit'
+grep -q '^--kill-after=10s 180s docker compose .* pull rabbitmq$' /timeout-calls
+echo 'PASS: only the recognizer and RabbitMQ pulls have a time limit'
+
+reset_case rabbitmq-slow
+/usr/local/sbin/happymeal-deploy "$sha" 1 >/test-output
+grep -q 'Deployment healthy' /test-output
+echo 'PASS: a RabbitMQ that takes long to become healthy is waited for'
 
 for scenario in web-up-fail web-unhealthy; do
   reset_case "$scenario"
@@ -123,6 +152,7 @@ for scenario in web-up-fail web-unhealthy; do
   grep -q ' up -d --no-deps --pull never recognizer$' /calls
   grep -q 'inspect -f {{.State.Health.Status}} recognizer-container$' /calls
   refute grep -q 'recognizer' /test-output
+  grep -q 'inspect -f {{.State.Health.Status}} rabbitmq-container$' /calls
   # The same commit and run can be retried, and later runs are not blocked.
   echo success > /scenario
   /usr/local/sbin/happymeal-deploy "$sha" 1 >/test-output
@@ -145,6 +175,7 @@ for scenario in recognizer-image-missing recognizer-pull-hangs recognizer-up-fai
   grep -q ' up -d --no-deps --pull never api$' /calls
   grep -q ' up -d --no-deps --pull never web$' /calls
   grep -q 'inspect -f {{.State.Health.Status}} web-container$' /calls
+  grep -q 'inspect -f {{.State.Health.Status}} rabbitmq-container$' /calls
   if [[ $scenario == recognizer-image-missing || $scenario == recognizer-pull-hangs ]]; then
     refute grep -q ' up -d --no-deps --pull never recognizer$' /calls
   fi
@@ -157,6 +188,34 @@ for scenario in recognizer-image-missing recognizer-pull-hangs recognizer-up-fai
   /usr/local/sbin/happymeal-deploy "$sha" 2 >/test-output
   [[ ! -f /var/lib/happymeal-deploy/state/needs-recovery ]]
   echo "PASS: $scenario keeps API and web deployed, needs no recovery and allows retries and later runs"
+done
+
+for scenario in rabbitmq-image-missing rabbitmq-pull-hangs rabbitmq-up-fail rabbitmq-unhealthy; do
+  case $scenario in
+    rabbitmq-image-missing|rabbitmq-pull-hangs) message='rabbitmq image could not be pulled' ;;
+    rabbitmq-up-fail) message='rabbitmq failed to start' ;;
+    rabbitmq-unhealthy) message='rabbitmq did not become healthy' ;;
+  esac
+  reset_case "$scenario"
+  expect_fail "$sha" 1
+  grep -q "API deployed and healthy; $message for $sha; rerun the same commit to retry" /test-output
+  refute grep -q 'Deployment healthy' /test-output
+  # API, web and recognizer are fully deployed regardless of RabbitMQ.
+  grep -q ' up -d --no-deps --pull never api$' /calls
+  grep -q 'inspect -f {{.State.Health.Status}} web-container$' /calls
+  grep -q 'inspect -f {{.State.Health.Status}} recognizer-container$' /calls
+  if [[ $scenario == rabbitmq-image-missing || $scenario == rabbitmq-pull-hangs ]]; then
+    refute grep -q ' up -d --no-deps --pull never rabbitmq$' /calls
+  fi
+  [[ -f /var/lib/happymeal-deploy/state/current ]]
+  [[ ! -f /var/lib/happymeal-deploy/state/needs-recovery ]]
+  refute grep -q '^start ' /calls
+  echo success > /scenario
+  /usr/local/sbin/happymeal-deploy "$sha" 1 >/test-output
+  grep -q 'Deployment healthy' /test-output
+  /usr/local/sbin/happymeal-deploy "$sha" 2 >/test-output
+  [[ ! -f /var/lib/happymeal-deploy/state/needs-recovery ]]
+  echo "PASS: $scenario keeps API, web and recognizer deployed, needs no recovery and allows retries and later runs"
 done
 
 reset_case web-and-recognizer-fail
