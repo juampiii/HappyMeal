@@ -40,6 +40,16 @@ public sealed class OutboxMessage
         Error = Truncate(error);
     }
 
+    /// <summary>
+    /// Keeps the message pending without using an attempt. It can be claimed again when a claim made at
+    /// <paramref name="claimedAt"/> times out.
+    /// </summary>
+    public void Postpone(string error, DateTimeOffset claimedAt)
+    {
+        Error = Truncate(error);
+        ClaimedAt = claimedAt;
+    }
+
     public void MarkDeadLettered(DateTimeOffset now)
     {
         ProcessedOn = now;

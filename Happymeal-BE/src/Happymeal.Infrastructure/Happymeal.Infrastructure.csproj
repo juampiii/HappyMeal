@@ -28,6 +28,7 @@
     <ProjectReference Include="..\Happymeal.Common\Happymeal.Common.csproj" />
     <ProjectReference Include="..\Happymeal.Contracts\Happymeal.Contracts.csproj" />
     <ProjectReference Include="..\Happymeal.Domain\Happymeal.Domain.csproj" />
+    <ProjectReference Include="..\Happymeal.Messaging\Happymeal.Messaging.csproj" />
   </ItemGroup>
 
   <ItemGroup>

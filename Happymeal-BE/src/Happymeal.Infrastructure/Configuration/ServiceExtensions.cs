@@ -1,4 +1,5 @@
 using Happymeal.Application.Common.Interfaces;
+using Happymeal.Common.DomainEvents;
 using Happymeal.Infrastructure.Authentication;
 using Happymeal.Infrastructure.Database;
 using Happymeal.Infrastructure.Database.Interceptors;
@@ -6,6 +7,7 @@ using Happymeal.Infrastructure.Household;
 using Happymeal.Infrastructure.Outbox;
 using Happymeal.Infrastructure.Recognition;
 using Happymeal.Infrastructure.Repositories;
+using Happymeal.Messaging.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -46,6 +48,8 @@ public static class ServiceExtensions
                 .AddSingleton<IGoogleTokenVerifier, GoogleTokenVerifier>()
                 .AddScoped<IUnitOfWork, UnitOfWork>()
                 .AddOutbox(configuration)
+                .AddMessagePublisher(configuration)
+                .AddDomainEventHandlers(typeof(ServiceExtensions).Assembly)
                 .AddIngredientRecognizer(configuration);
 
             services.AddOptions<HouseholdOptions>()
@@ -74,6 +78,7 @@ public static class ServiceExtensions
                 .ValidateDataAnnotations()
                 .ValidateOnStart();
 
+            services.AddScoped<OutboxDelivery>();
             services.AddHostedService<OutboxDispatcher>();
 
             return services;

@@ -19,7 +19,8 @@ public sealed class DomainEventDispatcher(IServiceProvider serviceProvider) : ID
             var result = await handler.HandleAsync(domainEvent, correlationId, cancellationToken);
             if (result.IsFailure)
             {
-                return Error.Failure($"{handler.GetType().Name}: {result.Error!.Message}");
+                // The type and code are kept: they tell the caller whether trying again can work.
+                return result.Error! with { Message = $"{handler.GetType().Name}: {result.Error!.Message}" };
             }
         }
 
