@@ -89,16 +89,17 @@ done
 printf 'sha=%s\nprevious_image=%s\nbackup=%s\n' "$sha" "$old_image" "$backup" > "$state/current.tmp"
 mv "$state/current.tmp" "$state/current"
 rm -- "$state/needs-recovery"
-# The API is already verified and recorded; a web or recognizer failure must not block later
-# deployments, and neither of them prevents the other from being deployed.
+# The API is already verified and recorded; a web, recognizer or RabbitMQ failure must not block
+# later deployments, and none of them prevents the others from being deployed.
 failed=false
 report_failure() {
   echo "API deployed and healthy; $1 for $sha; rerun the same commit to retry" >&2
   failed=true
 }
+# Usage: wait_healthy SERVICE [ATTEMPTS], with 2 seconds between attempts.
 wait_healthy() {
   local attempt id
-  for ((attempt=0; attempt<30; attempt++)); do
+  for ((attempt=0; attempt<${2:-30}; attempt++)); do
     id=$(compose ps -q "$1") || id=
     if [[ -n $id && $(docker inspect -f '{{.State.Health.Status}}' "$id") == healthy ]]; then
       return 0
@@ -112,18 +113,23 @@ if ! compose up -d --no-deps --pull never web; then
 elif ! wait_healthy web; then
   report_failure 'web did not become healthy'
 fi
-# The recognizer is optional: it is not even downloaded until the API no longer depends on it.
+# The recognizer and RabbitMQ are optional: they are not even downloaded until the API is verified.
 # The deployment lock is held, so a stalled download must not last for ever.
-compose_limit=(timeout --kill-after=10s 180s)
-pulled=true
-compose pull recognizer || pulled=false
-compose_limit=()
-if [[ $pulled == false ]]; then
-  report_failure 'recognizer image could not be pulled'
-elif ! compose up -d --no-deps --pull never recognizer; then
-  report_failure 'recognizer failed to start'
-elif ! wait_healthy recognizer; then
-  report_failure 'recognizer did not become healthy'
-fi
+deploy_optional() {
+  local pulled=true
+  compose_limit=(timeout --kill-after=10s 180s)
+  compose pull "$1" || pulled=false
+  compose_limit=()
+  if [[ $pulled == false ]]; then
+    report_failure "$1 image could not be pulled"
+  elif ! compose up -d --no-deps --pull never "$1"; then
+    report_failure "$1 failed to start"
+  elif ! wait_healthy "$1" "$2"; then
+    report_failure "$1 did not become healthy"
+  fi
+}
+deploy_optional recognizer 30
+# RabbitMQ is first checked after 15 s and then every 15 s, with a 60 s start period: wait 120 s.
+deploy_optional rabbitmq 60
 [[ $failed == false ]] || exit 1
 echo "Deployment healthy: $sha"
