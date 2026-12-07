@@ -167,13 +167,13 @@
           "acceptance_criteria": [
             "IIntegrationEvent in Happymeal.Common; RecipeChangedIntegrationEvent"
           ],
-          "status": "in_progress",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "f3239e3",
           "base_sha": "736bb29",
           "review": {
-            "verdict": null,
-            "report": null
+            "verdict": "pass",
+            "report": "no findings"
           }
         },
         {
@@ -183,13 +183,13 @@
           "acceptance_criteria": [
             "decisions 22, 23 and 26"
           ],
-          "status": "pending",
-          "fix_rounds": 0,
-          "commit": null,
-          "base_sha": null,
+          "status": "done",
+          "fix_rounds": 1,
+          "commit": "fe24845",
+          "base_sha": "f3239e3",
           "review": {
-            "verdict": null,
-            "report": null
+            "verdict": "pass",
+            "report": "1 major (missing Async suffix) fixed in fe24845, checked from the diff and left to the full-branch review; 2 minor open: skill wrapper descriptions under .claude and .agents are outdated"
           }
         },
         {
@@ -199,13 +199,13 @@
           "acceptance_criteria": [
             "decision 25"
           ],
-          "status": "pending",
+          "status": "interrupted",
           "fix_rounds": 0,
           "commit": null,
-          "base_sha": null,
+          "base_sha": "fe24845",
           "review": {
             "verdict": null,
-            "report": null
+            "report": "usage limit hit; work is uncommitted in the be worktree: finish using order and skill references, run the gate, commit, then review"
           }
         }
       ],

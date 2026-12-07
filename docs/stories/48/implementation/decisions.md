@@ -31,6 +31,9 @@ the escalation policy. Add a row before acting on the decision.
 | 24 | 2026-12-07 | `IIntegrationEvent` in `Happymeal.Common` declares message type and schema version; `RecipeChanged` is renamed `RecipeChangedIntegrationEvent` | The compiler protects what can be published | Empty marker; free `object` body | Revert the redesign commits | User |
 | 25 | 2026-12-07 | A real correlation id: one per HTTP request, inherited when consuming, one per resend run, through `ICorrelationContext`, and present in the logs. No causation id | Follows one action across services | A new random id per outbox row | Revert the redesign commits | User |
 | 26 | 2026-12-07 | A migration closes the pending domain event rows. Purging old outbox and inbox rows is out of this story | There is no real data yet | Convert pending rows; add purging now | Add purging later | User |
+| 27 | 2026-12-07 | `SaveEntitiesAsync` returns `Result<bool>`; a failing handler clears the change tracker; saving while domain events are dispatched throws (not `ExecuteUpdate` or raw SQL) | The caller gets the error without exceptions and nothing half-written is saved | Throw an exception carrying the error | Edit `UnitOfWork` and `HappymealDbContext` | Orchestrator |
+| 28 | 2026-12-07 | The migration closes old pending rows as set aside with a reason, and a row without schema version is set aside | Rows of the previous API must never be published | Only mark them processed | Edit the migration before it is applied | Orchestrator |
+| 29 | 2026-12-07 | `MaxAttempts` applies only to unexpected publishing errors | No handlers run behind the outbox any more | Remove the setting | Edit `OutboxDispatcher` | Orchestrator |
 
 ## Deviations from the plan
 
