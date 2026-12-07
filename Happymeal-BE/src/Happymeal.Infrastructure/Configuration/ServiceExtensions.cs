@@ -4,6 +4,7 @@ using Happymeal.Infrastructure.Authentication;
 using Happymeal.Infrastructure.Database;
 using Happymeal.Infrastructure.Database.Interceptors;
 using Happymeal.Infrastructure.Household;
+using Happymeal.Infrastructure.IntegrationEvents;
 using Happymeal.Infrastructure.Outbox;
 using Happymeal.Infrastructure.Recognition;
 using Happymeal.Infrastructure.Repositories;
@@ -44,6 +45,7 @@ public static class ServiceExtensions
                 .AddSingleton<IAccessTokenIssuer, AccessTokenIssuer>()
                 .AddSingleton<IRefreshTokenSettings, JwtRefreshTokenSettings>()
                 .AddScoped<HouseholdMemberSeeder>()
+                .AddScoped<RecipeResender>()
                 .AddSingleton<IGoogleJwtValidator, GoogleJwtValidator>()
                 .AddSingleton<IGoogleTokenVerifier, GoogleTokenVerifier>()
                 .AddScoped<IUnitOfWork, UnitOfWork>()

@@ -15,6 +15,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using InfrastructureExtensions = Happymeal.Infrastructure.Configuration.ServiceExtensions;
 
 namespace Happymeal.IntegrationTests.Messaging;
 
@@ -155,6 +156,63 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
         await consumer.StopAsync(CancellationToken);
     }
 
+    [Fact]
+    public async Task ResendCommand_WhenRecipesExistedBeforeTheConsumer_ShouldDeliverEachOneAndChangeNothingElse()
+    {
+        // Arrange
+        var draftId = Guid.CreateVersion7();
+        var publishedId = Guid.CreateVersion7();
+        var hiddenId = Guid.CreateVersion7();
+        await CreateAsync(new CreateRecipeRequestDto(draftId, "Burger"));
+        await CreateAsync(new CreateRecipeRequestDto(
+            publishedId,
+            "Salad",
+            Ingredients: [new IngredientParams("Lettuce", 1m, null)],
+            Steps: ["Wash"]));
+        await CreateAsync(new CreateRecipeRequestDto(hiddenId, "Soup"));
+        var publishResponse = await Client.PostAsync($"{RecipesRoute}/{publishedId}/publish", null, CancellationToken);
+        var hideResponse = await Client.DeleteAsync($"{RecipesRoute}/{hiddenId}", CancellationToken);
+        var before = await WaitForOutboxAsync(messages => messages.All(m => m.ProcessedOn is not null));
+        var recipesBefore = await GetRecipeRowsAsync();
+        using var consumer = await StartConsumerAsync();
+
+        // Act
+        var firstRun = await RunResendCommandAsync();
+        await WaitUntilAsync(() => Task.FromResult(_received.Messages.Count >= 3), "the first resend");
+        var afterFirstRun = await WaitForOutboxAsync(messages => messages.All(m => m.ProcessedOn is not null));
+        var first = _received.Messages.ToList();
+
+        // Assert
+        publishResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        hideResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        firstRun.ExitCode.Should().Be(0, firstRun.Output);
+        firstRun.Output.Should().Contain("Queued 3 recipe(s)")
+            .And.NotContain("Now listening on")
+            .And.NotContain("Application started");
+        first.Select(m => (m.Body.RecipeId, m.Body.Version, m.Body.Status)).Should().BeEquivalentTo(
+        [
+            (draftId, 1, RecipeChangedStatus.Draft),
+            (publishedId, 2, RecipeChangedStatus.Published),
+            (hiddenId, 2, RecipeChangedStatus.Hidden)
+        ]);
+        var queued = afterFirstRun.ExceptBy(before.Select(m => m.Id), m => m.Id).ToList();
+        queued.Should().OnlyContain(m => m.Attempts == 0 && m.Error == null && m.DeadLetteredOn == null);
+        first.Select(m => m.MessageId).Should().BeEquivalentTo(queued.Select(m => m.Id));
+
+        // Act
+        var secondRun = await RunResendCommandAsync();
+        await WaitUntilAsync(() => Task.FromResult(_received.Messages.Count >= 6), "the second resend");
+        await WaitForOutboxAsync(messages => messages.All(m => m.ProcessedOn is not null));
+        var second = _received.Messages.Skip(first.Count).ToList();
+
+        // Assert
+        secondRun.ExitCode.Should().Be(0, secondRun.Output);
+        second.Select(m => m.Body).Should().BeEquivalentTo(first.Select(m => m.Body));
+        var recipesAfter = await GetRecipeRowsAsync();
+        recipesAfter.Should().BeEquivalentTo(recipesBefore);
+        await consumer.StopAsync(CancellationToken);
+    }
+
     private static void AssertIdentity(
         IncomingMessage<RecipeChanged> message,
         IReadOnlyList<OutboxMessage> outbox,
@@ -181,6 +239,51 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
     {
         var response = await Client.PostAsJsonAsync(RecipesRoute, request, CancellationToken);
         response.StatusCode.Should().Be(HttpStatusCode.Created);
+    }
+
+    /// <summary>The change counter of every recipe and the row version, which any write to the row changes.</summary>
+    private Task<List<(Guid Id, int ChangeCounter, uint Revision)>> GetRecipeRowsAsync()
+    {
+        return QueryAsync(async db => (await db.Recipes
+                .Select(r => new { r.Id, r.ChangeCounter, r.Revision })
+                .ToListAsync(CancellationToken))
+            .Select(r => (r.Id, r.ChangeCounter, r.Revision))
+            .ToList());
+    }
+
+    /// <summary>Runs the API as the image does, in a process of its own, against the same database.</summary>
+    private async Task<(int ExitCode, string Output)> RunResendCommandAsync()
+    {
+        var connectionString = Factory.Services.GetRequiredService<IConfiguration>()
+            .GetConnectionString(InfrastructureExtensions.ConnectionStringName);
+        var startInfo = new ProcessStartInfo("dotnet", ["Happymeal.API.dll", "resend-recipes"])
+        {
+            WorkingDirectory = AppContext.BaseDirectory,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true
+        };
+        startInfo.Environment["ASPNETCORE_ENVIRONMENT"] = "Production";
+        startInfo.Environment[$"ConnectionStrings__{InfrastructureExtensions.ConnectionStringName}"] = connectionString;
+
+        using var process = Process.Start(startInfo)!;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(CancellationToken);
+        timeout.CancelAfter(Timeout);
+        try
+        {
+            var output = process.StandardOutput.ReadToEndAsync(timeout.Token);
+            var error = process.StandardError.ReadToEndAsync(timeout.Token);
+            await process.WaitForExitAsync(timeout.Token);
+
+            return (process.ExitCode, await output + await error);
+        }
+        finally
+        {
+            // A command that started the server would never end on its own.
+            if (!process.HasExited)
+            {
+                process.Kill(entireProcessTree: true);
+            }
+        }
     }
 
     private Task<List<OutboxMessage>> GetOutboxAsync()

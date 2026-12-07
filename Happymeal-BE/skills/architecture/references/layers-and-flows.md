@@ -171,10 +171,10 @@ Handlers use guard clauses, delegate invariants to Domain, return `Result` for e
 - `Database/HappymealDbContext` (default schema `Happymeal`), `Database/Configurations/*Configuration.cs` (one per entity, applied by assembly scan), `Database/Migrations/`, `DesignTimeHappymealDbContext` for the EF CLI.
 - `Repositories/`: one repository per aggregate plus `UnitOfWork`. Repositories and `UnitOfWork` are `internal sealed`.
 - `Outbox/`: `OutboxMessage`, `OutboxSerializer`, `OutboxOptions`, `OutboxDispatcher`.
-- `IntegrationEvents/`: outbox handlers that publish to RabbitMQ.
+- `IntegrationEvents/`: outbox handlers that publish to RabbitMQ, and `RecipeResender` for the resend command.
 - `Configuration/ServiceExtensions.AddInfrastructure(configuration)`.
 
-`GetAsync` returns a tracked entity, so changes and events are seen by `SaveEntitiesAsync`. List queries (`GetAllAsync`) use `AsNoTracking()`. Recipe reads take the household id, which handlers get from `ICurrentHousehold`. `Add` and `Delete` are synchronous and only change the tracker. Only `UnitOfWork.SaveEntitiesAsync` and the outbox dispatcher call `SaveChanges`.
+`GetAsync` returns a tracked entity, so changes and events are seen by `SaveEntitiesAsync`. List queries (`GetAllAsync`) use `AsNoTracking()`. Recipe reads take the household id, which handlers get from `ICurrentHousehold`. `Add` and `Delete` are synchronous and only change the tracker. Only `UnitOfWork.SaveEntitiesAsync`, the outbox dispatcher and the one-off tasks that `Program.cs` runs (`HouseholdMemberSeeder`, `RecipeResender`) call `SaveChanges`.
 
 ## API Layer
 
