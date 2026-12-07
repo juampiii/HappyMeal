@@ -1,5 +1,11 @@
 # HappyMeal
 
+## Work items
+
+Work items are in Azure DevOps (`juampidev/HappyMeal`), never in GitHub issues.
+A number such as 48 is a work item ID. Read it with the project connector.
+GitHub holds only the code, pull requests and CI.
+
 ## Issue planning and documentation
 
 When defining, implementing, or closing an issue, read and apply the
