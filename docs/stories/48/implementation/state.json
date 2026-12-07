@@ -159,11 +159,59 @@
             "verdict": "pass",
             "report": "1 minor: delivery example in async-side-effects.md does not apply to recipe events"
           }
+        },
+        {
+          "id": "be6",
+          "title": "Typed integration events",
+          "outcome": "Only integration events can be published and consumed",
+          "acceptance_criteria": [
+            "IIntegrationEvent in Happymeal.Common; RecipeChangedIntegrationEvent"
+          ],
+          "status": "in_progress",
+          "fix_rounds": 0,
+          "commit": null,
+          "base_sha": "736bb29",
+          "review": {
+            "verdict": null,
+            "report": null
+          }
+        },
+        {
+          "id": "be7",
+          "title": "Outbox in the library, domain events in the transaction",
+          "outcome": "The outbox is reusable and domain events never leave the transaction",
+          "acceptance_criteria": [
+            "decisions 22, 23 and 26"
+          ],
+          "status": "pending",
+          "fix_rounds": 0,
+          "commit": null,
+          "base_sha": null,
+          "review": {
+            "verdict": null,
+            "report": null
+          }
+        },
+        {
+          "id": "be8",
+          "title": "Real correlation id",
+          "outcome": "One action can be followed across services",
+          "acceptance_criteria": [
+            "decision 25"
+          ],
+          "status": "pending",
+          "fix_rounds": 0,
+          "commit": null,
+          "base_sha": null,
+          "review": {
+            "verdict": null,
+            "report": null
+          }
         }
       ],
       "full_review": {
-        "verdict": "pass",
-        "report": "2 minor: server resend command belongs to the guide (iac3); Messaging settings and outbox check added to operations"
+        "verdict": null,
+        "report": null
       },
       "pr": "https://github.com/juampiii/HappyMeal/pull/70"
     },
@@ -254,11 +302,27 @@
             "verdict": "pass",
             "report": "1 minor: after a resend the guide should also check that nothing was set aside"
           }
+        },
+        {
+          "id": "iac4",
+          "title": "Update guide and ADR to the redesign",
+          "outcome": "Documents match the code",
+          "acceptance_criteria": [
+            "guide, ADR, roadmap"
+          ],
+          "status": "pending",
+          "fix_rounds": 0,
+          "commit": null,
+          "base_sha": null,
+          "review": {
+            "verdict": null,
+            "report": null
+          }
         }
       ],
       "full_review": {
-        "verdict": "pass",
-        "report": "1 minor: after a resend the guide should also check that nothing was set aside"
+        "verdict": null,
+        "report": null
       },
       "pr": "https://github.com/juampiii/HappyMeal/pull/69"
     }
@@ -425,6 +489,6 @@
     "docs": null,
     "clean": null
   },
-  "phase": "deliver",
+  "phase": "execute",
   "updated": "2026-12-07"
 }
