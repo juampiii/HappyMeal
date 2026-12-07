@@ -34,7 +34,13 @@ public static class ServiceExtensions
             where THandler : class, IMessageHandler<TBody>
         {
             services.AddOptions<MessagingOptions>()
-                .Bind(configuration.GetSection(MessagingOptions.SectionName));
+                .Bind(configuration.GetSection(MessagingOptions.SectionName))
+                .Validate(
+                    options => options.RetryBaseDelay >= TimeSpan.Zero
+                        && options.RetryBaseDelay <= MessagingOptions.MaxRetryBaseDelay,
+                    $"{MessagingOptions.SectionName}:{nameof(MessagingOptions.RetryBaseDelay)} must be between "
+                        + $"{TimeSpan.Zero} and {MessagingOptions.MaxRetryBaseDelay}.")
+                .ValidateOnStart();
 
             services.TryAddScoped<THandler>();
 

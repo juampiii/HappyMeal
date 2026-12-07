@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Options;
 
 namespace Happymeal.IntegrationTests.Messaging;
 
@@ -41,5 +42,30 @@ public sealed class ConsumingWithoutBrokerTests
         // Assert
         stoppingByItself.Should().BeFalse();
         await stop.Should().NotThrowAsync();
+    }
+
+    [Theory]
+    [InlineData("-00:00:00.001")]
+    [InlineData("00:00:20.001")]
+    public async Task Host_WhenRetryBaseDelayIsOutOfRange_ShouldNotStart(string retryBaseDelay)
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var builder = Host.CreateEmptyApplicationBuilder(settings: null);
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Messaging:RetryBaseDelay"] = retryBaseDelay
+        });
+        builder.Services.AddMessageConsumer<ConsumerDbContext, ProbeBody, ProbeHandler>(
+            builder.Configuration,
+            service: "tests",
+            messageType: "recipe.changed");
+        using var application = builder.Build();
+
+        // Act
+        var start = () => application.StartAsync(cancellationToken);
+
+        // Assert
+        await start.Should().ThrowAsync<OptionsValidationException>().WithMessage("*Messaging:RetryBaseDelay*");
     }
 }
