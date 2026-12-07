@@ -73,13 +73,13 @@
             "No connection is needed at host start; publishing works again by itself after the broker returns",
             "Integration tests with Testcontainers RabbitMQ: delivery with the expected properties, recovery after stopping and starting the broker, too large message rejected as permanent. No sagas, request-response or scheduled messages"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
-          "base_sha": null,
+          "commit": "17fb8b2",
+          "base_sha": "643965d",
           "review": {
-            "verdict": null,
-            "report": null
+            "verdict": "pass",
+            "report": "3 minor: serialization errors and over-long type not reported as permanent; dispose may overlap a publish; architecture project map not updated"
           }
         },
         {
@@ -94,13 +94,13 @@
             "The consumer reconnects by itself after a broker restart",
             "Integration tests: delivery after the consumer was down, duplicate, always failing then moved back, broker restart. Library covers only what the plan lists"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
-          "base_sha": null,
+          "commit": "e58ad10",
+          "base_sha": "17fb8b2",
           "review": {
-            "verdict": null,
-            "report": null
+            "verdict": "pass",
+            "report": "2 minor: RetryBaseDelay not validated (fixed with be3); package references not recorded (recorded)"
           }
         },
         {
@@ -113,13 +113,13 @@
             "EF migration that keeps existing recipes and gives them a counter value; covered by a migration test",
             "Unit tests for the counter. The HTTP API responses do not change"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
-          "base_sha": null,
+          "commit": "605fd73",
+          "base_sha": "e58ad10",
           "review": {
-            "verdict": null,
-            "report": null
+            "verdict": "pass",
+            "report": "1 minor: an identical update also grows the counter (accepted, an accepted update counts as a change)"
           }
         },
         {
@@ -133,13 +133,13 @@
             "Integration tests: a test consumer receives creation, change, publication and hiding; with the broker stopped longer than what used to exhaust attempts the recipe endpoints answer as usual and all changes arrive after it starts",
             "Existing integration tests still pass"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
-          "base_sha": null,
+          "commit": "b494fdb",
+          "base_sha": "605fd73",
           "review": {
-            "verdict": null,
-            "report": null
+            "verdict": "pass",
+            "report": "2 minor: split query may read a mixed state; architecture guidance outdated (both fixed with be5)"
           }
         },
         {
@@ -151,19 +151,19 @@
             "The running API publishes them, one per message, without changing the change counter",
             "Test: recipes created before the consumer exists all arrive after the command; running it twice changes nothing else in the consumer"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
-          "base_sha": null,
+          "commit": "736bb29",
+          "base_sha": "b494fdb",
           "review": {
-            "verdict": null,
-            "report": null
+            "verdict": "pass",
+            "report": "1 minor: delivery example in async-side-effects.md does not apply to recipe events"
           }
         }
       ],
       "full_review": {
-        "verdict": null,
-        "report": null
+        "verdict": "pass",
+        "report": "2 minor: server resend command belongs to the guide (iac3); Messaging settings and outbox check added to operations"
       },
       "pr": null
     },
@@ -209,13 +209,13 @@
             ".env.example and Happymeal-BE/README.md document the new setting",
             "Verified locally with a throwaway env file: a persistent message in a durable queue survives recreating the container; the panel answers on 127.0.0.1; no RabbitMQ port on other interfaces; idle memory measured and well within 512 MB"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
-          "base_sha": null,
+          "commit": "3137ab8",
+          "base_sha": "643965d",
           "review": {
-            "verdict": null,
-            "report": null
+            "verdict": "pass",
+            "report": "no findings"
           }
         },
         {
@@ -228,13 +228,13 @@
             "test-deploy.sh covers a healthy RabbitMQ and one that does not start; test-install.sh covers the missing password; both pass in their disposable containers",
             "deploy/README.md says to add the password and reinstall before merging into develop, how to check port 15672 and how to open the panel through an SSH tunnel with the administrator account"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
-          "base_sha": null,
+          "commit": "4c8acb1",
+          "base_sha": "3137ab8",
           "review": {
-            "verdict": null,
-            "report": null
+            "verdict": "pass",
+            "report": "1 minor: deploy README names the volume without the project prefix (fixed in iac3)"
           }
         },
         {
@@ -246,19 +246,19 @@
             "ADR docs/adr/0003 for messaging, in English, following the existing ADR format, consistent with the code",
             "docs/stories/roadmap updated with the chosen contract (message with trimmed recipe state, no internal endpoint)"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
-          "base_sha": null,
+          "commit": "d993985",
+          "base_sha": "4c8acb1",
           "review": {
-            "verdict": null,
-            "report": null
+            "verdict": "pass",
+            "report": "1 minor: after a resend the guide should also check that nothing was set aside"
           }
         }
       ],
       "full_review": {
-        "verdict": null,
-        "report": null
+        "verdict": "pass",
+        "report": "1 minor: after a resend the guide should also check that nothing was set aside"
       },
       "pr": null
     }
@@ -362,6 +362,42 @@
       "how_to_remove": "git branch -d",
       "cleanup": "auto",
       "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "rabbitmq:4-management-alpine",
+      "location": "local Docker",
+      "created_at": "2026-12-07",
+      "how_to_remove": "docker image rm",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "rabbitmq:4.4.1-management-alpine",
+      "location": "local Docker",
+      "created_at": "2026-12-07",
+      "how_to_remove": "docker image rm",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "debian:trixie-slim",
+      "location": "local Docker",
+      "created_at": "2026-12-07",
+      "how_to_remove": "docker image rm",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "folder",
+      "name": "C:/Users/jprod/AppData/Local/Temp/claude/s/349387977995/scratchpad/review",
+      "location": "review diffs",
+      "created_at": "2026-12-07",
+      "how_to_remove": "rm -r",
+      "cleanup": "auto",
+      "status": "active"
     }
   ],
   "queue": [],
@@ -371,6 +407,6 @@
     "docs": null,
     "clean": null
   },
-  "phase": "execute",
+  "phase": "integrate",
   "updated": "2026-12-07"
 }
