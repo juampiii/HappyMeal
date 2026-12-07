@@ -53,3 +53,14 @@ When a handler writes state, poll that state instead of the outbox row. When the
 ## Failures and dead letters
 
 A handler that returns a failed `Result` or throws increments `Attempts`. After `MaxAttempts` the message gets `DeadLetteredOn`. To test this without waiting for five polls, lower `Outbox:MaxAttempts` and `Outbox:PollInterval` in the factory, and register a failing test handler there.
+
+Two failures do not follow that rule:
+
+- `ErrorType.Unavailable` keeps the message pending with its `Error`, uses no attempt and has no limit. It is retried after `Outbox:ClaimTimeout`.
+- An undeliverable message (`OutboxErrorCodes.Undeliverable`) gets `DeadLetteredOn` on the first try.
+
+Messages never claimed go first, so do not assert that messages are delivered in the order they were stored.
+
+## Recipe messages
+
+The shared factory has no broker, so recipe events stay pending with the error `Messaging is not configured.` and `ProcessedOn` is never set for them. A test that needs delivery uses `Messaging/RecipePublishingFixture`, which has an API with its own PostgreSQL and RabbitMQ.

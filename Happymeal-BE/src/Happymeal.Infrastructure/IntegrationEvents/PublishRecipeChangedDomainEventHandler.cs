@@ -1,3 +1,4 @@
+using System.Data;
 using Happymeal.Common.DomainEvents;
 using Happymeal.Common.Results;
 using Happymeal.Contracts;
@@ -60,10 +61,7 @@ internal sealed class PublishRecipeChangedDomainEventHandler(
         Guid correlationId,
         CancellationToken cancellationToken)
     {
-        // By id alone: there is no user request, so there is no current household to filter by.
-        var recipe = await dbContext.Recipes
-            .AsSplitQuery()
-            .FirstOrDefaultAsync(r => r.Id == recipeId, cancellationToken);
+        var recipe = await ReadSnapshotAsync(recipeId, cancellationToken);
         if (recipe is null)
         {
             return Error.Failure($"Recipe {recipeId} was not found.", OutboxErrorCodes.Undeliverable);
@@ -83,6 +81,31 @@ internal sealed class PublishRecipeChangedDomainEventHandler(
             PublishStatus.TemporaryFailure => Error.Unavailable(published.Error!, ErrorCodes.Failure),
             _ => Error.Failure(published.Error!, OutboxErrorCodes.Undeliverable)
         };
+    }
+
+    /// <summary>
+    /// The recipe is read with several queries. A repeatable read transaction makes all of them see the same
+    /// state, so a change committed in between cannot mix two versions in one message.
+    /// </summary>
+    private Task<Recipe?> ReadSnapshotAsync(
+        Guid recipeId,
+        CancellationToken cancellationToken)
+    {
+        // The retrying execution strategy only accepts a transaction inside a unit that it can run again.
+        var strategy = dbContext.Database.CreateExecutionStrategy();
+        return strategy.ExecuteAsync(
+            async token =>
+            {
+                await using var transaction = await dbContext.Database.BeginTransactionAsync(
+                    IsolationLevel.RepeatableRead,
+                    token);
+
+                // By id alone: there is no user request, so there is no current household to filter by.
+                return await dbContext.Recipes
+                    .AsSplitQuery()
+                    .FirstOrDefaultAsync(r => r.Id == recipeId, token);
+            },
+            cancellationToken);
     }
 
     private static RecipeChanged MapToMessage(Recipe recipe)
