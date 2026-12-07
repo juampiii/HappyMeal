@@ -1,5 +1,6 @@
 {
   "tracker": { "type": "azure-devops", "organization": "your-organization", "project": "HappyMeal", "tokenEnv": "WORKFLOW_ADO_TOKEN" },
+  "wiki": { "type": "azure-devops", "organization": "your-organization", "project": "HappyMeal", "wiki": "HappyMeal.wiki", "tokenEnv": "WORKFLOW_ADO_TOKEN" },
   "verify": {
     "workflow": "testing.yml",
     "job": "deploy",
