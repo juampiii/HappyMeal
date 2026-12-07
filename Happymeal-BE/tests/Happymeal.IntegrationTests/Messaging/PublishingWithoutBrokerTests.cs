@@ -24,12 +24,10 @@ public sealed class PublishingWithoutBrokerTests
         });
         builder.Services.AddMessagePublisher(builder.Configuration);
         using var application = builder.Build();
-        var message = new OutgoingMessage(
+        var message = new OutgoingMessage<ProbeEvent>(
             MessageId: Guid.CreateVersion7(),
-            Type: "recipe.changed",
-            SchemaVersion: 1,
             CorrelationId: Guid.NewGuid(),
-            Body: new { });
+            Body: new ProbeEvent("unsent"));
 
         // Act
         await application.StartAsync(cancellationToken);

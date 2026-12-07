@@ -68,7 +68,7 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
         hideResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
         created.Body.Should().BeEquivalentTo(
-            new RecipeChanged(
+            new RecipeChangedIntegrationEvent(
                 recipeId,
                 Domain.Household.DefaultId,
                 Version: 1,
@@ -95,8 +95,8 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
         AssertIdentity(updated, outbox, typeof(RecipeUpdatedDomainEvent));
         AssertIdentity(published, outbox, typeof(RecipePublishedDomainEvent));
         AssertIdentity(hidden, outbox, typeof(RecipeHiddenDomainEvent));
-        created.SchemaVersion.Should().Be(RecipeChanged.SchemaVersion);
-        created.Type.Should().Be(RecipeChanged.MessageType);
+        created.SchemaVersion.Should().Be(1);
+        created.Type.Should().Be("recipe.changed");
         await consumer.StopAsync(CancellationToken);
     }
 
@@ -214,7 +214,7 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
     }
 
     private static void AssertIdentity(
-        IncomingMessage<RecipeChanged> message,
+        IncomingMessage<RecipeChangedIntegrationEvent> message,
         IReadOnlyList<OutboxMessage> outbox,
         Type eventType)
     {
@@ -305,7 +305,7 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
         return messages;
     }
 
-    private async Task<IncomingMessage<RecipeChanged>> WaitForMessageAsync(
+    private async Task<IncomingMessage<RecipeChangedIntegrationEvent>> WaitForMessageAsync(
         Guid recipeId,
         int version)
     {
@@ -324,15 +324,14 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
         builder.Services.AddSingleton(_received);
         builder.Services.AddDbContext<ConsumerDbContext>(options =>
             options.UseNpgsql(fixture.ConsumerDatabase.ConnectionString));
-        builder.Services.AddMessageConsumer<ConsumerDbContext, RecipeChanged, RecipeChangedRecorder>(
+        builder.Services.AddMessageConsumer<ConsumerDbContext, RecipeChangedIntegrationEvent, RecipeChangedRecorder>(
             builder.Configuration,
-            _service,
-            RecipeChanged.MessageType);
+            _service);
 
         var host = builder.Build();
         await host.StartAsync(CancellationToken);
 
-        var queue = MessagingTopology.ConsumerQueue(_service, RecipeChanged.MessageType);
+        var queue = MessagingTopology.ConsumerQueue(_service, RecipeChangedIntegrationEvent.MessageType);
         await using var connection = await fixture.RabbitMq.ConnectAsync();
         await WaitUntilAsync(
             async () =>
@@ -355,13 +354,13 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
 
     private sealed class ReceivedRecipes
     {
-        public ConcurrentQueue<IncomingMessage<RecipeChanged>> Messages { get; } = new();
+        public ConcurrentQueue<IncomingMessage<RecipeChangedIntegrationEvent>> Messages { get; } = new();
     }
 
-    private sealed class RecipeChangedRecorder(ReceivedRecipes received) : IMessageHandler<RecipeChanged>
+    private sealed class RecipeChangedRecorder(ReceivedRecipes received) : IMessageHandler<RecipeChangedIntegrationEvent>
     {
         public Task HandleAsync(
-            IncomingMessage<RecipeChanged> message,
+            IncomingMessage<RecipeChangedIntegrationEvent> message,
             CancellationToken cancellationToken)
         {
             received.Messages.Enqueue(message);

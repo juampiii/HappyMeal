@@ -1,17 +1,24 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using Happymeal.Common.IntegrationEvents;
 using Happymeal.Messaging;
 
 namespace Happymeal.IntegrationTests.Messaging;
 
-public sealed record ProbeBody(string Value);
+public sealed record ProbeEvent(string Value) : IIntegrationEvent
+{
+    public static string MessageType => "tests.probe";
+
+    // Not 1, so a test notices a version that does not come from the type.
+    public static int SchemaVersion => 2;
+}
 
 /// <summary>What the test tells the handler to do and what the handler saw.</summary>
 public sealed class Probe
 {
     private readonly Stopwatch _clock = Stopwatch.StartNew();
 
-    public ConcurrentQueue<(IncomingMessage<ProbeBody> Message, TimeSpan At)> Attempts { get; } = new();
+    public ConcurrentQueue<(IncomingMessage<ProbeEvent> Message, TimeSpan At)> Attempts { get; } = new();
 
     /// <summary>How many of the first attempts of a message with this value fail.</summary>
     public ConcurrentDictionary<string, int> Failures { get; } = new();
@@ -21,7 +28,7 @@ public sealed class Probe
         return [.. Attempts.Where(attempt => attempt.Message.MessageId == messageId).Select(attempt => attempt.At)];
     }
 
-    public void Record(IncomingMessage<ProbeBody> message)
+    public void Record(IncomingMessage<ProbeEvent> message)
     {
         Attempts.Enqueue((message, _clock.Elapsed));
     }
@@ -29,10 +36,10 @@ public sealed class Probe
 
 public sealed class ProbeHandler(
     ConsumerDbContext context,
-    Probe probe) : IMessageHandler<ProbeBody>
+    Probe probe) : IMessageHandler<ProbeEvent>
 {
     public async Task HandleAsync(
-        IncomingMessage<ProbeBody> message,
+        IncomingMessage<ProbeEvent> message,
         CancellationToken cancellationToken)
     {
         probe.Record(message);

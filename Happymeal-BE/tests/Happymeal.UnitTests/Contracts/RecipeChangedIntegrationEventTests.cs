@@ -4,13 +4,13 @@ using Happymeal.Contracts;
 
 namespace Happymeal.UnitTests.Contracts;
 
-public class RecipeChangedTests
+public class RecipeChangedIntegrationEventTests
 {
     [Fact]
     public void Serialize_WithCamelCase_ShouldMatchTheContract()
     {
         // Arrange
-        var message = new RecipeChanged(
+        var message = new RecipeChangedIntegrationEvent(
             RecipeId: Guid.Parse("11111111-1111-1111-1111-111111111111"),
             HouseholdId: Guid.Parse("22222222-2222-2222-2222-222222222222"),
             Version: 3,

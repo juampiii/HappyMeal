@@ -1,3 +1,5 @@
+using Happymeal.Common.IntegrationEvents;
+
 namespace Happymeal.Contracts;
 
 /// <summary>
@@ -7,7 +9,7 @@ namespace Happymeal.Contracts;
 /// Change counter of the recipe. Ignore a message only when it is strictly lower than the one applied.
 /// </param>
 /// <param name="Status">One of the <see cref="RecipeChangedStatus"/> values.</param>
-public sealed record RecipeChanged(
+public sealed record RecipeChangedIntegrationEvent(
     Guid RecipeId,
     Guid HouseholdId,
     int Version,
@@ -15,9 +17,9 @@ public sealed record RecipeChanged(
     string Name,
     int? Servings,
     IReadOnlyList<string> Tags,
-    IReadOnlyList<RecipeChangedIngredient> Ingredients)
+    IReadOnlyList<RecipeChangedIngredient> Ingredients) : IIntegrationEvent
 {
-    public const string MessageType = "recipe.changed";
+    public static string MessageType => "recipe.changed";
 
-    public const int SchemaVersion = 1;
+    public static int SchemaVersion => 1;
 }

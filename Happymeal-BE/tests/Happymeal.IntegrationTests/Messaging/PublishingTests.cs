@@ -8,20 +8,19 @@ namespace Happymeal.IntegrationTests.Messaging;
 
 public sealed class PublishingTests(RabbitMqFixture rabbitMq) : IClassFixture<RabbitMqFixture>
 {
-    private const string MessageType = "recipe.changed";
     private const int MaxBodyBytes = 16 * 1024 * 1024;
 
-    // A text body is serialized with two quotes around it.
-    private const int QuoteBytes = 2;
+    // What the JSON of a probe event has around its value.
+    private const int EnvelopeBytes = 12;
 
     [Fact]
     public async Task PublishAsync_WhenBrokerIsAvailable_ShouldDeliverPersistentMessageWithContractProperties()
     {
         // Arrange
-        var queue = await rabbitMq.DeclareQueueAsync(MessageType);
+        var queue = await rabbitMq.DeclareQueueAsync(ProbeEvent.MessageType);
         await using var services = rabbitMq.CreateServices();
         var publisher = services.GetRequiredService<IMessagePublisher>();
-        var message = CreateMessage(new { RecipeId = "a", HouseholdId = "b" });
+        var message = CreateMessage("a");
 
         // Act
         var result = await publisher.PublishAsync(message, TestContext.Current.CancellationToken);
@@ -30,19 +29,19 @@ public sealed class PublishingTests(RabbitMqFixture rabbitMq) : IClassFixture<Ra
         result.Status.Should().Be(PublishStatus.Published);
 
         var delivered = await GetMessageAsync(queue);
-        delivered.RoutingKey.Should().Be(MessageType);
+        delivered.RoutingKey.Should().Be("tests.probe");
         delivered.Exchange.Should().Be("happymeal.events");
 
         var properties = delivered.BasicProperties;
         properties.MessageId.Should().Be(message.MessageId.ToString());
-        properties.Type.Should().Be(MessageType);
+        properties.Type.Should().Be("tests.probe");
         properties.CorrelationId.Should().Be(message.CorrelationId.ToString());
         properties.ContentType.Should().Be("application/json");
         properties.DeliveryMode.Should().Be(DeliveryModes.Persistent);
-        properties.Headers.Should().ContainKey("schema-version").WhoseValue.Should().Be(1);
+        properties.Headers.Should().ContainKey("schema-version").WhoseValue.Should().Be(2);
 
         var body = Encoding.UTF8.GetString(delivered.Body.Span);
-        body.Should().Be("""{"recipeId":"a","householdId":"b"}""");
+        body.Should().Be("""{"value":"a"}""");
     }
 
     [Fact]
@@ -50,7 +49,7 @@ public sealed class PublishingTests(RabbitMqFixture rabbitMq) : IClassFixture<Ra
     {
         // Arrange
         var cancellationToken = TestContext.Current.CancellationToken;
-        var queue = await rabbitMq.DeclareQueueAsync(MessageType);
+        var queue = await rabbitMq.DeclareQueueAsync(ProbeEvent.MessageType);
         await using var services = rabbitMq.CreateServices();
         var publisher = services.GetRequiredService<IMessagePublisher>();
         var before = CreateMessage("before");
@@ -109,7 +108,7 @@ public sealed class PublishingTests(RabbitMqFixture rabbitMq) : IClassFixture<Ra
         // Arrange
         await using var services = rabbitMq.CreateServices();
         var publisher = services.GetRequiredService<IMessagePublisher>();
-        var message = CreateMessage(new string('a', MaxBodyBytes - QuoteBytes));
+        var message = CreateMessage(new string('a', MaxBodyBytes - EnvelopeBytes));
 
         // Act
         var result = await publisher.PublishAsync(message, TestContext.Current.CancellationToken);
@@ -123,10 +122,10 @@ public sealed class PublishingTests(RabbitMqFixture rabbitMq) : IClassFixture<Ra
     {
         // Arrange
         var cancellationToken = TestContext.Current.CancellationToken;
-        var queue = await rabbitMq.DeclareQueueAsync(MessageType);
+        var queue = await rabbitMq.DeclareQueueAsync(ProbeEvent.MessageType);
         await using var services = rabbitMq.CreateServices();
         var publisher = services.GetRequiredService<IMessagePublisher>();
-        var tooLarge = CreateMessage(new string('a', MaxBodyBytes - QuoteBytes + 1));
+        var tooLarge = CreateMessage(new string('a', MaxBodyBytes - EnvelopeBytes + 1));
         var next = CreateMessage("next");
 
         // Act
@@ -142,19 +141,17 @@ public sealed class PublishingTests(RabbitMqFixture rabbitMq) : IClassFixture<Ra
         delivered.BasicProperties.MessageId.Should().Be(next.MessageId.ToString());
     }
 
-    private static OutgoingMessage CreateMessage(object body)
+    private static OutgoingMessage<ProbeEvent> CreateMessage(string value)
     {
-        return new OutgoingMessage(
+        return new OutgoingMessage<ProbeEvent>(
             MessageId: Guid.CreateVersion7(),
-            Type: MessageType,
-            SchemaVersion: 1,
             CorrelationId: Guid.NewGuid(),
-            Body: body);
+            Body: new ProbeEvent(value));
     }
 
     private static async Task<PublishResult> PublishUntilPublishedAsync(
         IMessagePublisher publisher,
-        OutgoingMessage message)
+        OutgoingMessage<ProbeEvent> message)
     {
         var cancellationToken = TestContext.Current.CancellationToken;
         var elapsed = Stopwatch.StartNew();

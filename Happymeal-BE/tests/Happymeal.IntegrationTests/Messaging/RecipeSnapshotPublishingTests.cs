@@ -5,6 +5,7 @@ using System.Net.Http.Json;
 using Happymeal.API.Configuration;
 using Happymeal.API.Dtos;
 using Happymeal.Common.DomainEvents;
+using Happymeal.Common.IntegrationEvents;
 using Happymeal.Contracts;
 using Happymeal.Domain.Events;
 using Happymeal.Domain.Params;
@@ -59,7 +60,7 @@ public sealed class RecipeSnapshotPublishingTests(HappymealApiFactory factory) :
         createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
         result.IsSuccess.Should().BeTrue();
         change.WasApplied.Should().BeTrue();
-        var body = publisher.Messages.Should().ContainSingle().Which.Body.Should().BeOfType<RecipeChanged>().Subject;
+        var body = publisher.Bodies.Should().ContainSingle().Which.Should().BeOfType<RecipeChangedIntegrationEvent>().Subject;
         body.Version.Should().Be(1);
         body.Name.Should().Be("Burger");
         body.Ingredients.Should().ContainSingle().Which.Name.Should().Be("Beef");
@@ -98,13 +99,14 @@ public sealed class RecipeSnapshotPublishingTests(HappymealApiFactory factory) :
 
     private sealed class RecordingPublisher : IMessagePublisher
     {
-        public ConcurrentQueue<OutgoingMessage> Messages { get; } = new();
+        public ConcurrentQueue<object> Bodies { get; } = new();
 
-        public Task<PublishResult> PublishAsync(
-            OutgoingMessage message,
+        public Task<PublishResult> PublishAsync<TEvent>(
+            OutgoingMessage<TEvent> message,
             CancellationToken cancellationToken = default)
+            where TEvent : IIntegrationEvent
         {
-            Messages.Enqueue(message);
+            Bodies.Enqueue(message.Body);
             return Task.FromResult(new PublishResult(PublishStatus.Published));
         }
     }

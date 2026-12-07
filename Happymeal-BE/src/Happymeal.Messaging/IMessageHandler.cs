@@ -1,6 +1,9 @@
+using Happymeal.Common.IntegrationEvents;
+
 namespace Happymeal.Messaging;
 
-public interface IMessageHandler<TBody>
+public interface IMessageHandler<TEvent>
+    where TEvent : IIntegrationEvent
 {
     /// <summary>
     /// Applies the effect of a message. It runs in a scope and in a database transaction of its own: what it
@@ -9,6 +12,6 @@ public interface IMessageHandler<TBody>
     /// Effects outside that database are not rolled back.
     /// </summary>
     Task HandleAsync(
-        IncomingMessage<TBody> message,
+        IncomingMessage<TEvent> message,
         CancellationToken cancellationToken);
 }

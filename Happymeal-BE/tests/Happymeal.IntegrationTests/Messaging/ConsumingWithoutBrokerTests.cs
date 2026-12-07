@@ -25,10 +25,9 @@ public sealed class ConsumingWithoutBrokerTests
         });
         builder.Services.AddDbContext<ConsumerDbContext>(options => options.UseNpgsql());
         builder.Services.AddSingleton<Probe>();
-        builder.Services.AddMessageConsumer<ConsumerDbContext, ProbeBody, ProbeHandler>(
+        builder.Services.AddMessageConsumer<ConsumerDbContext, ProbeEvent, ProbeHandler>(
             builder.Configuration,
-            service: "tests",
-            messageType: "recipe.changed");
+            service: "tests");
         using var application = builder.Build();
         var lifetime = application.Services.GetRequiredService<IHostApplicationLifetime>();
 
@@ -56,10 +55,9 @@ public sealed class ConsumingWithoutBrokerTests
         {
             ["Messaging:RetryBaseDelay"] = retryBaseDelay
         });
-        builder.Services.AddMessageConsumer<ConsumerDbContext, ProbeBody, ProbeHandler>(
+        builder.Services.AddMessageConsumer<ConsumerDbContext, ProbeEvent, ProbeHandler>(
             builder.Configuration,
-            service: "tests",
-            messageType: "recipe.changed");
+            service: "tests");
         using var application = builder.Build();
 
         // Act

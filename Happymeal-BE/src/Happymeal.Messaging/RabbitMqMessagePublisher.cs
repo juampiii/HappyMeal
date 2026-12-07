@@ -1,4 +1,5 @@
 using System.Text.Json;
+using Happymeal.Common.IntegrationEvents;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 
@@ -21,16 +22,30 @@ internal sealed class RabbitMqMessagePublisher(IOptions<MessagingOptions> option
     private IConnection? _connection;
     private IChannel? _channel;
 
-    public async Task<PublishResult> PublishAsync(
-        OutgoingMessage message,
+    public Task<PublishResult> PublishAsync<TEvent>(
+        OutgoingMessage<TEvent> message,
         CancellationToken cancellationToken = default)
+        where TEvent : IIntegrationEvent
     {
-        var body = JsonSerializer.SerializeToUtf8Bytes(message.Body, message.Body.GetType(), JsonSerializerOptions.Web);
-        if (body.Length > MaxBodyBytes)
+        var serialized = new SerializedMessage(
+            MessageId: message.MessageId,
+            Type: TEvent.MessageType,
+            SchemaVersion: TEvent.SchemaVersion,
+            CorrelationId: message.CorrelationId,
+            Body: JsonSerializer.SerializeToUtf8Bytes(message.Body, JsonSerializerOptions.Web));
+
+        return PublishSerializedAsync(serialized, cancellationToken);
+    }
+
+    internal async Task<PublishResult> PublishSerializedAsync(
+        SerializedMessage message,
+        CancellationToken cancellationToken)
+    {
+        if (message.Body.Length > MaxBodyBytes)
         {
             return new PublishResult(
                 PublishStatus.PermanentFailure,
-                $"The body of message {message.MessageId} has {body.Length} bytes and the limit is {MaxBodyBytes}.");
+                $"The body of message {message.MessageId} has {message.Body.Length} bytes and the limit is {MaxBodyBytes}.");
         }
 
         if (string.IsNullOrWhiteSpace(_options.Host))
@@ -51,7 +66,7 @@ internal sealed class RabbitMqMessagePublisher(IOptions<MessagingOptions> option
                 // A message that no queue is bound to is not an error: there may be no consumer yet.
                 mandatory: false,
                 CreateProperties(message),
-                body,
+                message.Body,
                 timeout.Token);
 
             return new PublishResult(PublishStatus.Published);
@@ -75,7 +90,7 @@ internal sealed class RabbitMqMessagePublisher(IOptions<MessagingOptions> option
         _gate.Dispose();
     }
 
-    private static BasicProperties CreateProperties(OutgoingMessage message)
+    private static BasicProperties CreateProperties(SerializedMessage message)
     {
         return new BasicProperties
         {

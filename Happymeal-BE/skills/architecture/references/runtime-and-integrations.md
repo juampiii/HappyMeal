@@ -80,13 +80,13 @@ The raw SQL uses the quoted PostgreSQL name `"Happymeal"."OutboxMessages"`. Upda
 
 ## Messaging (RabbitMQ)
 
-Events leave the service through the outbox. `IntegrationEvents/PublishRecipeChangedDomainEventHandler` handles the recipe events, reads the current recipe (all households, in one repeatable read transaction) and publishes `recipe.changed` (`Happymeal.Contracts.RecipeChanged`) with `IMessagePublisher` from `Happymeal.Messaging`. The message id is the outbox message id.
+Events leave the service through the outbox. `IntegrationEvents/PublishRecipeChangedDomainEventHandler` handles the recipe events, reads the current recipe (all households, in one repeatable read transaction) and publishes `recipe.changed` (`Happymeal.Contracts.RecipeChangedIntegrationEvent`) with `IMessagePublisher` from `Happymeal.Messaging`. The message id is the outbox message id.
 
 - A temporary publish failure becomes `ErrorType.Unavailable`, so the change waits in the outbox.
 - A permanent failure (body over the size limit) or a recipe that no longer exists is `Undeliverable`.
 - `MessagingOptions` (section `Messaging`): `Host`, `Port` (default 5672), `Username`, `Password`. Without `Host` the API starts and answers as usual and changes stay pending. The health check does not include the broker.
 
-A new integration event needs a contract in `Happymeal.Contracts` and an outbox handler in Infrastructure that publishes it. Do not use MassTransit or another messaging package.
+A new integration event needs a record in `Happymeal.Contracts` that implements `IIntegrationEvent` (only such types can be published or consumed) and an outbox handler in Infrastructure that publishes it. Do not use MassTransit or another messaging package.
 
 ### Resend command
 

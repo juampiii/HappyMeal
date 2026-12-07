@@ -1,9 +1,12 @@
+using Happymeal.Common.IntegrationEvents;
+
 namespace Happymeal.Messaging;
 
 /// <summary>A received message. <paramref name="Body"/> is read from camelCase JSON.</summary>
-public sealed record IncomingMessage<TBody>(
+public sealed record IncomingMessage<TEvent>(
     Guid MessageId,
     string Type,
     int SchemaVersion,
     Guid CorrelationId,
-    TBody Body);
+    TEvent Body)
+    where TEvent : IIntegrationEvent;
