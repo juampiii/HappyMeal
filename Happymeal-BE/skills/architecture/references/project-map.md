@@ -8,6 +8,7 @@ Happymeal-BE is a .NET 10 (C# 14) solution with a pragmatic Clean Architecture.
 Happymeal.slnx
 ├── src/
 │   ├── Happymeal.Common          shared building blocks
+│   ├── Happymeal.Messaging       reliable messaging over RabbitMQ
 │   ├── Happymeal.Domain
 │   ├── Happymeal.Application
 │   ├── Happymeal.Infrastructure
@@ -25,12 +26,13 @@ Folders, project files, namespaces and assembly names use the `Happymeal.*` conv
 ## Project Responsibilities
 
 - `Happymeal.Common`: small shared building blocks with no business meaning. `Results/Result`, `Result<T>`, `Error`, `ErrorType` (the single result type for every layer), `Validation/IValidatable`, `ValidationFailure` and `ToValidationError()`, `DomainEvents/IDomainEvent`, `IDomainEventHandler<TDomainEvent>`, `IDomainEventDispatcher` + `DomainEventDispatcher`, `IDomainEventHandlerCatalog`, and the `AddDomainEventHandlers(assembly)` DI scanner. It is a project in the solution, not a NuGet package. Extract it to a package only when another service needs it.
+- `Happymeal.Messaging`: reliable messaging over RabbitMQ for any service, with no business meaning. `IMessagePublisher` (persistent, confirmed publish that returns `Published`, `TemporaryFailure` or `PermanentFailure`), `IMessageHandler<TBody>` consumers (durable queue `<service>.<message-type>`, manual acknowledgement, 5 retries with growing waits, then `<queue>.failed`), the EF Core inbox (`modelBuilder.AddInbox()`, saved in the same transaction as the handler's effect), `MessagingTopology`, `MessagingOptions` (section `Messaging`), and `Configuration/ServiceExtensions.AddMessagePublisher` / `AddMessageConsumer`. No sagas, request-response or scheduled messages.
 - `Happymeal.Domain`: entities (`Recipe`), base types (`Entity`, `AggregateRoot`, `IAuditable`, `DomainEvent`), params records that validate themselves (`Params/`, `IValidatable`), and domain events (`Events/`, `<Entity><Verb>DomainEvent`).
 - `Happymeal.Application`: CQRS contracts (`Common/Messaging`: `ICommand`, `IQuery`, their handlers and `ISender`), repository abstractions (`Common/Interfaces`), feature slices (`Features/<Feature>`), and `Configuration/ServiceExtensions.AddApplicationServices`.
 - `Happymeal.Infrastructure`: `HappymealDbContext` (schema `Happymeal`), EF configurations and migrations (`Database/`), repositories and `UnitOfWork` (`Repositories/`), the outbox (`Outbox/`), and `Configuration/ServiceExtensions.AddInfrastructure`.
 - `Happymeal.API`: controllers, request DTOs (`Dtos/`), `ControllerExtensions.ToActionResult`, `ApiServiceExtensions` (controllers, ProblemDetails, OpenAPI, Scalar, health checks), and `Program.cs` as composition root.
 - `Happymeal.UnitTests`: isolated tests for Domain, Application and pure Infrastructure helpers.
-- `Happymeal.IntegrationTests`: `WebApplicationFactory<Program>` tests against a PostgreSQL Testcontainer, reset with Respawn.
+- `Happymeal.IntegrationTests`: `WebApplicationFactory<Program>` tests against a PostgreSQL Testcontainer, reset with Respawn, and `Messaging/` tests of the library against RabbitMQ and PostgreSQL Testcontainers.
 
 ## Dependency Direction
 
@@ -49,24 +51,26 @@ Happymeal.API
 Actual project references:
 
 - `Happymeal.Common` has no project references.
+- `Happymeal.Messaging` has no project references.
 - `Happymeal.Domain` references `Happymeal.Common`.
 - `Happymeal.Application` references `Happymeal.Domain` and `Happymeal.Common`.
 - `Happymeal.Infrastructure` references `Happymeal.Application`, `Happymeal.Domain` and `Happymeal.Common`.
 - `Happymeal.API` references `Happymeal.Application`, `Happymeal.Domain` and `Happymeal.Infrastructure`.
 - `Happymeal.UnitTests` references `Happymeal.Application`, `Happymeal.Domain` and `Happymeal.Infrastructure`.
-- `Happymeal.IntegrationTests` references `Happymeal.API`.
+- `Happymeal.IntegrationTests` references `Happymeal.API` and `Happymeal.Messaging`.
 
 ## Main Packages
 
 | Project | Packages |
 |---------|----------|
 | Common | `Microsoft.Extensions.DependencyInjection.Abstractions` |
+| Messaging | `RabbitMQ.Client`, EF Core Relational, Hosting abstractions, Options configuration |
 | Domain | none (only `Happymeal.Common`) |
 | Application | `Microsoft.Extensions.Logging.Abstractions` |
 | Infrastructure | EF Core 10 + Design, `Npgsql.EntityFrameworkCore.PostgreSQL`, EF health check, Options (configuration + data annotations) |
 | API | `Microsoft.AspNetCore.OpenApi`, `Scalar.AspNetCore` |
 | UnitTests | xUnit v3, NSubstitute, AwesomeAssertions |
-| IntegrationTests | xUnit v3, AwesomeAssertions, `Microsoft.AspNetCore.Mvc.Testing`, `Testcontainers.PostgreSql`, Respawn |
+| IntegrationTests | xUnit v3, AwesomeAssertions, `Microsoft.AspNetCore.Mvc.Testing`, `Testcontainers.PostgreSql`, `Testcontainers.RabbitMq`, Respawn |
 
 All packages are free for commercial use. Do not add MediatR, MassTransit, FluentAssertions 8+ or other packages with a commercial license.
 
