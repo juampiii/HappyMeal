@@ -165,7 +165,7 @@
         "verdict": "pass",
         "report": "2 minor: server resend command belongs to the guide (iac3); Messaging settings and outbox check added to operations"
       },
-      "pr": null
+      "pr": "https://github.com/juampiii/HappyMeal/pull/70"
     },
     {
       "id": "iac",
@@ -260,7 +260,7 @@
         "verdict": "pass",
         "report": "1 minor: after a resend the guide should also check that nothing was set aside"
       },
-      "pr": null
+      "pr": "https://github.com/juampiii/HappyMeal/pull/69"
     }
   ],
   "created": [
@@ -397,6 +397,24 @@
       "created_at": "2026-12-07",
       "how_to_remove": "rm -r",
       "cleanup": "auto",
+      "status": "removed"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "feature/48-reliable-rabbitmq-messaging-be",
+      "location": "origin",
+      "created_at": "2026-12-07",
+      "how_to_remove": "git push origin --delete",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "feature/48-reliable-rabbitmq-messaging-iac",
+      "location": "origin",
+      "created_at": "2026-12-07",
+      "how_to_remove": "git push origin --delete",
+      "cleanup": "ask",
       "status": "active"
     }
   ],
@@ -407,6 +425,6 @@
     "docs": null,
     "clean": null
   },
-  "phase": "integrate",
+  "phase": "deliver",
   "updated": "2026-12-07"
 }
