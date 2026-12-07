@@ -47,6 +47,7 @@ public sealed class RecipeResender(
                     token);
 
                 return await dbContext.Recipes
+                    .AsNoTracking()
                     .AsSplitQuery()
                     .ToListAsync(token);
             },

@@ -23,7 +23,7 @@ internal sealed class QueueRecipeChangedDomainEventHandler(
         Guid correlationId,
         CancellationToken cancellationToken = default)
     {
-        return Queue(domainEvent.RecipeId, correlationId);
+        return QueueAsync(domainEvent.RecipeId, correlationId);
     }
 
     public Task<Result> HandleAsync(
@@ -31,7 +31,7 @@ internal sealed class QueueRecipeChangedDomainEventHandler(
         Guid correlationId,
         CancellationToken cancellationToken = default)
     {
-        return Queue(domainEvent.RecipeId, correlationId);
+        return QueueAsync(domainEvent.RecipeId, correlationId);
     }
 
     public Task<Result> HandleAsync(
@@ -39,7 +39,7 @@ internal sealed class QueueRecipeChangedDomainEventHandler(
         Guid correlationId,
         CancellationToken cancellationToken = default)
     {
-        return Queue(domainEvent.RecipeId, correlationId);
+        return QueueAsync(domainEvent.RecipeId, correlationId);
     }
 
     public Task<Result> HandleAsync(
@@ -47,10 +47,10 @@ internal sealed class QueueRecipeChangedDomainEventHandler(
         Guid correlationId,
         CancellationToken cancellationToken = default)
     {
-        return Queue(domainEvent.RecipeId, correlationId);
+        return QueueAsync(domainEvent.RecipeId, correlationId);
     }
 
-    private Task<Result> Queue(
+    private Task<Result> QueueAsync(
         Guid recipeId,
         Guid correlationId)
     {

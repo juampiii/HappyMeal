@@ -64,8 +64,6 @@ result.IsSuccess.Should().BeTrue();
 
 Domain event handlers run once, before the save, and never save. Assert what they change and the `Result` they return.
 
-A handler that sends a command through `ISender`: substitute the sender, return a `Result` from `SendAsync`, and assert that a failure is passed through.
-
 ## Collaboration rules
 
 Verify the collaboration that proves behavior; do not assert every internal call. If a test needs real persistence or HTTP to make sense, move it to the `integration-tests` skill.
