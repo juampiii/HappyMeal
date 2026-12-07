@@ -171,6 +171,7 @@ Handlers use guard clauses, delegate invariants to Domain, return `Result` for e
 - `Database/HappymealDbContext` (default schema `Happymeal`), `Database/Configurations/*Configuration.cs` (one per entity, applied by assembly scan), `Database/Migrations/`, `DesignTimeHappymealDbContext` for the EF CLI.
 - `Repositories/`: one repository per aggregate plus `UnitOfWork`. Repositories and `UnitOfWork` are `internal sealed`.
 - `Outbox/`: `OutboxMessage`, `OutboxSerializer`, `OutboxOptions`, `OutboxDispatcher`.
+- `IntegrationEvents/`: outbox handlers that publish to RabbitMQ.
 - `Configuration/ServiceExtensions.AddInfrastructure(configuration)`.
 
 `GetAsync` returns a tracked entity, so changes and events are seen by `SaveEntitiesAsync`. List queries (`GetAllAsync`) use `AsNoTracking()`. Recipe reads take the household id, which handlers get from `ICurrentHousehold`. `Add` and `Delete` are synchronous and only change the tracker. Only `UnitOfWork.SaveEntitiesAsync` and the outbox dispatcher call `SaveChanges`.
@@ -248,5 +249,5 @@ public sealed class LogRecipeLifecycleDomainEventHandler(ILogger<LogRecipeLifecy
 - Put handlers with application logic in `Features/<Feature>/DomainEventHandlers/`. A handler that only talks to an external system belongs in Infrastructure.
 - `AddDomainEventHandlers(assembly)` registers every closed `IDomainEventHandler<>` and records it in `IDomainEventHandlerCatalog`. A class may handle several events.
 - Keep handlers thin. If the reaction is real business work, send a command with `ISender` and return its `Result`.
-- A failed `Result` or an exception makes the outbox retry the message, up to `MaxAttempts`, then dead-letter it.
+- A failed `Result` or an exception makes the outbox retry the message, up to `MaxAttempts`, then dead-letter it. Two failures behave differently: `ErrorType.Unavailable` waits with no limit and uses no attempt, and an undeliverable message is dead-lettered at once (see [`runtime-and-integrations.md`](runtime-and-integrations.md)).
 - An event with no handlers is marked processed and skipped.

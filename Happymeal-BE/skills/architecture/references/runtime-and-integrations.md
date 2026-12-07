@@ -8,7 +8,7 @@
 WebApplication.CreateBuilder
   -> AddApiServices             controllers, ProblemDetails, OpenAPI, ICurrentUser (HttpCurrentUser)
   -> AddApplicationServices     command/query handlers, ISender, domain event handlers
-  -> AddInfrastructure          DbContext + AuditableInterceptor, repositories, UnitOfWork, outbox, health checks
+  -> AddInfrastructure          DbContext + AuditableInterceptor, repositories, UnitOfWork, outbox, message publisher, health checks
   -> Build
   -> MigrateAsync (Development only)
   -> UseApiServices             exception handler, status code pages, OpenAPI + Scalar (Development), HTTPS redirect (non-Development), /health, controllers
@@ -67,14 +67,25 @@ dotnet ef migrations add <Name> --project src/Happymeal.Infrastructure --startup
 
 - It claims a batch with one SQL statement: `UPDATE ... WHERE "Id" IN (SELECT ... FOR UPDATE SKIP LOCKED) RETURNING`. It stamps `ClaimedAt` and returns the rows. Several API instances can run without handing the same message to two workers. A partial index on `OccurredOn` (`WHERE "ProcessedOn" IS NULL`) keeps the poll cheap.
 - For each message it resolves the event type from `Happymeal.Domain`, checks `IDomainEventHandlerCatalog`, deserializes the payload and calls `IDomainEventDispatcher.DispatchAsync` in a new DI scope.
+- Messages never claimed are claimed first, then the ones claimed longest ago, and then by `OccurredOn`, so a backlog of waiting messages does not hold back new ones. A batch is processed in `OccurredOn` order, but delivery order is not preserved across batches.
 - Success sets `ProcessedOn`. Failure increments `Attempts` and stores `Error`. When `Attempts` reaches `MaxAttempts` the message is dead-lettered (`DeadLetteredOn` is set) and leaves the poll.
+- A result of type `ErrorType.Unavailable` (for example, the broker is down) is not an attempt: the message stays pending with its `Error` and is retried after `ClaimTimeout`, with no limit. The other messages of the same event type in that batch are not tried; they come back first.
+- A message that can never be delivered (error code `OutboxErrorCodes.Undeliverable`) is dead-lettered at once, with the reason in `Error`.
 - A `ClaimedAt` older than `ClaimTimeout` makes an unfinished message eligible again. Delivery is at least once.
 
 `OutboxOptions` (section `Outbox`, validated on start): `PollInterval` (default 2 s), `BatchSize` (20), `MaxAttempts` (5), `ClaimTimeout` (1 min).
 
 The raw SQL uses the quoted PostgreSQL name `"Happymeal"."OutboxMessages"`. Update it if the schema or provider changes.
 
-There is no message broker. If an event must leave the service, add an outbox handler in Infrastructure that publishes it with the plain `Azure.Messaging.ServiceBus` SDK (no MassTransit). Ask before adding the package and the emulator to `docker-compose.yml`.
+## Messaging (RabbitMQ)
+
+Events leave the service through the outbox. `IntegrationEvents/PublishRecipeChangedDomainEventHandler` handles the recipe events, reads the current recipe (all households, in one repeatable read transaction) and publishes `recipe.changed` (`Happymeal.Contracts.RecipeChanged`) with `IMessagePublisher` from `Happymeal.Messaging`. The message id is the outbox message id.
+
+- A temporary publish failure becomes `ErrorType.Unavailable`, so the change waits in the outbox.
+- A permanent failure (body over the size limit) or a recipe that no longer exists is `Undeliverable`.
+- `MessagingOptions` (section `Messaging`): `Host`, `Port` (default 5672), `Username`, `Password`. Without `Host` the API starts and answers as usual and changes stay pending. The health check does not include the broker.
+
+A new integration event needs a contract in `Happymeal.Contracts` and an outbox handler in Infrastructure that publishes it. Do not use MassTransit or another messaging package.
 
 ## OpenAPI
 
