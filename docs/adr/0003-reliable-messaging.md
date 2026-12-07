@@ -8,9 +8,9 @@
 ## Context
 
 Menu planning and the shopping list will be separate services that need to know the recipes.
-The recipe book already stores a domain event in an outbox, in the same transaction as the
-data, but the events never left the API. The services need a way to exchange information that
-survives outages and failures without putting the recipe book or its data at risk.
+Before this story the recipe book stored its domain events in an outbox and delivered them to
+handlers inside the API, so nothing left it. The services need a way to exchange information
+that survives outages and failures without putting the recipe book or its data at risk.
 
 It runs in the homelab (2 cores, 8 GB RAM). No consumer is deployed yet.
 
@@ -19,6 +19,9 @@ It runs in the homelab (2 cores, 8 GB RAM). No consumer is deployed yet.
 | Topic | Chosen | Discarded, and why |
 | --- | --- | --- |
 | Library | Own `Happymeal.Messaging` over `RabbitMQ.Client`, contracts in `Happymeal.Contracts` | MassTransit or Wolverine: rejected for now |
+| Domain events | Handled inside the transaction of the change | Kept in the outbox and delivered later: the outbox is for what leaves the service |
+| Outbox | Part of `Happymeal.Messaging`, holding integration events only | Kept in the API: every service would build the failure behaviour again |
+| When the message is built | When the change is saved | Reading the current recipe when it is dispatched |
 | Message content | A trimmed recipe state | A notification with id and version plus an internal endpoint (the roadmap): needs accesses nobody would use yet. The full recipe: size is not bounded |
 | Message size | One recipe per message, never truncated | Grouping or truncating: in another project of the owner, grouped messages grew until they were cut off |
 | Ordering | A per-recipe change counter | The recipe `Version` (does not change on edits) or the date |
@@ -28,19 +31,49 @@ It runs in the homelab (2 cores, 8 GB RAM). No consumer is deployed yet.
 
 ## Decisions
 
-### Publishing
+### Domain events and integration events
 
-- The outbox of the API publishes the **current** state of the recipe, read in one repeatable
-  read transaction. Two changes in a row can publish the same state twice. Publication order is
-  not preserved: messages never tried go first.
+- A **domain event** stays inside its service. Its handlers run before the save, inside the
+  transaction of the change, and what they add or change is saved with it. They never save:
+  the context throws if they try. The guard does not cover `ExecuteUpdate` or raw SQL, which
+  handlers must not use either.
+- A handler that fails stops the change: `SaveEntitiesAsync` returns the error
+  (`Result<bool>`) and the change tracker is cleared, so nothing half-written is saved.
+- An **integration event** leaves the service. It implements `IIntegrationEvent`
+  (`Happymeal.Common`), which declares its message type and schema version. The outbox, the
+  publisher and the consumers only accept such types. The recipe one is
+  `RecipeChangedIntegrationEvent` (`Happymeal.Contracts`), sent as `recipe.changed`.
+- A domain event handler of the recipe book turns each recipe change into that integration
+  event. The message is built from the aggregate that is about to be saved, so it holds the
+  recipe as that change left it.
+
+### Outbox and publishing
+
+- The outbox (table `OutboxMessages`) and its dispatcher belong to `Happymeal.Messaging`. A
+  service adds the table to its model and the event to the outbox, and the next save stores it
+  with the change. The dispatcher claims rows with SQL written for PostgreSQL, so several
+  instances can share a database.
+- It stores only integration events, already serialized. Publication order is not preserved:
+  messages never tried go first.
 - The publisher sends persistent messages, one at a time, and waits at most 10 seconds for the
   broker confirmation.
 - A **temporary** failure (no broker, no confirmation, messaging not configured) uses no
-  attempt: the message stays pending and is retried after `Outbox:ClaimTimeout` (1 minute),
-  with no limit.
-- A message that **can never be sent** (body over 16 MiB, or the recipe no longer exists) is
-  set aside on the first try with the reason. Any other failure is set aside after 5 attempts.
+  attempt: the message stays pending and is retried after about `Outbox:ClaimTimeout`
+  (1 minute), with no limit.
+- A message that **can never be sent** (body over 16 MiB, or a row that is not an integration
+  event) is set aside on the first try with the reason. An unexpected publishing error is
+  retried and set aside after `Outbox:MaxAttempts` (5).
 - A message that no queue is bound to is accepted and discarded by the broker.
+- A migration closed, as set aside, the domain event rows still pending from the earlier
+  design. They are never published.
+
+### Correlation
+
+- A correlation id follows one action: one per HTTP request, one per resend run, and a
+  consumer takes the one of the message it handles, also for what it adds to its own outbox.
+  `ICorrelationContext` gives it, the message carries it as `correlation_id`, and the logs of
+  the API and of the library include it.
+- The API does not take it from the HTTP request or return it. There is no causation id.
 
 ### Consuming
 
@@ -58,8 +91,9 @@ It runs in the homelab (2 cores, 8 GB RAM). No consumer is deployed yet.
 ### Resending
 
 `resend-recipes`, an argument of the API image, adds one outbox message per recipe, hidden ones
-included, and exits without starting the web server. It changes no recipe. The running API
-publishes the messages. It is run after the consumer has started.
+included, and exits without starting the web server. It reads all recipes in one repeatable read
+transaction, changes none and raises no domain event. The running API publishes the messages. It
+is run after the consumer has started.
 
 ### Deployment
 
@@ -86,7 +120,7 @@ Changing it needs the owner's agreement. Fields are only added.
 | Failed-message queue | `<queue>.failed`, durable |
 | `message_id` | Id of the outbox message |
 | `type` | `recipe.changed` |
-| `correlation_id` | Correlation id of the outbox message |
+| `correlation_id` | Correlation id of the action that caused the message |
 | `content_type` | `application/json` |
 | `delivery_mode` | Persistent |
 | Header `schema-version` | `1` |
@@ -119,7 +153,9 @@ this rule in its handler; the library does not.
 - A consumer receives nothing published before its queue existed: it needs a resend.
 - A failing message holds its queue for about a minute. A consumer database outage longer than
   that sends messages to the failed-message queue, to be moved back by hand.
-- Nothing warns about failed or set-aside messages: the owner has to look.
+- Nothing warns about failed or set-aside messages: the owner has to look. A set-aside row
+  counts as processed, so no pending rows does not mean that everything was published.
+- Old outbox and inbox rows are not purged.
 - Losing the RabbitMQ volume loses its queues, failed messages included. A resend rebuilds the
   current state of the recipes.
 - No consumer is deployed: reception is shown by integration tests.

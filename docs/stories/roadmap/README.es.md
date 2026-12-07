@@ -30,6 +30,13 @@ que quedaba para #38. El paso 11 necesita la descripción y los pasos, que el me
 decide al refinarlo. La historia 48 implementa RabbitMQ en el despliegue y la librería de
 mensajería; no incluye el esqueleto de `MenuPlanning` ni las imágenes por servicio del paso 5, y
 todavía no se despliega ningún consumidor.
+Los tipos de los eventos de integración terminan en `IntegrationEvent` e implementan
+`IIntegrationEvent`: donde este roadmap dice `RecipeChanged`, el tipo es
+`RecipeChangedIntegrationEvent` y el tipo del mensaje, `recipe.changed`. Los eventos de dominio se
+quedan dentro de su servicio y de su transacción: sus handlers se ejecutan antes de guardar y
+nunca guardan, y uno de ellos añade el evento de integración al outbox. El outbox solo guarda
+eventos de integración y es parte de `Happymeal.Messaging`, así que ya no es cierto lo que dice el
+plan original: que `OutboxDispatcher` envía los eventos de dominio a handlers en proceso.
 
 **Actualización del 2026-12-04 ([#37](../37/README.md)).** La entrega B está desplegada. El
 reconocedor se hizo directamente como un servicio en Rust basado en reglas, sin la versión base

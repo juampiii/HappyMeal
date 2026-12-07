@@ -1,16 +1,18 @@
 # Operar la mensajería (RabbitMQ)
 
-(Historia 48.) Cómo abrir el panel, recuperar mensajes fallidos, revisar el outbox y
-reenviar las recetas. La instalación y los fallos del despliegue están en
+(Historia 48.) Cómo abrir el panel, recuperar mensajes fallidos, revisar el outbox,
+reenviar las recetas y seguir una acción en los registros. La instalación y los fallos del despliegue están en
 [README.md](README.md#rabbitmq); las decisiones, en el
 [ADR 0003](../../docs/adr/0003-reliable-messaging.md).
 
 ## Cómo viaja un cambio de receta
 
 1. La API guarda el cambio y, en la misma transacción, una fila en el **outbox**
-   (tabla `"Happymeal"."OutboxMessages"`).
-2. La propia API publica en RabbitMQ el estado actual de la receta (mensaje
-   `recipe.changed`, exchange `happymeal.events`).
+   (tabla `"Happymeal"."OutboxMessages"`) con el mensaje `recipe.changed` ya construido,
+   tal como queda la receta con ese cambio.
+2. La propia API publica después en segundo plano las filas pendientes en RabbitMQ
+   (exchange `happymeal.events`). El orden no está garantizado: el consumidor se guía por
+   la `version` del mensaje.
 3. Cada servicio consumidor tiene su cola, `<servicio>.recipe-changed`, y su cola de
    fallidos, `<servicio>.recipe-changed.failed`.
 
@@ -48,12 +50,13 @@ Un consumidor que no puede procesar un mensaje lo reintenta 5 veces, con esperas
 2. Abrir la cola y desplegar **Get messages**. Dejar **Ack Mode** en
    `Nack message requeue true` (el mensaje se queda en la cola), indicar cuántos en
    **Messages** y pulsar **Get Message(s)**. No elegir `Automatic ack`: lo borraría.
-3. Anotar `message_id`. El contenido lleva `recipeId`, `name` y `version`.
+3. Anotar `message_id` y `correlation_id`. El contenido lleva `recipeId`, `name` y
+   `version`.
 
 El mensaje no guarda el motivo del fallo. Está en los registros del servicio consumidor:
 
 ```bash
-sudo docker logs <contenedor del consumidor> 2>&1 | grep <message_id>
+sudo docker logs <contenedor del consumidor> 2>&1 | grep -A 20 '<message_id>'
 ```
 
 ### Devolverlo a su cola
@@ -77,29 +80,29 @@ actual.
 
 ## Mensajes del outbox
 
-Estas consultas se ejecutan en el servidor, como root. La opción
-`default_transaction_read_only=on` abre la sesión en solo lectura.
+El outbox solo guarda mensajes que salen de la API. Estas consultas se ejecutan en el
+servidor, como root. La opción `default_transaction_read_only=on` abre la sesión en solo
+lectura.
 
 | Estado | En la tabla | Qué significa |
 |---|---|---|
-| Enviado | `ProcessedOn` con fecha y `DeadLetteredOn` vacío | Nada que hacer. |
-| Pendiente | `ProcessedOn` vacío | Se enviará solo. Con `Attempts` 0 y un `Error` de conexión, RabbitMQ no está disponible: se reintenta cada minuto, sin límite. Con `Error` vacío todavía no se ha intentado. Con `Attempts` de 1 a 4 hay otro fallo, que se reintenta. |
-| Apartado | `DeadLetteredOn` con fecha | **No se reintenta.** O nunca podrá enviarse (demasiado grande o receta inexistente) o agotó los 5 intentos. El motivo está en `Error`. |
+| Enviado | `ProcessedOn` con fecha y `DeadLetteredOn` vacío | RabbitMQ lo confirmó. Nada que hacer. |
+| Pendiente | `ProcessedOn` vacío | Se enviará solo. |
+| Apartado | `DeadLetteredOn` con fecha (`ProcessedOn` también) | **No se reintenta.** El motivo está en `Error`. |
 
-Mensajes apartados (los 50 más recientes):
+Las filas con `SchemaVersion` 0 son eventos de dominio guardados por una API anterior a la
+historia 48. No son mensajes y no se publican en RabbitMQ, tampoco las que figuran como
+enviadas (se entregaron dentro de la propia API).
 
-```bash
-docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on' happymeal-postgres \
-  psql -U happymeal -d happymeal -v ON_ERROR_STOP=1 -x <<'SQL'
-SELECT "Id", "Type", "Payload", "OccurredOn", "DeadLetteredOn", "Attempts", "Error", "CorrelationId"
-FROM "Happymeal"."OutboxMessages"
-WHERE "DeadLetteredOn" IS NOT NULL
-ORDER BY "DeadLetteredOn" DESC
-LIMIT 50;
-SQL
-```
+### Pendientes
 
-Mensajes pendientes: cuántos hay y los 50 más antiguos.
+| En la fila | Qué pasa |
+|---|---|
+| `Error` vacío | Todavía no se ha intentado publicar. Con RabbitMQ caído solo se intenta uno de cada tanda (hasta 20), así que muchos pendientes siguen sin `Error`, aunque ya tengan `ClaimedAt`. |
+| `Error` con texto y `Attempts` 0 | Fallo temporal: RabbitMQ no está disponible o no confirma en 10 segundos, o la mensajería no está configurada (`Messaging is not configured.`). Se reintenta aproximadamente cada minuto, sin límite y sin gastar intentos. |
+| `Attempts` de 1 a 4 | Error inesperado al publicar. Se reintenta al cabo de un minuto; al quinto intento queda apartado. |
+
+Cuántos hay y los 50 más antiguos:
 
 ```bash
 docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on' happymeal-postgres \
@@ -108,7 +111,8 @@ SELECT count(*) AS pendientes, min("OccurredOn") AS desde
 FROM "Happymeal"."OutboxMessages"
 WHERE "ProcessedOn" IS NULL;
 
-SELECT "Id", "Type", "Payload", "OccurredOn", "ClaimedAt", "Attempts", "Error"
+SELECT "Id", "Type", "SchemaVersion", "OccurredOn", "ClaimedAt", "Attempts", "Error",
+       "CorrelationId", "Payload"
 FROM "Happymeal"."OutboxMessages"
 WHERE "ProcessedOn" IS NULL
 ORDER BY "OccurredOn"
@@ -116,15 +120,41 @@ LIMIT 50;
 SQL
 ```
 
-Un apartado no se vuelve a poner en cola ni hay que editar la tabla: corregir la causa y
-[reenviar las recetas](#reenviar-las-recetas), que publica su estado actual. La fila
-apartada permanece como registro.
-
 Si los pendientes no bajan, comprobar [RabbitMQ](README.md#comprobar-rabbitmq), que la
 contraseña de `runtime.env` sea la usada al crear el volumen, y en la pestaña **Overview**
 del panel que no haya una alarma de memoria (RabbitMQ retiene entonces las publicaciones).
 Los registros de la API dicen por qué: `sudo docker logs --tail 100 happymeal-api-1`. Al
 volver RabbitMQ, los pendientes pueden tardar alrededor de un minuto en empezar a salir.
+
+### Apartados
+
+Los 50 más recientes:
+
+```bash
+docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on' happymeal-postgres \
+  psql -U happymeal -d happymeal -v ON_ERROR_STOP=1 -x <<'SQL'
+SELECT "Id", "Type", "SchemaVersion", "OccurredOn", "DeadLetteredOn", "Attempts", "Error",
+       "CorrelationId", "Payload"
+FROM "Happymeal"."OutboxMessages"
+WHERE "DeadLetteredOn" IS NOT NULL
+ORDER BY "DeadLetteredOn" DESC
+LIMIT 50;
+SQL
+```
+
+| `Error` | Qué es y qué hacer |
+|---|---|
+| `Closed by migration: it holds a domain event, which the outbox no longer delivers.` | Evento de dominio que una API anterior dejó pendiente; la migración de la historia 48 lo cerró así. Es esperable y la fila no se toca. Si algún consumidor necesita ese cambio, [reenviar las recetas](#reenviar-las-recetas). |
+| `The body of message … has … bytes and the limit is 16777216.` | La receta no cabe en un mensaje (16 MiB). Se aparta al primer intento. Hay que reducirla antes de reenviar o volverá a quedar apartada. |
+| `The row is not an integration event.` | Fila que quedó pendiente con `SchemaVersion` 0: no se publica. Reenviar las recetas. |
+| Cualquier otro, con `Attempts` 5 | Cinco errores inesperados. Corregir la causa y reenviar las recetas. |
+
+Una fila apartada con `SchemaVersion` 0 y otro motivo es un evento de dominio que la API
+anterior ya había apartado; no hay nada que publicar.
+
+Un apartado no se vuelve a poner en cola ni hay que editar la tabla: corregir la causa y
+[reenviar las recetas](#reenviar-las-recetas), que publica su estado actual. La fila
+apartada permanece como registro.
 
 ## Reenviar las recetas
 
@@ -156,12 +186,71 @@ env -i PATH="$PATH" HOME=/root HAPPYMEAL_TAG="sha-$sha" \
 )
 ```
 
-Debe mostrar `Queued N recipe(s) to be sent again.` y terminar. El aviso
-`Cannot load library libgssapi_krb5.so.2` no impide el reenvío. Después, la
-consulta de [pendientes](#mensajes-del-outbox) debe llegar a 0.
+Debe mostrar `Queued N recipe(s) to be sent again (correlation <id>).` y terminar. El
+aviso `Cannot load library libgssapi_krb5.so.2` no impide el reenvío. Anotar `N` y el
+`<id>`: todos los mensajes de esa ejecución lo llevan.
+
+Después, comprobar el resultado con ese id (repetir hasta que `pendientes` sea 0):
+
+```bash
+cid='<id que mostró el reenvío>'
+docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on' happymeal-postgres \
+  psql -U happymeal -d happymeal -v ON_ERROR_STOP=1 -v cid="$cid" <<'SQL'
+SELECT count(*) AS total,
+       count(*) FILTER (WHERE "ProcessedOn" IS NULL) AS pendientes,
+       count(*) FILTER (WHERE "DeadLetteredOn" IS NOT NULL) AS apartados
+FROM "Happymeal"."OutboxMessages"
+WHERE "CorrelationId" = :'cid';
+SQL
+```
+
+El reenvío está publicado cuando `total` es `N`, `pendientes` es 0 **y `apartados` es 0**.
+Que no queden pendientes no basta: un mensaje apartado cuenta como procesado y no ha
+salido. Si hay apartados, ver [su motivo](#apartados). Por último, en el panel, comprobar
+que la cola del consumidor llega a 0 y que no hay mensajes nuevos en su cola `.failed`.
 
 La versión desplegada debe incluir la historia 48. Una API anterior no conoce
 `resend-recipes` y arrancaría una segunda API que no termina: interrumpirla con `Ctrl+C`.
+
+## Seguir una acción por su id de correlación
+
+El id de correlación une lo que provoca una misma acción: cada petición HTTP a la API tiene
+uno propio, y también cada ejecución del reenvío. Pasa a la fila del outbox
+(`CorrelationId`) y al mensaje (`correlation_id`), y un consumidor lo hereda al procesarlo.
+La API no lo recibe ni lo devuelve en la respuesta HTTP.
+
+El id se obtiene de la salida del [reenvío](#reenviar-las-recetas), de las consultas del
+outbox, de la propiedad `correlation_id` de un mensaje en el panel o, a partir del cambio
+de una receta, de esta consulta (como root; el id de la receta es el final de su dirección
+en la web):
+
+```bash
+receta='<id de la receta>'
+docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on' happymeal-postgres \
+  psql -U happymeal -d happymeal -v ON_ERROR_STOP=1 -v receta="$receta" <<'SQL'
+SELECT "OccurredOn", "Payload"::json->>'version' AS version,
+       "Payload"::json->>'status' AS status, "ProcessedOn", "DeadLetteredOn",
+       "Id", "CorrelationId"
+FROM "Happymeal"."OutboxMessages"
+WHERE "SchemaVersion" > 0 AND "Payload"::json->>'recipeId' = :'receta'
+ORDER BY "OccurredOn" DESC
+LIMIT 20;
+SQL
+```
+
+Con el id, buscar en los registros de la API y de cada consumidor:
+
+```bash
+cid='<id de correlación>'
+sudo docker logs happymeal-api-1 2>&1 | grep -B 1 -A 2 "$cid"
+sudo docker logs <contenedor del consumidor> 2>&1 | grep -B 1 -A 2 "$cid"
+```
+
+Cada entrada ocupa varias líneas: nivel y origen, una línea con `=> CorrelationId:<id>` y
+el mensaje. Por eso `grep` necesita las líneas de alrededor; para ver una excepción
+completa, aumentar `-A`. Los registros empiezan de nuevo cuando se recrea el contenedor
+(por ejemplo, al desplegar otra versión), y los del reenvío salen solo en la terminal que
+lo ejecutó; su publicación sí queda en los de la API.
 
 ## Ensayo: mover un mensaje desde una cola de fallidos
 

@@ -28,6 +28,12 @@ reach the menu planner, left open for #38. Step 11 needs description and steps, 
 does not carry; that is decided when it is refined. Story 48 implements RabbitMQ in the
 deployment and the messaging library; it does not include the `MenuPlanning` skeleton or the
 per-service images of step 5, and no consumer is deployed yet.
+Integration event types end in `IntegrationEvent` and implement `IIntegrationEvent`: where this
+roadmap says `RecipeChanged`, the type is `RecipeChangedIntegrationEvent` and the message type is
+`recipe.changed`. Domain events stay inside their service and its transaction: their handlers run
+before the save and never save, and one of them adds the integration event to the outbox. The
+outbox holds only integration events and is part of `Happymeal.Messaging`, so the baseline
+statement that `OutboxDispatcher` sends domain events to in-process handlers no longer holds.
 
 **Update 2026-12-04 ([#37](../37/README.md)).** Delivery B is deployed. The recognizer was built
 directly as a rule-based Rust service, with no .NET baseline, so step 4 and step 12 of the
