@@ -16,6 +16,7 @@ check decides that the deployment worked. See `Happymeal-BE/deploy/README.md`.
 | 2 | Port 15672 free on the server | Homelab | Administrator | Before merge into `develop` | `ss -ltn` shows nothing on 15672 |
 | 3 | Reinstall `compose.testing.yml` and `happymeal-deploy` with `install.sh` from the story branch, after the role pull requests are merged into it. The new Compose file passes `Messaging__Host`, `Messaging__Username` and `Messaging__Password` to the API | Homelab | Administrator | Before merge into `develop` | `install.sh` ends with `Installed.` |
 | 4 | Migration that adds the recipe change counter; keeps all data | Database | CI (deployment) | On merge | Deployment healthy, recipes intact |
+| 4b | Migration `StoreIntegrationEventsInOutbox`: adds the schema version column and closes pending domain event rows, which are never published. There is no real data yet; `resend-recipes` gives a consumer every recipe | Database | CI (deployment) | On merge | Deployment healthy; closed rows show a reason in `Error` |
 | 5 | `rabbitmq` container running and healthy, with its volume | Homelab | CI (deployment) | After merge | `docker compose ps` on the server |
 | 6 | Panel reachable only through an SSH tunnel; no new port from the internet | Homelab | User | After merge | Tunnel opens the panel; ports 5672 and 15672 do not answer from outside |
 | 7 | The server can pull `rabbitmq:4.4.1-management-alpine` from Docker Hub | Homelab | CI (deployment) | On merge | Container running |
