@@ -1,0 +1,127 @@
+# ADR 0003 · Reliable messaging over RabbitMQ
+
+- **Date:** 2026-12-07
+- **Status:** Accepted. Implemented in the repository; not yet verified in `testing`.
+- **Story:** [48](../stories/48/README.md)
+- **Operating guide (Spanish):** [Happymeal-BE/deploy/messaging.md](../../Happymeal-BE/deploy/messaging.md)
+
+## Context
+
+Menu planning and the shopping list will be separate services that need to know the recipes.
+The recipe book already stores a domain event in an outbox, in the same transaction as the
+data, but the events never left the API. The services need a way to exchange information that
+survives outages and failures without putting the recipe book or its data at risk.
+
+It runs in the homelab (2 cores, 8 GB RAM). No consumer is deployed yet.
+
+## Options considered
+
+| Topic | Chosen | Discarded, and why |
+| --- | --- | --- |
+| Library | Own `Happymeal.Messaging` over `RabbitMQ.Client`, contracts in `Happymeal.Contracts` | MassTransit or Wolverine: rejected for now |
+| Message content | A trimmed recipe state | A notification with id and version plus an internal endpoint (the roadmap): needs accesses nobody would use yet. The full recipe: size is not bounded |
+| Message size | One recipe per message, never truncated | Grouping or truncating: in another project of the owner, grouped messages grew until they were cut off |
+| Ordering | A per-recipe change counter | The recipe `Version` (does not change on edits) or the date |
+| Initial load | A command that sends every recipe again | A list endpoint: one more access to protect |
+| Failed messages | The RabbitMQ panel, through an SSH tunnel | Own commands to list and retry |
+| Backups | None for RabbitMQ | Backing up its volume: it only holds copies of data that is in PostgreSQL |
+
+## Decisions
+
+### Publishing
+
+- The outbox of the API publishes the **current** state of the recipe, read in one repeatable
+  read transaction. Two changes in a row can publish the same state twice. Publication order is
+  not preserved: messages never tried go first.
+- The publisher sends persistent messages, one at a time, and waits at most 10 seconds for the
+  broker confirmation.
+- A **temporary** failure (no broker, no confirmation, messaging not configured) uses no
+  attempt: the message stays pending and is retried after `Outbox:ClaimTimeout` (1 minute),
+  with no limit.
+- A message that **can never be sent** (body over 16 MiB, or the recipe no longer exists) is
+  set aside on the first try with the reason. Any other failure is set aside after 5 attempts.
+- A message that no queue is bound to is accepted and discarded by the broker.
+
+### Consuming
+
+- A queue per consumer, one message at a time, manual acknowledgement.
+- The consumer records each processed message in its own PostgreSQL (**inbox**, table
+  `InboxMessages`, keyed on message id and queue) in the same transaction as its effect, because
+  RabbitMQ can deliver a message more than once. Effects outside that database are not covered.
+- A failing message is retried 5 times, after 2, 4, 8, 16 and 32 seconds, and then moved to the
+  failed-message queue. A message moved back to its queue gets all the retries again.
+- `Messaging:RetryBaseDelay` (default 2 seconds) must be between 0 and 20 seconds, or a
+  consuming host does not start.
+- The connection is opened again by itself when it is lost.
+- No sagas, request-response or scheduled messages.
+
+### Resending
+
+`resend-recipes`, an argument of the API image, adds one outbox message per recipe, hidden ones
+included, and exits without starting the web server. It changes no recipe. The running API
+publishes the messages. It is run after the consumer has started.
+
+### Deployment
+
+- RabbitMQ runs as the `rabbitmq` container, with a volume, a fixed host name and a 512 MB
+  limit. The broker is told that limit, so it holds publishers back instead of being killed.
+- The messaging port is not published on the server. The panel is published on `127.0.0.1` only,
+  with the shovel plugins, which let it move messages between queues.
+- The API does not depend on it. Without a broker or without `Messaging:Host` it starts, passes
+  `/health` and keeps the changes in the outbox. A RabbitMQ failure leaves the API deployed.
+- The user `happymeal` takes its password from `RABBITMQ_PASSWORD`, only when the volume is
+  empty.
+
+## Contract
+
+Changing it needs the owner's agreement. Fields are only added.
+
+### Topology and properties
+
+| Element | Value |
+| --- | --- |
+| Exchange | `happymeal.events`, `topic`, durable |
+| Routing key | `recipe.changed` |
+| Consumer queue | `<service>.recipe-changed`, durable, one per consumer |
+| Failed-message queue | `<queue>.failed`, durable |
+| `message_id` | Id of the outbox message |
+| `type` | `recipe.changed` |
+| `correlation_id` | Correlation id of the outbox message |
+| `content_type` | `application/json` |
+| `delivery_mode` | Persistent |
+| Header `schema-version` | `1` |
+
+### Body (JSON, camelCase)
+
+| Field | Type | Meaning |
+| --- | --- | --- |
+| `recipeId` | uuid | |
+| `householdId` | uuid | |
+| `version` | integer | Change counter of the recipe. Grows with every change. Not `Recipe.Version` |
+| `status` | string | `draft`, `published` or `hidden` (deleted) |
+| `name` | string | |
+| `servings` | integer or `null` | |
+| `tags` | string[] | |
+| `ingredients` | object[] | `position`, `name`, `quantity` (number or `null`), `unit` (unit code or `null`), `remark` (string or `null`) |
+
+There are no steps and no description.
+
+### Consumer rule
+
+Ignore only a message whose `version` is **strictly lower** than the one applied. Applying the
+same version again is harmless, so a resend also repairs damaged data. Each consumer applies
+this rule in its handler; the library does not.
+
+## Consequences and limits
+
+- A consumer processes a message without calling the API. If a service needs steps or
+  description, its frontend reads them with the user session.
+- A consumer receives nothing published before its queue existed: it needs a resend.
+- A failing message holds its queue for about a minute. A consumer database outage longer than
+  that sends messages to the failed-message queue, to be moved back by hand.
+- Nothing warns about failed or set-aside messages: the owner has to look.
+- Losing the RabbitMQ volume loses its queues, failed messages included. A resend rebuilds the
+  current state of the recipes.
+- No consumer is deployed: reception is shown by integration tests.
+- The manual `docker-compose.prod.yml` does not include RabbitMQ: changes stay in the outbox in
+  a deployment made with it.

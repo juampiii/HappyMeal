@@ -82,7 +82,8 @@ ejecución programada. Instalación, fallos y restauración están en
 
 **RabbitMQ (historia 48), pendiente en el servidor.** Antes de fusionar la historia en
 `develop` hay que añadir `RABBITMQ_PASSWORD` a `runtime.env` y reinstalar con `install.sh`.
-Ver [RabbitMQ](#rabbitmq).
+Ver [RabbitMQ](#rabbitmq). El panel, los mensajes fallidos, el outbox y el reenvío de
+recetas están en [messaging.md](messaging.md).
 
 Las secciones siguientes explican cómo reproducir y mantener la instalación.
 
@@ -974,7 +975,8 @@ antes de ejecutar la orden. Salir con `\q`.
 Desde la historia 48, `compose.testing.yml` incluye el servicio `rabbitmq`: imagen
 `rabbitmq:4.4.1-management-alpine`, contenedor `happymeal-rabbitmq-1`, límite de memoria de
 512 MB, reinicio `unless-stopped`, nombre de host fijo y volumen
-`happymeal-rabbitmq-data`. El puerto de mensajería (5672) no se publica: la API lo usa por la
+`happymeal-rabbitmq-data` (en Docker, `happymeal_happymeal-rabbitmq-data`, con el prefijo del
+proyecto). El puerto de mensajería (5672) no se publica: la API lo usa por la
 red de Compose. Solo se publica el panel, en `127.0.0.1:15672` del servidor. Ni `api` ni
 `web` dependen de él: sin RabbitMQ la aplicación sigue funcionando y los cambios de recetas
 quedan pendientes en el outbox.
@@ -1038,21 +1040,13 @@ despliegue sigue usando el script y el Compose anteriores y no arranca RabbitMQ.
 RabbitMQ crea el usuario y la contraseña **solo con el volumen vacío**. Cambiar después
 `RABBITMQ_PASSWORD` en `runtime.env` no cambia la contraseña del broker.
 
-### Abrir el panel
+### Operar la mensajería
 
-El panel solo escucha en el propio servidor. Se llega con un túnel SSH desde la **cuenta de
-administrador**; la cuenta `happymeal-deploy` tiene el reenvío desactivado. Desde
-**PowerShell en el ordenador**, dejando la ventana abierta mientras se usa:
-
-```powershell
-ssh -N -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" -L 15673:127.0.0.1:15672 <usuario>@<ip-lan>
-```
-
-Abrir `http://127.0.0.1:15673` (se usa el 15673 en el ordenador para no chocar con el
-RabbitMQ local de desarrollo) y entrar con el usuario `happymeal` y la contraseña de
-`RABBITMQ_PASSWORD`, que el administrador consulta con
-`sudo grep '^RABBITMQ_PASSWORD=' /etc/happymeal/runtime.env`. No copiarla al repositorio ni
-al chat. Cerrar el túnel con `Ctrl+C`.
+Ver [messaging.md](messaging.md): [abrir el panel](messaging.md#abrir-el-panel) con un túnel
+SSH, [mensajes fallidos](messaging.md#mensajes-fallidos),
+[mensajes del outbox](messaging.md#mensajes-del-outbox),
+[reenviar las recetas](messaging.md#reenviar-las-recetas) y el
+[ensayo con colas de prueba](messaging.md#ensayo-mover-un-mensaje-desde-una-cola-de-fallidos).
 
 ### Comprobar RabbitMQ
 
@@ -1075,7 +1069,8 @@ commit to retry`, con una de estas causas:
 | `rabbitmq did not become healthy` | El contenedor nuevo, sin estar sano. | `docker logs --tail 50 happymeal-rabbitmq-1` y `docker inspect -f '{{.State.OOMKilled}}' happymeal-rabbitmq-1` (límite de memoria). |
 
 Corregir la causa y usar **Re-run all jobs** de la misma ejecución. No hay `needs-recovery`
-que borrar. No borrar el volumen `happymeal-rabbitmq-data`: contiene los mensajes pendientes.
+que borrar. No borrar el volumen `happymeal_happymeal-rabbitmq-data`: contiene los mensajes
+pendientes.
 
 ## Estado, copias y recuperación
 
