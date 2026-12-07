@@ -63,7 +63,20 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
 
     public async Task ResetDatabaseAsync()
     {
-        await _respawner.ResetAsync(_respawnConnection);
+        // The outbox dispatcher keeps running and reads recipes in a transaction, so the truncate can deadlock
+        // with it. PostgreSQL then cancels one of the two and the reset has to be run again.
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                await _respawner.ResetAsync(_respawnConnection);
+                break;
+            }
+            catch (PostgresException exception) when (
+                exception.SqlState == PostgresErrorCodes.DeadlockDetected && attempt < 5)
+            {
+            }
+        }
 
         // Keeps the household inserted by the migration and removes the ones added by a test.
         await using var command = _respawnConnection.CreateCommand();
