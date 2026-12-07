@@ -18,7 +18,8 @@ De la épica [33](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/33):
 - La hoja de ruta opta por servicios separados para recetas y hogar, planificación de
   menús y lista de la compra, integrados mediante RabbitMQ. El despliegue y la mensajería
   fiable son trabajo habilitador que se planifica aparte de esas capacidades.
-- Los dos miembros del hogar ya usan el recetario, así que contiene datos reales.
+
+El recetario contiene ahora mismo solo datos de prueba (confirmado por el propietario).
 
 Esta historia prepara esa integración antes de que exista el primer servicio adicional.
 
@@ -37,9 +38,10 @@ Esta historia prepara esa integración antes de que exista el primer servicio ad
   ninguno, una entrega repetida no tiene efecto adicional y no hay plazo máximo.
 - Un cambio que no se puede procesar se aparta y se conserva sin bloquear a los demás.
   El propietario puede localizarlo y reintentarlo siguiendo un procedimiento documentado.
-- Un servicio consumidor que se añada más adelante recibe todas las recetas existentes,
-  incluidas las guardadas antes de este despliegue.
-- Los miembros del hogar no notan ningún cambio.
+- Solo si no añade demasiada complejidad a esta primera versión: un servicio consumidor
+  que se añada más adelante recibe todas las recetas existentes, incluidas las guardadas
+  antes de este despliegue.
+- Los miembros del hogar no notan ningún cambio en el funcionamiento de la aplicación.
 
 ## Criterios de aceptación
 
@@ -66,10 +68,10 @@ despliega ningún servicio consumidor.
 ### Casos límite
 
 - Dado un cambio ya recibido, cuando se entrega de nuevo, entonces no cambia nada más.
-- Dadas las recetas guardadas con anterioridad, cuando se añada más adelante un servicio
-  consumidor, entonces las recibe todas.
+- Solo si se incluye esa regla: dadas las recetas guardadas con anterioridad, cuando se
+  añada más adelante un servicio consumidor, entonces las recibe todas.
 - Dada la aplicación en uso, cuando se despliega esta historia, entonces no se pierden
-  datos y los miembros no tienen que volver a iniciar sesión.
+  datos.
 - Dado el despliegue, entonces no queda nada nuevo accesible desde internet y cualquier
   dato nuevo del hogar se incluye en los backups programados.
 
@@ -90,7 +92,10 @@ despliega ningún servicio consumidor.
 - El intercambio se comprueba con tests de integración; no hace falta una comprobación
   manual documentada de las recetas recibidas.
 - El propietario quiere una librería de mensajería común reutilizada por los servicios.
-- Es aceptable una interrupción corta durante el despliegue.
+- Es aceptable una interrupción corta durante el despliegue, y también tener que volver a
+  iniciar sesión.
+- Enviar las recetas existentes a un consumidor posterior es opcional: se deja fuera si
+  añade demasiada complejidad.
 
 ## Propuestas pendientes
 
@@ -98,7 +103,9 @@ Ninguna.
 
 ## Preguntas abiertas
 
-Ninguna.
+- ¿Añade demasiada complejidad enviar las recetas existentes a un consumidor posterior?
+  No bloquea: la planificación técnica lo responde y acuerda con el propietario si se
+  incluye.
 
 ## Dependencias
 

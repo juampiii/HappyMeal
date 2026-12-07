@@ -18,7 +18,8 @@ From the parent epic [33](https://dev.azure.com/juampidev/HappyMeal/_workitems/e
 - The roadmap chooses separate services for recipes and household, menu planning and
   shopping list, integrated through RabbitMQ. Deployment and reliable messaging are
   enabling work planned separately from those capabilities.
-- Both household members already use the recipe book, so it holds real household data.
+
+The recipe book currently holds only test data (confirmed by the owner).
 
 This story prepares that integration before the first additional service exists.
 
@@ -35,9 +36,9 @@ This story prepares that integration before the first additional service exists.
   has no additional effect and there is no maximum delay.
 - A change that cannot be processed is set aside and kept without blocking the others.
   The owner can find it and retry it by following a documented procedure.
-- A consuming service added later receives all existing recipes, including the ones saved
-  before this deployment.
-- Household members notice no change.
+- Only if it does not add much complexity to this first version: a consuming service added
+  later receives all existing recipes, including the ones saved before this deployment.
+- Household members notice no change in how the application works.
 
 ## Acceptance criteria
 
@@ -61,10 +62,9 @@ is deployed yet.
 ### Edge cases
 
 - Given a change already received, when it is delivered again, then nothing else changes.
-- Given recipes saved before, when a consuming service is added later, then it receives
-  all of them.
-- Given the application in use, when this is deployed, then no data is lost and members
-  do not have to sign in again.
+- Only if that rule is included: given recipes saved before, when a consuming service is
+  added later, then it receives all of them.
+- Given the application in use, when this is deployed, then no data is lost.
 - Given the deployment, then nothing new is reachable from the internet and any new
   household data is included in the scheduled backups.
 
@@ -84,7 +84,9 @@ is deployed yet.
 - The exchange is checked with integration tests; no documented manual check of the
   received recipes is needed.
 - The owner wants a common messaging library reused by the services.
-- A short interruption while deploying is acceptable.
+- A short interruption while deploying is acceptable, and so is having to sign in again.
+- Sending the existing recipes to a later consumer is optional: it is left out if it adds
+  much complexity.
 
 ## Pending proposals
 
@@ -92,7 +94,8 @@ None.
 
 ## Open questions
 
-None.
+- Does sending the existing recipes to a later consumer add much complexity? Does not
+  block: technical planning answers it and agrees with the owner whether to include it.
 
 ## Dependencies
 
