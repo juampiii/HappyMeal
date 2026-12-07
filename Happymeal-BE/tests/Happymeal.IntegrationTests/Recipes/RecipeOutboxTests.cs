@@ -19,15 +19,15 @@ public class RecipeOutboxTests(HappymealApiFactory factory) : TestBase(factory)
     private Task<List<OutboxMessage>> GetOutboxMessagesAsync()
         => QueryAsync(db => db.OutboxMessages.AsNoTracking().ToListAsync(CancellationToken));
 
-    private async Task<List<OutboxMessage>> WaitForAllProcessedAsync(TimeSpan? timeout = null)
+    private async Task<OutboxMessage> WaitForMessageAsync(Func<OutboxMessage, bool> isDone)
     {
-        var deadline = DateTime.UtcNow + (timeout ?? TimeSpan.FromSeconds(15));
+        var deadline = DateTime.UtcNow + TimeSpan.FromSeconds(15);
         while (true)
         {
-            var messages = await GetOutboxMessagesAsync();
-            if (messages.All(m => m.ProcessedOn is not null) || DateTime.UtcNow >= deadline)
+            var message = (await GetOutboxMessagesAsync()).Single();
+            if (isDone(message) || DateTime.UtcNow >= deadline)
             {
-                return messages;
+                return message;
             }
 
             await Task.Delay(TimeSpan.FromMilliseconds(250), CancellationToken);
@@ -61,19 +61,39 @@ public class RecipeOutboxTests(HappymealApiFactory factory) : TestBase(factory)
     }
 
     [Fact]
-    public async Task CreateAsync_WhenRequestIsValid_ShouldDeliverMessageWithoutDeadLettering()
+    public async Task CreateAsync_WhenMessagingIsNotConfigured_ShouldKeepTheMessagePendingWithoutUsingAttempts()
     {
-        // Arrange
-        await Client.PostAsJsonAsync(RecipesRoute, new CreateRecipeRequestDto(null, "Burger", null), CancellationToken);
-
         // Act
-        var messages = await WaitForAllProcessedAsync();
+        var response = await Client.PostAsJsonAsync(
+            RecipesRoute, new CreateRecipeRequestDto(null, "Burger", null), CancellationToken);
+        var message = await WaitForMessageAsync(m => m.Error is not null);
+        var health = await Client.GetAsync("health", CancellationToken);
 
         // Assert
-        var message = messages.Should().ContainSingle().Subject;
-        message.ProcessedOn.Should().NotBeNull();
-        message.DeadLetteredOn.Should().BeNull();
+        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        health.StatusCode.Should().Be(HttpStatusCode.OK);
+        message.Error.Should().Contain("Messaging is not configured.");
         message.Attempts.Should().Be(0);
+        message.ProcessedOn.Should().BeNull();
+        message.DeadLetteredOn.Should().BeNull();
+    }
+
+    [Fact]
+    public async Task Dispatch_WhenAMessageCanNeverBeSent_ShouldSetItAsideAndRecordWhy()
+    {
+        // Arrange
+        var recipeId = Guid.CreateVersion7();
+        var orphan = OutboxMessage.Create(new RecipeUpdatedDomainEvent(recipeId, "Burger"), DateTimeOffset.UtcNow);
+
+        // Act
+        await SeedAsync(db => db.OutboxMessages.AddAsync(orphan, CancellationToken).AsTask());
+        var message = await WaitForMessageAsync(m => m.DeadLetteredOn is not null);
+
+        // Assert
+        message.DeadLetteredOn.Should().NotBeNull();
+        message.ProcessedOn.Should().NotBeNull();
+        message.Attempts.Should().Be(1);
+        message.Error.Should().Contain($"Recipe {recipeId} was not found.");
     }
 
     [Fact]

@@ -53,9 +53,21 @@ internal sealed class OutboxDispatcher(
         var dbContext = batchScope.ServiceProvider.GetRequiredService<HappymealDbContext>();
 
         var claimed = await ClaimBatchAsync(dbContext, cancellationToken);
+        var unavailableTypes = new HashSet<string>(StringComparer.Ordinal);
         foreach (var message in claimed)
         {
-            await ProcessMessageAsync(dbContext, message, cancellationToken);
+            // What was unavailable for this type would most likely fail again, maybe only after a timeout
+            // that holds up the rest. The claim already postpones the message.
+            if (unavailableTypes.Contains(message.Type))
+            {
+                continue;
+            }
+
+            var isUnavailable = await ProcessMessageAsync(dbContext, message, cancellationToken);
+            if (isUnavailable)
+            {
+                unavailableTypes.Add(message.Type);
+            }
         }
     }
 
@@ -67,6 +79,7 @@ internal sealed class OutboxDispatcher(
         var claimCutoff = now - _options.ClaimTimeout;
 
         // SKIP LOCKED skips rows another instance already holds, so two workers never get the same message.
+        // Messages never claimed go first, so a long backlog of waiting ones does not hold back new work.
         var claimed = await dbContext.OutboxMessages
             .FromSqlInterpolated($"""
                                   UPDATE "Happymeal"."OutboxMessages" AS m
@@ -77,7 +90,7 @@ internal sealed class OutboxDispatcher(
                                       WHERE "ProcessedOn" IS NULL
                                         AND "Attempts" < {_options.MaxAttempts}
                                         AND ("ClaimedAt" IS NULL OR "ClaimedAt" < {claimCutoff})
-                                      ORDER BY "OccurredOn", "Id"
+                                      ORDER BY "ClaimedAt" NULLS FIRST, "OccurredOn", "Id"
                                       LIMIT {_options.BatchSize}
                                       FOR UPDATE SKIP LOCKED
                                   )
@@ -90,14 +103,15 @@ internal sealed class OutboxDispatcher(
         return claimed.OrderBy(m => m.OccurredOn).ThenBy(m => m.Id).ToList();
     }
 
-    private async Task ProcessMessageAsync(
+    /// <summary>Returns true when the message waits because something it depends on is unavailable.</summary>
+    private async Task<bool> ProcessMessageAsync(
         HappymealDbContext dbContext, OutboxMessage message, CancellationToken cancellationToken)
     {
         var eventType = typeof(DomainEvent).Assembly.GetType(message.Type);
         if (eventType is null)
         {
             await RecordFailureAsync(dbContext, message, $"Unknown event type '{message.Type}'.", cancellationToken);
-            return;
+            return false;
         }
 
         if (catalog.GetHandlerTypes(eventType).Count == 0)
@@ -105,28 +119,68 @@ internal sealed class OutboxDispatcher(
             logger.LogDebug("Outbox message {MessageId} of type {Type} has no subscribers.", message.Id, message.Type);
             message.MarkProcessed(timeProvider.GetUtcNow());
             await dbContext.SaveChangesAsync(cancellationToken);
-            return;
+            return false;
         }
 
         var deserializeResult = OutboxSerializer.Deserialize(message.Payload, eventType);
         if (deserializeResult.IsFailure)
         {
             await RecordFailureAsync(dbContext, message, deserializeResult.Error!.Message, cancellationToken);
-            return;
+            return false;
         }
 
         await using var scope = scopeFactory.CreateAsyncScope();
+        scope.ServiceProvider.GetRequiredService<OutboxDelivery>().MessageId = message.Id;
         var dispatcher = scope.ServiceProvider.GetRequiredService<IDomainEventDispatcher>();
 
         var result = await DispatchAsync(dispatcher, eventType, deserializeResult.Value, message.CorrelationId,
             cancellationToken);
         if (result.IsFailure)
         {
-            await RecordFailureAsync(dbContext, message, result.Error!.Message, cancellationToken);
-            return;
+            var error = result.Error!;
+            if (error.Type == ErrorType.Unavailable)
+            {
+                await PostponeAsync(dbContext, message, error.Message, cancellationToken);
+                return true;
+            }
+
+            if (error.Code == OutboxErrorCodes.Undeliverable)
+            {
+                await SetAsideAsync(dbContext, message, error.Message, cancellationToken);
+                return false;
+            }
+
+            await RecordFailureAsync(dbContext, message, error.Message, cancellationToken);
+            return false;
         }
 
         message.MarkProcessed(timeProvider.GetUtcNow());
+        await dbContext.SaveChangesAsync(cancellationToken);
+        return false;
+    }
+
+    private async Task PostponeAsync(
+        HappymealDbContext dbContext, OutboxMessage message, string error, CancellationToken cancellationToken)
+    {
+        // One poll later than the rest of its batch, so the ones that were not tried come back before it and
+        // a message that keeps failing cannot hold them back.
+        message.Postpone(error, timeProvider.GetUtcNow() + _options.PollInterval);
+        logger.LogWarning(
+            "Outbox message {MessageId} of type {Type} (correlation {CorrelationId}) waits to be delivered: {Error}",
+            message.Id, message.Type, message.CorrelationId, error);
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+    }
+
+    private async Task SetAsideAsync(
+        HappymealDbContext dbContext, OutboxMessage message, string error, CancellationToken cancellationToken)
+    {
+        message.RecordFailure(error);
+        message.MarkDeadLettered(timeProvider.GetUtcNow());
+        logger.LogCritical(
+            "Outbox message {MessageId} of type {Type} (correlation {CorrelationId}) can never be delivered: {Error}",
+            message.Id, message.Type, message.CorrelationId, error);
+
         await dbContext.SaveChangesAsync(cancellationToken);
     }
 
