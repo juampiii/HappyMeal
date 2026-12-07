@@ -26,6 +26,11 @@ the escalation policy. Add a row before acting on the decision.
 | 19 | 2026-12-07 | A resend is a new domain event `RecipeResendRequestedDomainEvent` written to the outbox, with the same `recipe.changed` message; the command does not migrate or seed | It must not touch recipe rows or log false updates | Reuse the updated event | Remove the event and resender after pending rows are processed | Orchestrator |
 | 20 | 2026-12-07 | The publisher reads each recipe in one repeatable read transaction; the test database reset retries on deadlock | Two versions must not mix in one message | A single joined query | Edit `ReadSnapshotAsync`; revert 736bb29 | Orchestrator |
 | 21 | 2026-12-07 | The messaging guide is `deploy/messaging.md`, in Spanish like the other deployment guides; ADR 0003 and the roadmap note are in English and Spanish as their files already are | Keeps the guide next to the documents the owner already uses | English guide | Translate the file | Orchestrator |
+| 22 | 2026-12-07 | Domain events are handled inside the transaction of the change; their handlers never save the context (it throws if they try). Replaces decisions 17 to 20 where they describe domain events in the outbox | The owner's design: the outbox is for what leaves the service | Keep domain events in the outbox | Revert the redesign commits | User |
+| 23 | 2026-12-07 | The outbox stores only integration events, as they were at the time of the change, and moves with its dispatcher to `Happymeal.Messaging` | Every service gets the failure behaviour without building it again | Read the current state when dispatching; keep the outbox in the API | Revert the redesign commits | User |
+| 24 | 2026-12-07 | `IIntegrationEvent` in `Happymeal.Common` declares message type and schema version; `RecipeChanged` is renamed `RecipeChangedIntegrationEvent` | The compiler protects what can be published | Empty marker; free `object` body | Revert the redesign commits | User |
+| 25 | 2026-12-07 | A real correlation id: one per HTTP request, inherited when consuming, one per resend run, through `ICorrelationContext`, and present in the logs. No causation id | Follows one action across services | A new random id per outbox row | Revert the redesign commits | User |
+| 26 | 2026-12-07 | A migration closes the pending domain event rows. Purging old outbox and inbox rows is out of this story | There is no real data yet | Convert pending rows; add purging now | Add purging later | User |
 
 ## Deviations from the plan
 
@@ -35,3 +40,5 @@ as deviations appear.
 
 | Plan step | Planned | Done | Reason |
 | --- | --- | --- | --- |
+| 3 | When dispatching an event, read the current recipe state and publish it | The message is built when the change is saved, in its transaction | Owner's redesign during review of the pull request |
+| 2, 3 | The library covers publishing, consuming and the inbox; the outbox stays in the recipe book | The outbox and its dispatcher are part of the library | Owner's redesign during review of the pull request |
