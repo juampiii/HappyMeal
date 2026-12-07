@@ -1,0 +1,12 @@
+namespace Happymeal.Messaging;
+
+public interface IMessagePublisher
+{
+    /// <summary>
+    /// Publishes a persistent message and waits for the broker confirmation. A message whose confirmation
+    /// was lost may have arrived, so publishing it again can deliver it twice.
+    /// </summary>
+    Task<PublishResult> PublishAsync(
+        OutgoingMessage message,
+        CancellationToken cancellationToken = default);
+}

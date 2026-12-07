@@ -8,6 +8,7 @@ COPY src/Happymeal.Application/Happymeal.Application.csproj src/Happymeal.Applic
 COPY src/Happymeal.Common/Happymeal.Common.csproj src/Happymeal.Common/
 COPY src/Happymeal.Domain/Happymeal.Domain.csproj src/Happymeal.Domain/
 COPY src/Happymeal.Infrastructure/Happymeal.Infrastructure.csproj src/Happymeal.Infrastructure/
+COPY src/Happymeal.Messaging/Happymeal.Messaging.csproj src/Happymeal.Messaging/
 RUN dotnet restore src/Happymeal.API/Happymeal.API.csproj
 
 COPY .editorconfig ./
