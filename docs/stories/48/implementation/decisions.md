@@ -34,6 +34,10 @@ the escalation policy. Add a row before acting on the decision.
 | 27 | 2026-12-07 | `SaveEntitiesAsync` returns `Result<bool>`; a failing handler clears the change tracker; saving while domain events are dispatched throws (not `ExecuteUpdate` or raw SQL) | The caller gets the error without exceptions and nothing half-written is saved | Throw an exception carrying the error | Edit `UnitOfWork` and `HappymealDbContext` | Orchestrator |
 | 28 | 2026-12-07 | The migration closes old pending rows as set aside with a reason, and a row without schema version is set aside | Rows of the previous API must never be published | Only mark them processed | Edit the migration before it is applied | Orchestrator |
 | 29 | 2026-12-07 | `MaxAttempts` applies only to unexpected publishing errors | No handlers run behind the outbox any more | Remove the setting | Edit `OutboxDispatcher` | Orchestrator |
+| 30 | 2026-12-07 | The outbox reads the correlation id through an IOutbox<TDbContext> service, which replaces the AddToOutbox extension | Handlers do not pass the id by hand | Keep the extension with an id argument | Edit Happymeal.Messaging | Orchestrator |
+| 31 | 2026-12-07 | ICorrelationContext is read only, with a new id per scope that only the consumer replaces; the API accepts and returns no correlation header; one Information log line per published or processed message | No HTTP contract change | Honour an incoming header | Add it in CorrelationLogScopeMiddleware | Orchestrator |
+| 32 | 2026-12-07 | Console logging includes scopes in the API, so every log line also shows the request data | Needed to see the correlation id | Put the id only in the message text | Remove IncludeScopes from appsettings.json | Orchestrator |
+| 33 | 2026-12-07 | The messaging guide gives a read-only query that finds the correlation id of a recipe change | The API does not return the id | Explain only the log search | Remove the query from deploy/messaging.md | Orchestrator |
 
 ## Deviations from the plan
 

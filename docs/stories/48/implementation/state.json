@@ -199,13 +199,13 @@
           "acceptance_criteria": [
             "decision 25"
           ],
-          "status": "interrupted",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "dfb4c85",
           "base_sha": "fe24845",
           "review": {
-            "verdict": null,
-            "report": "usage limit hit; work is uncommitted in the be worktree: finish using order and skill references, run the gate, commit, then review"
+            "verdict": "pass",
+            "report": "Full branch review passed at dfb4c85; minors: README outbox and tests text (goes to iac4), dispatcher error log outside the correlation scope (open)"
           }
         }
       ],
@@ -310,13 +310,13 @@
           "acceptance_criteria": [
             "guide, ADR, roadmap"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
-          "base_sha": null,
+          "commit": "ffaca8f",
+          "base_sha": "d993985",
           "review": {
-            "verdict": null,
-            "report": null
+            "verdict": "pass",
+            "report": "Review passed at 2a3acbc; its minor (ADR reason) fixed in ffaca8f"
           }
         }
       ],
@@ -489,6 +489,6 @@
     "docs": null,
     "clean": null
   },
-  "phase": "execute",
+  "phase": "deliver",
   "updated": "2026-12-07"
 }
