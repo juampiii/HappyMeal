@@ -16,5 +16,16 @@ Both reusable skills are maintained in the sibling `ai-tools` repository under
 `skills/planning/` and are available to Codex through the user's `.agents/skills`
 links. Keep project-specific conventions in this repository.
 
+## Documentation
+
+- Wiki: `HappyMeal.wiki` (Azure DevOps), configured in `.workflow/project.json`.
+- ADRs: in `docs/adr/`, with four-digit numbers, and also published in the wiki as a
+  subpage of `Technical-decisions`, which lists them. The repository file is the source.
+- Functional pages: in the wiki, under `Functional`.
+- Operational pages: in the wiki, under `Operations`. `Backups` and `Deployments` stay
+  where they are.
+- Status of a published ADR: `Accepted`
+- Language: English
+
 Backend-specific instructions are in
 [Happymeal-BE/AGENTS.md](Happymeal-BE/AGENTS.md).
