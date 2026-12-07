@@ -8,7 +8,6 @@ public sealed class DomainEventDispatcher(IServiceProvider serviceProvider) : ID
 {
     public async Task<Result> DispatchAsync<TDomainEvent>(
         TDomainEvent domainEvent,
-        Guid correlationId,
         CancellationToken cancellationToken = default)
         where TDomainEvent : IDomainEvent
     {
@@ -16,7 +15,7 @@ public sealed class DomainEventDispatcher(IServiceProvider serviceProvider) : ID
 
         foreach (var handler in handlers)
         {
-            var result = await handler.HandleAsync(domainEvent, correlationId, cancellationToken);
+            var result = await handler.HandleAsync(domainEvent, cancellationToken);
             if (result.IsFailure)
             {
                 // The type and code are kept: they tell the caller whether trying again can work.

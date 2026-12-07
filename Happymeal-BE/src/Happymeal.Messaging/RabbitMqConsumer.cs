@@ -145,11 +145,19 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
         Delivery delivery,
         CancellationToken cancellationToken)
     {
+        // The property as it came: a message whose id cannot be read is still logged with it.
+        using var logScope = logger.BeginCorrelationScope(delivery.Properties.CorrelationId);
+
         for (var retry = 0; ; retry++)
         {
             try
             {
                 await HandleOnceAsync(delivery, cancellationToken);
+                logger.LogInformation(
+                    "Message {MessageId} of queue {Queue} (correlation {CorrelationId}) was processed.",
+                    delivery.Properties.MessageId,
+                    endpoint.Queue,
+                    delivery.Properties.CorrelationId);
                 break;
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
@@ -158,9 +166,10 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
                 {
                     logger.LogError(
                         exception,
-                        "Message {MessageId} of queue {Queue} failed after {Retries} retries. Moving it to the failed-message queue.",
+                        "Message {MessageId} of queue {Queue} (correlation {CorrelationId}) failed after {Retries} retries. Moving it to the failed-message queue.",
                         delivery.Properties.MessageId,
                         endpoint.Queue,
+                        delivery.Properties.CorrelationId,
                         MaxRetries);
                     await MoveToFailedQueueAsync(channel, delivery, cancellationToken);
                     break;
@@ -169,9 +178,10 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
                 var delay = _options.RetryBaseDelay * Math.Pow(2, retry);
                 logger.LogWarning(
                     exception,
-                    "Message {MessageId} of queue {Queue} failed. Retrying in {Delay}.",
+                    "Message {MessageId} of queue {Queue} (correlation {CorrelationId}) failed. Retrying in {Delay}.",
                     delivery.Properties.MessageId,
                     endpoint.Queue,
+                    delivery.Properties.CorrelationId,
                     delay);
                 await Task.Delay(delay, cancellationToken);
             }
@@ -195,6 +205,8 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
             async token =>
             {
                 await using var scope = scopeFactory.CreateAsyncScope();
+                // What the handler queues in the outbox belongs to the same action as this message.
+                scope.ServiceProvider.GetRequiredService<CorrelationContext>().CorrelationId = message.CorrelationId;
                 var context = scope.ServiceProvider.GetRequiredService<TDbContext>();
                 await using var transaction = await context.Database.BeginTransactionAsync(token);
 

@@ -12,6 +12,7 @@ namespace Happymeal.Infrastructure.IntegrationEvents;
 /// </summary>
 internal sealed class QueueRecipeChangedDomainEventHandler(
     HappymealDbContext dbContext,
+    IOutbox<HappymealDbContext> outbox,
     TimeProvider timeProvider) :
     IDomainEventHandler<RecipeCreatedDomainEvent>,
     IDomainEventHandler<RecipeUpdatedDomainEvent>,
@@ -20,48 +21,39 @@ internal sealed class QueueRecipeChangedDomainEventHandler(
 {
     public Task<Result> HandleAsync(
         RecipeCreatedDomainEvent domainEvent,
-        Guid correlationId,
         CancellationToken cancellationToken = default)
     {
-        return QueueAsync(domainEvent.RecipeId, correlationId);
+        return QueueAsync(domainEvent.RecipeId);
     }
 
     public Task<Result> HandleAsync(
         RecipeUpdatedDomainEvent domainEvent,
-        Guid correlationId,
         CancellationToken cancellationToken = default)
     {
-        return QueueAsync(domainEvent.RecipeId, correlationId);
+        return QueueAsync(domainEvent.RecipeId);
     }
 
     public Task<Result> HandleAsync(
         RecipePublishedDomainEvent domainEvent,
-        Guid correlationId,
         CancellationToken cancellationToken = default)
     {
-        return QueueAsync(domainEvent.RecipeId, correlationId);
+        return QueueAsync(domainEvent.RecipeId);
     }
 
     public Task<Result> HandleAsync(
         RecipeHiddenDomainEvent domainEvent,
-        Guid correlationId,
         CancellationToken cancellationToken = default)
     {
-        return QueueAsync(domainEvent.RecipeId, correlationId);
+        return QueueAsync(domainEvent.RecipeId);
     }
 
-    private Task<Result> QueueAsync(
-        Guid recipeId,
-        Guid correlationId)
+    private Task<Result> QueueAsync(Guid recipeId)
     {
         // The recipe raised the event, so the context tracks it.
         var recipe = dbContext.Recipes.Local.FindEntry(recipeId)?.Entity
             ?? throw new InvalidOperationException($"Recipe {recipeId} is not tracked by the context.");
 
-        dbContext.AddToOutbox(
-            RecipeChangedMapper.MapToIntegrationEvent(recipe),
-            correlationId,
-            timeProvider.GetUtcNow());
+        outbox.Add(RecipeChangedMapper.MapToIntegrationEvent(recipe), timeProvider.GetUtcNow());
 
         return Task.FromResult(Result.Success());
     }

@@ -8,5 +8,5 @@ namespace Happymeal.Common.DomainEvents;
 /// </summary>
 public interface IDomainEventHandler<in TDomainEvent> where TDomainEvent : IDomainEvent
 {
-    Task<Result> HandleAsync(TDomainEvent domainEvent, Guid correlationId, CancellationToken cancellationToken = default);
+    Task<Result> HandleAsync(TDomainEvent domainEvent, CancellationToken cancellationToken = default);
 }

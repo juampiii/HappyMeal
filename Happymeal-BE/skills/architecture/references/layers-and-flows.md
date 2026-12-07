@@ -239,7 +239,7 @@ public sealed class LogRecipeLifecycleDomainEventHandler(ILogger<LogRecipeLifecy
     IDomainEventHandler<RecipeUpdatedDomainEvent>,
     IDomainEventHandler<RecipeHiddenDomainEvent>
 {
-    public Task<Result> HandleAsync(RecipeCreatedDomainEvent domainEvent, Guid correlationId, CancellationToken cancellationToken = default) { ... }
+    public Task<Result> HandleAsync(RecipeCreatedDomainEvent domainEvent, CancellationToken cancellationToken = default) { ... }
 }
 ```
 
@@ -247,4 +247,5 @@ public sealed class LogRecipeLifecycleDomainEventHandler(ILogger<LogRecipeLifecy
 - Put handlers with application logic in `Features/<Feature>/DomainEventHandlers/`. A handler that only deals with technical concerns, such as queuing an integration event, belongs in Infrastructure.
 - `AddDomainEventHandlers(assembly)` registers every closed `IDomainEventHandler<>`. A class may handle several events.
 - Keep handlers thin. They change tracked aggregates through repositories and domain methods. Do not send a command that saves.
+- Handlers receive no correlation id. The outbox and the log scope already have it (see Correlation in [`runtime-and-integrations.md`](runtime-and-integrations.md)).
 - An event with no handlers is simply dropped.

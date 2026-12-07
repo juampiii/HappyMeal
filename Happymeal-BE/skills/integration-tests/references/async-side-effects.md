@@ -50,6 +50,10 @@ Move `WaitForAsync` to `TestBase` the first time a second test class needs it.
 
 Messages never claimed go first, so do not assert that messages are delivered in the order they were stored.
 
+## Correlation ids
+
+Each request and each scope created by a test has an id of its own, so compare ids between outbox rows or messages instead of choosing one. To queue an event in a test, resolve `IOutbox<TDbContext>` from a scope and save the context of that scope. To check that a log line carries the id, add `Infrastructure/CapturedLogs` as a log provider (see `Recipes/RecipeCorrelationTests` and `Messaging/ConsumerCorrelationTests`).
+
 ## Recipe messages
 
 The shared factory has no broker, so recipe messages stay pending with the error `Messaging is not configured.` and `ProcessedOn` is never set for them. A test that needs delivery uses `Messaging/RecipePublishingFixture`, which has an API with its own PostgreSQL and RabbitMQ. The outbox of the library alone is tested in `Messaging/OutboxTests`.

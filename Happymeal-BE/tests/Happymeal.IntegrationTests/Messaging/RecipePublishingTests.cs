@@ -90,6 +90,7 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
         var outbox = await WaitForOutboxAsync(messages => messages.All(m => m.ProcessedOn is not null));
         outbox.Should().OnlyContain(m => m.Attempts == 0 && m.Error == null && m.DeadLetteredOn == null);
         outbox.Should().HaveCount(4);
+        outbox.Select(m => m.CorrelationId).Should().OnlyHaveUniqueItems("each request has its own");
         AssertIdentity(created, outbox);
         AssertIdentity(updated, outbox);
         AssertIdentity(published, outbox);
@@ -205,6 +206,11 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
         var queued = afterFirstRun.ExceptBy(before.Select(m => m.Id), m => m.Id).ToList();
         queued.Should().OnlyContain(m => m.Attempts == 0 && m.Error == null && m.DeadLetteredOn == null);
         first.Select(m => m.MessageId).Should().BeEquivalentTo(queued.Select(m => m.Id));
+        var firstRunId = queued.Select(m => m.CorrelationId).Distinct().Should().ContainSingle().Subject;
+        first.Should().OnlyContain(m => m.CorrelationId == firstRunId);
+        before.Select(m => m.CorrelationId).Should().NotContain(firstRunId);
+        // As the console shows it with the settings of the API.
+        firstRun.Output.Should().Contain($"CorrelationId:{firstRunId}");
 
         // Act
         var secondRun = await RunResendCommandAsync();
@@ -215,6 +221,8 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
         // Assert
         secondRun.ExitCode.Should().Be(0, secondRun.Output);
         second.Select(m => m.Body).Should().BeEquivalentTo(first.Select(m => m.Body));
+        var secondRunId = second.Select(m => m.CorrelationId).Distinct().Should().ContainSingle().Subject;
+        secondRunId.Should().NotBe(firstRunId);
         var recipesAfter = await GetRecipeRowsAsync();
         recipesAfter.Should().BeEquivalentTo(recipesBefore);
         await consumer.StopAsync(CancellationToken);

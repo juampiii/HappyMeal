@@ -140,6 +140,8 @@ internal sealed class OutboxDispatcher<TDbContext>(
         OutboxMessage message,
         CancellationToken cancellationToken)
     {
+        using var logScope = logger.BeginCorrelationScope(message.CorrelationId);
+
         // A row without a schema version was not added as an integration event, so it must never leave.
         if (message.SchemaVersion < 1)
         {
@@ -170,6 +172,9 @@ internal sealed class OutboxDispatcher<TDbContext>(
             case PublishStatus.Published:
                 message.MarkProcessed(timeProvider.GetUtcNow());
                 await context.SaveChangesAsync(cancellationToken);
+                logger.LogInformation(
+                    "Outbox message {MessageId} of type {Type} (correlation {CorrelationId}) was published.",
+                    message.Id, message.Type, message.CorrelationId);
                 return false;
             case PublishStatus.TemporaryFailure:
                 await PostponeAsync(context, message, published.Error!, cancellationToken);

@@ -4,9 +4,11 @@ using System.Text.Json;
 using Happymeal.API.Dtos;
 using Happymeal.Contracts;
 using Happymeal.Domain.Params;
+using Happymeal.Infrastructure.Database;
 using Happymeal.IntegrationTests.Infrastructure;
 using Happymeal.Messaging;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace Happymeal.IntegrationTests.Recipes;
 
@@ -126,11 +128,13 @@ public class RecipeOutboxTests(HappymealApiFactory factory) : TestBase(factory)
             Ingredients: []);
 
         // Act
-        await SeedAsync(db =>
+        await using (var scope = Factory.Services.CreateAsyncScope())
         {
-            db.AddToOutbox(tooLarge, Guid.NewGuid(), DateTimeOffset.UtcNow);
-            return Task.CompletedTask;
-        });
+            var outbox = scope.ServiceProvider.GetRequiredService<IOutbox<HappymealDbContext>>();
+            outbox.Add(tooLarge, DateTimeOffset.UtcNow);
+            await scope.ServiceProvider.GetRequiredService<HappymealDbContext>().SaveChangesAsync(CancellationToken);
+        }
+
         var message = await WaitForMessageAsync(m => m.DeadLetteredOn is not null);
 
         // Assert

@@ -114,7 +114,6 @@ public class DomainEventTransactionTests(HappymealApiFactory factory) : TestBase
     {
         public Task<Result> HandleAsync(
             RecipeCreatedDomainEvent domainEvent,
-            Guid correlationId,
             CancellationToken cancellationToken = default)
         {
             return handle(domainEvent, dbContext);

@@ -14,32 +14,30 @@ public sealed class LogRecipeLifecycleDomainEventHandler(ILogger<LogRecipeLifecy
 {
     public Task<Result> HandleAsync(
         RecipeCreatedDomainEvent domainEvent,
-        Guid correlationId,
         CancellationToken cancellationToken = default)
     {
-        logger.LogInformation("Recipe {RecipeId} created with name {Name} (correlation {CorrelationId}).",
-            domainEvent.RecipeId, domainEvent.Name, correlationId);
+        logger.LogInformation("Recipe {RecipeId} created with name {Name}.",
+            domainEvent.RecipeId, domainEvent.Name);
         return Task.FromResult(Result.Success());
     }
 
     public Task<Result> HandleAsync(
         RecipeUpdatedDomainEvent domainEvent,
-        Guid correlationId,
         CancellationToken cancellationToken = default)
     {
-        logger.LogInformation("Recipe {RecipeId} updated with name {Name} (correlation {CorrelationId}).",
-            domainEvent.RecipeId, domainEvent.Name, correlationId);
+        logger.LogInformation("Recipe {RecipeId} updated with name {Name}.",
+            domainEvent.RecipeId, domainEvent.Name);
         return Task.FromResult(Result.Success());
     }
 
-    public Task<Result> HandleAsync(RecipePublishedDomainEvent domainEvent, Guid correlationId, CancellationToken cancellationToken = default)
+    public Task<Result> HandleAsync(RecipePublishedDomainEvent domainEvent, CancellationToken cancellationToken = default)
     {
-        logger.LogInformation("Recipe {RecipeId} version {Version} published (correlation {CorrelationId}).", domainEvent.RecipeId, domainEvent.Version, correlationId);
+        logger.LogInformation("Recipe {RecipeId} version {Version} published.", domainEvent.RecipeId, domainEvent.Version);
         return Task.FromResult(Result.Success());
     }
-    public Task<Result> HandleAsync(RecipeHiddenDomainEvent domainEvent, Guid correlationId, CancellationToken cancellationToken = default)
+    public Task<Result> HandleAsync(RecipeHiddenDomainEvent domainEvent, CancellationToken cancellationToken = default)
     {
-        logger.LogInformation("Recipe {RecipeId} hidden (correlation {CorrelationId}).", domainEvent.RecipeId, correlationId);
+        logger.LogInformation("Recipe {RecipeId} hidden.", domainEvent.RecipeId);
         return Task.FromResult(Result.Success());
     }
 }
