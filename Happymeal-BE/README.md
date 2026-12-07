@@ -132,8 +132,11 @@ See [ADR 0002](../docs/adr/0002-ingredient-recognizer.md).
 Create, update, publish and hide raise `RecipeCreatedDomainEvent`,
 `RecipeUpdatedDomainEvent`, `RecipePublishedDomainEvent` and `RecipeHiddenDomainEvent`.
 `DELETE` hides the recipe and releases its name; it does not delete stored content.
-Events are stored in `Happymeal.OutboxMessages` in the same transaction and delivered
-by a background dispatcher.
+These domain events are handled inside the transaction of the change; their handlers never
+save. Only the `recipe.changed` integration event that one of them adds is stored in
+`Happymeal.OutboxMessages`, saved with the change and published to RabbitMQ by a background
+dispatcher. See [ADR 0003](../docs/adr/0003-reliable-messaging.md) and the
+[messaging guide](deploy/messaging.md) (Spanish).
 
 ## Tests
 
@@ -142,7 +145,7 @@ dotnet test --project tests/Happymeal.UnitTests
 dotnet test --project tests/Happymeal.IntegrationTests
 ```
 
-Integration tests start a PostgreSQL container, so Docker must be running.
+Integration tests start PostgreSQL and RabbitMQ containers, so Docker must be running.
 
 ## Structure
 
