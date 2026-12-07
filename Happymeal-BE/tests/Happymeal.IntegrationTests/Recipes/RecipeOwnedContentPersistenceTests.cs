@@ -2,8 +2,8 @@ using System.Net.Http.Json;
 using Happymeal.Application.Common.Interfaces;
 using Happymeal.Application.Features.Recipes;
 using Happymeal.Common.Results;
+using Happymeal.Contracts;
 using Happymeal.Domain;
-using Happymeal.Domain.Events;
 using Happymeal.Domain.Params;
 using Happymeal.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -70,8 +70,8 @@ public class RecipeOwnedContentPersistenceTests(HappymealApiFactory factory) : T
         secondSave.IsSuccess.Should().BeTrue();
         var stored = await QueryAsync(db => db.Recipes.AsNoTracking()
             .SingleAsync(candidate => candidate.Id == recipe.Id, CancellationToken));
-        var updateEvents = await QueryAsync(db => db.OutboxMessages.CountAsync(
-            message => message.Type == typeof(RecipeUpdatedDomainEvent).FullName,
+        var queued = await QueryAsync(db => db.OutboxMessages.CountAsync(
+            message => message.Type == RecipeChangedIntegrationEvent.MessageType,
             CancellationToken));
 
         stored.Steps.Select(step => step.Content).Should().Equal("Simmer");
@@ -80,7 +80,7 @@ public class RecipeOwnedContentPersistenceTests(HappymealApiFactory factory) : T
         stored.Revision.Should().NotBe(originalRevision);
         stored.ModifiedOn.Should().NotBeNull();
         stored.ModifiedBy.Should().Be(ICurrentUser.System);
-        updateEvents.Should().Be(2);
+        queued.Should().Be(2);
     }
 
     [Theory]
@@ -113,14 +113,15 @@ public class RecipeOwnedContentPersistenceTests(HappymealApiFactory factory) : T
         staleEditSave.Error!.Type.Should().Be(ErrorType.Conflict);
         var stored = await QueryAsync(db => db.Recipes.AsNoTracking()
             .SingleAsync(candidate => candidate.Id == recipe.Id, CancellationToken));
-        var updateEvents = await QueryAsync(db => db.OutboxMessages.CountAsync(
-            message => message.Type == typeof(RecipeUpdatedDomainEvent).FullName,
+        var queued = await QueryAsync(db => db.OutboxMessages.CountAsync(
+            message => message.Type == RecipeChangedIntegrationEvent.MessageType,
             CancellationToken));
 
         stored.IsPublished.Should().BeTrue();
         stored.Steps.Select(step => step.Content).Should().Equal("Boil", "Serve");
         stored.Tags.Select(tag => tag.Name).Should().Equal("quick");
-        updateEvents.Should().Be(0);
+        // Only the publication that won.
+        queued.Should().Be(1);
     }
 
     private async Task<Recipe> SeedCompleteDraftAsync()

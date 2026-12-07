@@ -5,7 +5,6 @@ using Happymeal.Infrastructure.Database;
 using Happymeal.Infrastructure.Database.Interceptors;
 using Happymeal.Infrastructure.Household;
 using Happymeal.Infrastructure.IntegrationEvents;
-using Happymeal.Infrastructure.Outbox;
 using Happymeal.Infrastructure.Recognition;
 using Happymeal.Infrastructure.Repositories;
 using Happymeal.Messaging.Configuration;
@@ -49,8 +48,7 @@ public static class ServiceExtensions
                 .AddSingleton<IGoogleJwtValidator, GoogleJwtValidator>()
                 .AddSingleton<IGoogleTokenVerifier, GoogleTokenVerifier>()
                 .AddScoped<IUnitOfWork, UnitOfWork>()
-                .AddOutbox(configuration)
-                .AddMessagePublisher(configuration)
+                .AddOutboxDispatcher<HappymealDbContext>(configuration)
                 .AddDomainEventHandlers(typeof(ServiceExtensions).Assembly)
                 .AddIngredientRecognizer(configuration);
 
@@ -69,19 +67,6 @@ public static class ServiceExtensions
 
             services.AddHealthChecks()
                 .AddDbContextCheck<HappymealDbContext>();
-
-            return services;
-        }
-
-        private IServiceCollection AddOutbox(IConfiguration configuration)
-        {
-            services.AddOptions<OutboxOptions>()
-                .Bind(configuration.GetSection(OutboxOptions.SectionName))
-                .ValidateDataAnnotations()
-                .ValidateOnStart();
-
-            services.AddScoped<OutboxDelivery>();
-            services.AddHostedService<OutboxDispatcher>();
 
             return services;
         }

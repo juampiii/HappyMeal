@@ -8,7 +8,7 @@
 WebApplication.CreateBuilder
   -> AddApiServices             controllers, ProblemDetails, OpenAPI, ICurrentUser (HttpCurrentUser)
   -> AddApplicationServices     command/query handlers, ISender, domain event handlers
-  -> AddInfrastructure          DbContext + AuditableInterceptor, repositories, UnitOfWork, outbox, message publisher, health checks
+  -> AddInfrastructure          DbContext + AuditableInterceptor, repositories, UnitOfWork, outbox dispatcher, message publisher, health checks
   -> Build
   -> resend-recipes argument: RecipeResender, then exit (nothing below runs)
   -> MigrateAsync (Development only)
@@ -62,35 +62,38 @@ dotnet ef migrations add <Name> --project src/Happymeal.Infrastructure --startup
 
 - Outside Development the API does not migrate at startup. Both Compose files run a separate `migrate` service from `happymeal-migrate:<tag>`. The Dockerfile bundles EF migrations into a self-contained `linux-x64` executable. Compose waits for healthy PostgreSQL, runs the bundle with `--connection`, then starts the API only after `migrate` exits successfully (`service_completed_successfully`). A failed migration blocks API startup. EF tracks applied migrations, so rerunning the same bundle skips them. Build and transfer the migration image with every API release, using the same tag.
 
-## Outbox Dispatcher
+## Outbox
 
-`Outbox/OutboxDispatcher` is a `BackgroundService` that polls `Happymeal.OutboxMessages` on a `PeriodicTimer`:
+`Happymeal.Messaging` owns the outbox, so any service gets the same behavior. A service uses it in three places:
 
-- It claims a batch with one SQL statement: `UPDATE ... WHERE "Id" IN (SELECT ... FOR UPDATE SKIP LOCKED) RETURNING`. It stamps `ClaimedAt` and returns the rows. Several API instances can run without handing the same message to two workers. A partial index on `OccurredOn` (`WHERE "ProcessedOn" IS NULL`) keeps the poll cheap.
-- For each message it resolves the event type from `Happymeal.Domain`, checks `IDomainEventHandlerCatalog`, deserializes the payload and calls `IDomainEventDispatcher.DispatchAsync` in a new DI scope.
-- Messages never claimed are claimed first, then the ones claimed longest ago, and then by `OccurredOn`, so a backlog of waiting messages does not hold back new ones. A batch is processed in `OccurredOn` order, but delivery order is not preserved across batches.
-- Success sets `ProcessedOn`. Failure increments `Attempts` and stores `Error`. When `Attempts` reaches `MaxAttempts` the message is dead-lettered (`DeadLetteredOn` is set) and leaves the poll.
-- A result of type `ErrorType.Unavailable` (for example, the broker is down) is not an attempt: the message stays pending with its `Error` and is retried after `ClaimTimeout`, with no limit. The other messages of the same event type in that batch are not tried; they come back first.
-- A message that can never be delivered (error code `OutboxErrorCodes.Undeliverable`) is dead-lettered at once, with the reason in `Error`.
+- `modelBuilder.AddOutbox()` adds the `OutboxMessages` table to the default schema of its context.
+- `dbContext.AddToOutbox(integrationEvent, correlationId, occurredOn)` adds an `IIntegrationEvent` without saving. The next save stores it with the change that caused it. A row holds the message type, the schema version, the JSON as it will be sent and the correlation id.
+- `services.AddOutboxDispatcher<TDbContext>(configuration)` publishes the rows in the background.
+
+The dispatcher polls on a `PeriodicTimer`:
+
+- It claims a batch with one SQL statement: `UPDATE ... WHERE "Id" IN (SELECT ... FOR UPDATE SKIP LOCKED) RETURNING`. It stamps `ClaimedAt` and returns the rows. Several API instances can run without handing the same message to two workers. A partial index on `OccurredOn` (`WHERE "ProcessedOn" IS NULL`) keeps the poll cheap. Table and column names come from the EF model; the statement is PostgreSQL.
+- It publishes the stored JSON as it is, without rebuilding the event class. The `message_id` is the row id.
+- Messages never claimed are claimed first, then the ones claimed longest ago, and then by `OccurredOn`, so a backlog of waiting messages does not hold back new ones. A batch is published in `OccurredOn` order, but delivery order is not preserved across batches.
+- Success sets `ProcessedOn`.
+- A temporary failure (broker down or not configured) is not an attempt: the message stays pending with its `Error` and is retried after `ClaimTimeout`, with no limit. The other messages of the same type in that batch are not tried; they come back first.
+- A message that can never be sent (body over the size limit, or a row without a schema version) is set aside at once (`DeadLetteredOn`), with the reason in `Error`.
+- An unexpected exception increments `Attempts`. When it reaches `MaxAttempts` the message is set aside.
 - A `ClaimedAt` older than `ClaimTimeout` makes an unfinished message eligible again. Delivery is at least once.
 
 `OutboxOptions` (section `Outbox`, validated on start): `PollInterval` (default 2 s), `BatchSize` (20), `MaxAttempts` (5), `ClaimTimeout` (1 min).
 
-The raw SQL uses the quoted PostgreSQL name `"Happymeal"."OutboxMessages"`. Update it if the schema or provider changes.
-
 ## Messaging (RabbitMQ)
 
-Events leave the service through the outbox. `IntegrationEvents/PublishRecipeChangedDomainEventHandler` handles the recipe events, reads the current recipe (all households, in one repeatable read transaction) and publishes `recipe.changed` (`Happymeal.Contracts.RecipeChangedIntegrationEvent`) with `IMessagePublisher` from `Happymeal.Messaging`. The message id is the outbox message id.
+Only integration events leave the service, and only through the outbox. `IntegrationEvents/QueueRecipeChangedDomainEventHandler` handles the recipe domain events inside the transaction of the change and adds `recipe.changed` (`Happymeal.Contracts.RecipeChangedIntegrationEvent`), built from the aggregate as it is about to be saved. So each message carries the recipe as it was at that change, and its `version` (the change counter) lets a consumer ignore an older one.
 
-- A temporary publish failure becomes `ErrorType.Unavailable`, so the change waits in the outbox.
-- A permanent failure (body over the size limit) or a recipe that no longer exists is `Undeliverable`.
 - `MessagingOptions` (section `Messaging`): `Host`, `Port` (default 5672), `Username`, `Password`. Without `Host` the API starts and answers as usual and changes stay pending. The health check does not include the broker.
 
-A new integration event needs a record in `Happymeal.Contracts` that implements `IIntegrationEvent` (only such types can be published or consumed) and an outbox handler in Infrastructure that publishes it. Do not use MassTransit or another messaging package.
+A new integration event needs a record in `Happymeal.Contracts` that implements `IIntegrationEvent` (only such types can be queued, published or consumed) and a domain event handler that adds it to the outbox. Do not use MassTransit or another messaging package.
 
 ### Resend command
 
-`dotnet Happymeal.API.dll resend-recipes` (in Compose, `docker compose ... run --rm --no-deps api resend-recipes`) gives a consumer every recipe again, for example one added later. Run it after the consumer has started, because its queue does not exist before. `IntegrationEvents/RecipeResender` adds one `RecipeResendRequestedDomainEvent` outbox message per recipe, hidden ones included, and the process exits without starting the host. The running API publishes them. Recipes and their change counter stay as they are.
+`dotnet Happymeal.API.dll resend-recipes` (in Compose, `docker compose ... run --rm --no-deps api resend-recipes`) gives a consumer every recipe again, for example one added later. Run it after the consumer has started, because its queue does not exist before. `IntegrationEvents/RecipeResender` reads the recipes in one repeatable read transaction, adds one `recipe.changed` per recipe to the outbox, hidden ones included, and the process exits without starting the host. The running API publishes them. Recipes and their change counter stay as they are.
 
 ## OpenAPI
 

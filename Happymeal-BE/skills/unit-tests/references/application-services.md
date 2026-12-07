@@ -20,7 +20,7 @@ public async Task HandleAsync_WhenRecipeExists_ShouldUpdateAndRaiseRecipeUpdated
     var recipe = Recipe.Create(Guid.CreateVersion7(), HouseholdId, new RecipeParams("Burger", null)).Value;
     recipe.PullDomainEvents();
     _unitOfWork.RecipeRepository.GetAsync(HouseholdId, recipe.Id, Arg.Any<CancellationToken>()).Returns(recipe);
-    _unitOfWork.SaveEntitiesAsync(Arg.Any<CancellationToken>()).Returns(true);
+    _unitOfWork.TrySaveEntitiesAsync(Arg.Any<CancellationToken>()).Returns(Result.Success(true));
 
     // Act
     var result = await _sut.HandleAsync(new UpdateRecipeFeature.Command(recipe.Id, "Burger XL", "Big"), CancellationToken.None);
@@ -30,7 +30,7 @@ public async Task HandleAsync_WhenRecipeExists_ShouldUpdateAndRaiseRecipeUpdated
     result.Value.Name.Should().Be("Burger XL");
     recipe.Name.Should().Be("Burger XL");
     recipe.GetDomainEvents().Should().ContainSingle().Which.Should().BeOfType<RecipeUpdatedDomainEvent>();
-    await _unitOfWork.Received(1).SaveEntitiesAsync(Arg.Any<CancellationToken>());
+    await _unitOfWork.Received(1).TrySaveEntitiesAsync(Arg.Any<CancellationToken>());
 }
 ```
 
@@ -38,19 +38,19 @@ Failure before persistence: assert the error type and that nothing was saved.
 
 ```csharp
 result.Error!.Type.Should().Be(ErrorType.NotFound);
-await _unitOfWork.DidNotReceive().SaveEntitiesAsync(Arg.Any<CancellationToken>());
+await _unitOfWork.DidNotReceive().TrySaveEntitiesAsync(Arg.Any<CancellationToken>());
 ```
 
 Notes:
 
 - Recipe handlers also take `ICurrentHousehold`: substitute it so `GetIdAsync` returns the `HouseholdId` that the test uses.
 - Instantiate `<UseCase>Feature.Handler` and call `HandleAsync` directly with `<UseCase>Feature.Command` or `<UseCase>Feature.Query`. Import the use-case namespace; the Feature suffix avoids namespace collisions without aliases. Do not go through a real `ISender` in a unit test.
-- `SaveEntitiesAsync` is substituted, so the outbox staging is not exercised. Domain events stay on the entity, which is what makes part 3 possible.
-- `UnitOfWork` outbox staging and the dispatcher are covered by integration tests.
+- The unit of work is substituted, so no domain event is dispatched. Domain events stay on the entity, which is what makes part 3 possible.
+- Domain event atomicity and the outbox dispatcher are covered by integration tests.
 
 ## Query handlers
 
-Assert the returned value or the `NotFound` error. Also assert that the handler did not call `SaveEntitiesAsync` when that is a risk.
+Assert the returned value or the `NotFound` error. Also assert that the handler did not call `TrySaveEntitiesAsync` when that is a risk.
 
 ## Domain event handlers
 
@@ -62,7 +62,7 @@ var result = await _sut.HandleAsync(new RecipeCreatedDomainEvent(Guid.NewGuid(),
 result.IsSuccess.Should().BeTrue();
 ```
 
-Handlers must be idempotent. When a handler writes state, add a test that calls it twice with the same event and asserts the effect happens once.
+Domain event handlers run once, before the save, and never save. Assert what they change and the `Result` they return.
 
 A handler that sends a command through `ISender`: substitute the sender, return a `Result` from `SendAsync`, and assert that a failure is passed through.
 

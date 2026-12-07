@@ -5,9 +5,7 @@ using System.Net.Http.Json;
 using Happymeal.API.Dtos;
 using Happymeal.Application.Features.Recipes;
 using Happymeal.Contracts;
-using Happymeal.Domain.Events;
 using Happymeal.Domain.Params;
-using Happymeal.Infrastructure.Outbox;
 using Happymeal.IntegrationTests.Infrastructure;
 using Happymeal.Messaging;
 using Happymeal.Messaging.Configuration;
@@ -91,10 +89,11 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
 
         var outbox = await WaitForOutboxAsync(messages => messages.All(m => m.ProcessedOn is not null));
         outbox.Should().OnlyContain(m => m.Attempts == 0 && m.Error == null && m.DeadLetteredOn == null);
-        AssertIdentity(created, outbox, typeof(RecipeCreatedDomainEvent));
-        AssertIdentity(updated, outbox, typeof(RecipeUpdatedDomainEvent));
-        AssertIdentity(published, outbox, typeof(RecipePublishedDomainEvent));
-        AssertIdentity(hidden, outbox, typeof(RecipeHiddenDomainEvent));
+        outbox.Should().HaveCount(4);
+        AssertIdentity(created, outbox);
+        AssertIdentity(updated, outbox);
+        AssertIdentity(published, outbox);
+        AssertIdentity(hidden, outbox);
         created.SchemaVersion.Should().Be(1);
         created.Type.Should().Be("recipe.changed");
         await consumer.StopAsync(CancellationToken);
@@ -145,12 +144,20 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
             "every change to arrive");
 
         // Assert
+        // Each message carries the recipe as it was at its change, not as it is now.
         var first = _received.Messages.Where(m => m.Body.RecipeId == firstId).ToList();
-        first.Should().HaveCount(3);
-        first.Should().OnlyContain(m => m.Body.Version == 3 && m.Body.Status == RecipeChangedStatus.Published);
+        first.Select(m => (m.Body.Version, m.Body.Name, m.Body.Status)).Should().BeEquivalentTo(
+        [
+            (1, "Burger", RecipeChangedStatus.Draft),
+            (2, "Burger XL", RecipeChangedStatus.Draft),
+            (3, "Burger XL", RecipeChangedStatus.Published)
+        ]);
         var second = _received.Messages.Where(m => m.Body.RecipeId == secondId).ToList();
-        second.Should().HaveCount(2);
-        second.Should().OnlyContain(m => m.Body.Version == 2 && m.Body.Status == RecipeChangedStatus.Hidden);
+        second.Select(m => (m.Body.Version, m.Body.Status)).Should().BeEquivalentTo(
+        [
+            (1, RecipeChangedStatus.Draft),
+            (2, RecipeChangedStatus.Hidden)
+        ]);
         var outbox = await WaitForOutboxAsync(messages => messages.All(m => m.ProcessedOn is not null));
         outbox.Should().OnlyContain(m => m.Attempts == 0 && m.ProcessedOn != null && m.DeadLetteredOn == null);
         await consumer.StopAsync(CancellationToken);
@@ -215,11 +222,9 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
 
     private static void AssertIdentity(
         IncomingMessage<RecipeChangedIntegrationEvent> message,
-        IReadOnlyList<OutboxMessage> outbox,
-        Type eventType)
+        IReadOnlyList<OutboxMessage> outbox)
     {
-        var stored = outbox.Single(m => m.Type == eventType.FullName);
-        message.MessageId.Should().Be(stored.Id);
+        var stored = outbox.Single(m => m.Id == message.MessageId);
         message.CorrelationId.Should().Be(stored.CorrelationId);
     }
 

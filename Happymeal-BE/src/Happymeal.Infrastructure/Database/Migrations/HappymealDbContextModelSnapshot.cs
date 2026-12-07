@@ -215,7 +215,7 @@ namespace Happymeal.Infrastructure.Database.Migrations
                     b.ToTable("RefreshTokens", "Happymeal");
                 });
 
-            modelBuilder.Entity("Happymeal.Infrastructure.Outbox.OutboxMessage", b =>
+            modelBuilder.Entity("Happymeal.Messaging.OutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");
@@ -245,6 +245,9 @@ namespace Happymeal.Infrastructure.Database.Migrations
 
                     b.Property<DateTimeOffset?>("ProcessedOn")
                         .HasColumnType("timestamp with time zone");
+
+                    b.Property<int>("SchemaVersion")
+                        .HasColumnType("integer");
 
                     b.Property<string>("Type")
                         .IsRequired()
