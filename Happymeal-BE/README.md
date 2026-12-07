@@ -4,7 +4,22 @@ Backend API for Happymeal. .NET 10, ASP.NET Core controllers, EF Core 10 on Post
 
 ## Configure
 
-Run commands from `Happymeal-BE/`. Copy `.env.example` to `.env` (`Copy-Item .env.example .env` in PowerShell, `cp .env.example .env` in Bash), then set `POSTGRES_PASSWORD`, `HAPPYMEAL_TAG` and the access settings below. `.env` is ignored by Git. Use a separate password on the server.
+Run commands from `Happymeal-BE/`. Copy `.env.example` to `.env` (`Copy-Item .env.example .env` in PowerShell, `cp .env.example .env` in Bash), then set `POSTGRES_PASSWORD`, `RABBITMQ_PASSWORD`, `HAPPYMEAL_TAG` and the access settings below. `.env` is ignored by Git. Use separate passwords on the server.
+
+## Messaging settings
+
+`RABBITMQ_PASSWORD` is the password of the RabbitMQ user `happymeal`. Compose requires it, also in an existing `.env`. RabbitMQ creates the user only when its volume is empty, so changing the value later does not change the password.
+
+Compose passes these settings to the API:
+
+| Configuration key | Environment variable | Value in Compose |
+|---|---|---|
+| `Messaging:Host` | `Messaging__Host` | `rabbitmq` |
+| `Messaging:Port` | `Messaging__Port` | Not set; defaults to `5672` |
+| `Messaging:Username` | `Messaging__Username` | `happymeal` |
+| `Messaging:Password` | `Messaging__Password` | `${RABBITMQ_PASSWORD}` |
+
+Without `Messaging:Host` the API starts and answers as usual, and recipe changes stay pending in the outbox.
 
 ## Access settings
 
@@ -36,22 +51,27 @@ docker compose up -d --build
 
 Compose builds `happymeal-api`, `happymeal-migrate` and `happymeal-recognizer` (from `../Happymeal-Recognizer`). The API calls the recognizer at `http://recognizer:8080` and does not wait for it. PostgreSQL must become healthy, then the migration container applies the EF Core migrations and exits successfully before the API starts. This creates the schema on a new database without running the API in Development.
 
+Compose also starts RabbitMQ (service `rabbitmq`, limited to 512 MB, data in a named volume). The API does not wait for it. Its ports are published on this machine only: 5672 for messaging and 15672 for the management panel, `http://127.0.0.1:15672` (user `happymeal`, password `RABBITMQ_PASSWORD`). On the testing server only the panel port is published, also on `127.0.0.1`.
+
 - Health: `http://localhost:8080/health` (200, `Healthy`)
 - `http://localhost:8080/api/recipes` returns 401 without a bearer token, so use `/health` as the smoke test.
 - `/` returns 404; Scalar and OpenAPI are only available in Development.
 
 ## Run the API with the local SDK
 
-Requires .NET SDK 10.0.400 or later and Docker. Start only PostgreSQL and the recognizer, and pass the password from `.env` in a local connection string; `dotnet run` does not load `.env`. Compose still reads the whole `.env`, so it must define the access settings above even when only these two services start; the API run with `dotnet run` takes its settings from environment variables, as shown below. In PowerShell:
+Requires .NET SDK 10.0.400 or later and Docker. Start only PostgreSQL, the recognizer and RabbitMQ, and pass the password from `.env` in a local connection string; `dotnet run` does not load `.env`. Compose still reads the whole `.env`, so it must define `RABBITMQ_PASSWORD` and the access settings above even when only these services start; the API run with `dotnet run` takes its settings from environment variables, as shown below. In PowerShell:
 
 ```powershell
-docker compose up -d --build postgres recognizer
+docker compose up -d --build postgres recognizer rabbitmq
 $dbPassword = Read-Host 'POSTGRES_PASSWORD from .env'
 $env:ConnectionStrings__Happymeal = "Host=localhost;Port=5432;Database=happymeal;Username=happymeal;Password=$dbPassword"
 $env:Authentication__Jwt__PrivateKey = '<output of the key generation command>'
 $env:Authentication__Google__ClientId = '<google-oauth-client-id>'
 $env:Household__Members__0 = 'first.member@example.com'
 $env:Household__Members__1 = 'second.member@example.com'
+$env:Messaging__Host = 'localhost'
+$env:Messaging__Username = 'happymeal'
+$env:Messaging__Password = Read-Host 'RABBITMQ_PASSWORD from .env'
 dotnet run --project src/Happymeal.API
 ```
 
@@ -78,7 +98,7 @@ docker compose -f docker-compose.prod.yml logs --tail 50 migrate api
 curl --fail-with-body http://127.0.0.1:8091/health   # run on the server; see deploy/README.md for the web checks
 ```
 
-The server `.env` must also define `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `HOUSEHOLD_MEMBER_1` and `HOUSEHOLD_MEMBER_2` (see [Access settings](#access-settings)); Compose refuses to start without them. The production file does not include the recognizer, so ingredient recognition is unavailable there. It uses prebuilt images, publishes the API on port 8091 and keeps PostgreSQL on the internal network. A successful `migrate` container exits with code 0. Keep the deployment folder (Compose project name) unchanged to reuse the database volume.
+The server `.env` must also define `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `HOUSEHOLD_MEMBER_1` and `HOUSEHOLD_MEMBER_2` (see [Access settings](#access-settings)); Compose refuses to start without them. The production file does not include the recognizer, so ingredient recognition is unavailable there. It does not include RabbitMQ either, so recipe changes stay pending in the outbox. It uses prebuilt images, publishes the API on port 8091 and keeps PostgreSQL on the internal network. A successful `migrate` container exits with code 0. Keep the deployment folder (Compose project name) unchanged to reuse the database volume.
 
 See the [build and deployment guide](docs/learning/02-docker-compose-build-and-deploy.md#deploy-by-hand-to-the-debian-server) for image transfer, backups, migration checks and rollback.
 
