@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Happymeal.Application.Features.Recipes.DomainEventHandlers;
 
-/// <summary>Reference outbox subscriber. Replace the logging with the real reaction (projection, integration event, ...).</summary>
+/// <summary>Reference domain event handler. It runs before the save, so a logged change can still be rejected by it.</summary>
 public sealed class LogRecipeLifecycleDomainEventHandler(ILogger<LogRecipeLifecycleDomainEventHandler> logger) :
     IDomainEventHandler<RecipeCreatedDomainEvent>,
     IDomainEventHandler<RecipeUpdatedDomainEvent>,

@@ -1,14 +1,15 @@
-using Happymeal.Domain.Events;
+using System.Data;
+using Happymeal.Domain;
 using Happymeal.Infrastructure.Database;
-using Happymeal.Infrastructure.Outbox;
+using Happymeal.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
 namespace Happymeal.Infrastructure.IntegrationEvents;
 
 /// <summary>
-/// Queues every recipe of every household, hidden ones included, to be published again. It only adds outbox
-/// messages, so no recipe changes, and the dispatcher of a running API publishes them.
+/// Queues the state of every recipe of every household, hidden ones included, to be published again. It only
+/// adds outbox messages, so no recipe changes, and the dispatcher of a running API publishes them.
 /// </summary>
 public sealed class RecipeResender(
     HappymealDbContext dbContext,
@@ -17,15 +18,38 @@ public sealed class RecipeResender(
 {
     public async Task ResendAllAsync(CancellationToken cancellationToken = default)
     {
-        var recipeIds = await dbContext.Recipes
-            .Select(recipe => recipe.Id)
-            .ToListAsync(cancellationToken);
+        var recipes = await ReadSnapshotAsync(cancellationToken);
 
         var occurredOn = timeProvider.GetUtcNow();
-        dbContext.OutboxMessages.AddRange(recipeIds.Select(
-            recipeId => OutboxMessage.Create(new RecipeResendRequestedDomainEvent(recipeId), occurredOn)));
+        foreach (var recipe in recipes)
+        {
+            dbContext.AddToOutbox(RecipeChangedMapper.MapToIntegrationEvent(recipe), Guid.NewGuid(), occurredOn);
+        }
+
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        logger.LogInformation("Queued {Count} recipe(s) to be sent again.", recipeIds.Count);
+        logger.LogInformation("Queued {Count} recipe(s) to be sent again.", recipes.Count);
+    }
+
+    /// <summary>
+    /// The recipes are read with several queries. A repeatable read transaction makes all of them see the same
+    /// state, so a change committed in between cannot mix two versions in one message.
+    /// </summary>
+    private Task<List<Recipe>> ReadSnapshotAsync(CancellationToken cancellationToken)
+    {
+        // The retrying execution strategy only accepts a transaction inside a unit that it can run again.
+        var strategy = dbContext.Database.CreateExecutionStrategy();
+        return strategy.ExecuteAsync(
+            async token =>
+            {
+                await using var transaction = await dbContext.Database.BeginTransactionAsync(
+                    IsolationLevel.RepeatableRead,
+                    token);
+
+                return await dbContext.Recipes
+                    .AsSplitQuery()
+                    .ToListAsync(token);
+            },
+            cancellationToken);
     }
 }

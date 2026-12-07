@@ -1,18 +1,14 @@
-using System.Collections.Concurrent;
 using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
-using Happymeal.API.Configuration;
+using System.Text.Json;
 using Happymeal.API.Dtos;
-using Happymeal.Common.DomainEvents;
-using Happymeal.Common.IntegrationEvents;
 using Happymeal.Contracts;
-using Happymeal.Domain.Events;
 using Happymeal.Domain.Params;
 using Happymeal.Infrastructure.Configuration;
 using Happymeal.Infrastructure.Database;
+using Happymeal.Infrastructure.IntegrationEvents;
 using Happymeal.IntegrationTests.Infrastructure;
-using Happymeal.Messaging;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.Configuration;
@@ -21,12 +17,12 @@ using Npgsql;
 
 namespace Happymeal.IntegrationTests.Messaging;
 
-public sealed class RecipeSnapshotPublishingTests(HappymealApiFactory factory) : TestBase(factory)
+public sealed class RecipeResendSnapshotTests(HappymealApiFactory factory) : TestBase(factory)
 {
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Publishing_WhenTheRecipeChangesWhileItIsRead_ShouldSendASingleVersionOfIt()
+    public async Task ResendAllAsync_WhenARecipeChangesWhileItIsRead_ShouldQueueASingleVersionOfIt()
     {
         // Arrange
         var recipeId = Guid.CreateVersion7();
@@ -34,33 +30,24 @@ public sealed class RecipeSnapshotPublishingTests(HappymealApiFactory factory) :
             "api/recipes",
             new CreateRecipeRequestDto(recipeId, "Burger", Ingredients: [new IngredientParams("Beef", 150m, "g")]),
             CancellationToken);
-        var configuration = Factory.Services.GetRequiredService<IConfiguration>();
-        var change = new ChangeBeforeSecondQuery(
-            configuration.GetConnectionString(ServiceExtensions.ConnectionStringName)!);
-        var publisher = new RecordingPublisher();
-
-        // A container of its own, without background workers, so only this test publishes through it.
-        var services = new ServiceCollection();
-        services.AddLogging();
-        services.AddApiServices();
-        services.AddInfrastructure(configuration);
-        services.ConfigureDbContext<HappymealDbContext>(options => options.AddInterceptors(change));
-        services.AddSingleton<IMessagePublisher>(publisher);
-        await using var provider = services.BuildServiceProvider();
-        await using var scope = provider.CreateAsyncScope();
-        var dispatcher = scope.ServiceProvider.GetRequiredService<IDomainEventDispatcher>();
+        var created = await QueryAsync(db => db.OutboxMessages.SingleAsync(CancellationToken));
+        var change = new ChangeBeforeSecondQuery(Factory.Services.GetRequiredService<IConfiguration>()
+            .GetConnectionString(ServiceExtensions.ConnectionStringName)!);
+        await using var services = ServiceHarness.CreateServices(
+            Factory,
+            collection => collection.ConfigureDbContext<HappymealDbContext>(options => options.AddInterceptors(change)));
+        await using var scope = services.CreateAsyncScope();
+        var resender = scope.ServiceProvider.GetRequiredService<RecipeResender>();
 
         // Act
-        var result = await dispatcher.DispatchAsync(
-            new RecipeUpdatedDomainEvent(recipeId, "Burger"),
-            Guid.NewGuid(),
-            CancellationToken);
+        await resender.ResendAllAsync(CancellationToken);
 
         // Assert
         createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
-        result.IsSuccess.Should().BeTrue();
         change.WasApplied.Should().BeTrue();
-        var body = publisher.Bodies.Should().ContainSingle().Which.Should().BeOfType<RecipeChangedIntegrationEvent>().Subject;
+        var resent = await QueryAsync(db => db.OutboxMessages
+            .SingleAsync(message => message.Id != created.Id, CancellationToken));
+        var body = JsonSerializer.Deserialize<RecipeChangedIntegrationEvent>(resent.Payload, JsonSerializerOptions.Web)!;
         body.Version.Should().Be(1);
         body.Name.Should().Be("Burger");
         body.Ingredients.Should().ContainSingle().Which.Name.Should().Be("Beef");
@@ -94,20 +81,6 @@ public sealed class RecipeSnapshotPublishingTests(HappymealApiFactory factory) :
             }
 
             return result;
-        }
-    }
-
-    private sealed class RecordingPublisher : IMessagePublisher
-    {
-        public ConcurrentQueue<object> Bodies { get; } = new();
-
-        public Task<PublishResult> PublishAsync<TEvent>(
-            OutgoingMessage<TEvent> message,
-            CancellationToken cancellationToken = default)
-            where TEvent : IIntegrationEvent
-        {
-            Bodies.Enqueue(message.Body);
-            return Task.FromResult(new PublishResult(PublishStatus.Published));
         }
     }
 }

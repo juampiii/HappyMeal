@@ -11,7 +11,7 @@ Substitute interfaces and framework collaborators. Never substitute domain entit
 
 ```csharp
 _unitOfWork.RecipeRepository.GetAsync(householdId, recipe.Id, Arg.Any<CancellationToken>()).Returns(recipe);
-_unitOfWork.SaveEntitiesAsync(Arg.Any<CancellationToken>()).Returns(true);
+_unitOfWork.TrySaveEntitiesAsync(Arg.Any<CancellationToken>()).Returns(Result.Success(true));
 ```
 
 - `Arg.Any<T>()` for irrelevant arguments, `Arg.Is<T>(x => ...)` for the part that proves behavior.
@@ -19,7 +19,7 @@ _unitOfWork.SaveEntitiesAsync(Arg.Any<CancellationToken>()).Returns(true);
 
 ```csharp
 _unitOfWork.RecipeRepository.Received(1).Add(Arg.Is<Recipe>(r => r.Name == "Burger"));
-await _unitOfWork.DidNotReceive().SaveEntitiesAsync(Arg.Any<CancellationToken>());
+await _unitOfWork.DidNotReceive().TrySaveEntitiesAsync(Arg.Any<CancellationToken>());
 ```
 
 - `ISender`: substitute it when the SUT sends commands (for example a domain event handler). Return a `Result` from `SendAsync` and assert how the SUT maps it.

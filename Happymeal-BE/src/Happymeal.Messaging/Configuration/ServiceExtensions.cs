@@ -17,7 +17,42 @@ public static class ServiceExtensions
             services.AddOptions<MessagingOptions>()
                 .Bind(configuration.GetSection(MessagingOptions.SectionName));
 
-            services.AddSingleton<IMessagePublisher, RabbitMqMessagePublisher>();
+            services.TryAddSingleton<RabbitMqMessagePublisher>();
+            services.TryAddSingleton<IMessagePublisher>(
+                provider => provider.GetRequiredService<RabbitMqMessagePublisher>());
+
+            return services;
+        }
+
+        /// <summary>
+        /// Publishes the outbox of <typeparamref name="TDbContext"/> in the background. The context must be
+        /// registered by the caller and include the outbox (<see cref="OutboxModelBuilderExtensions.AddOutbox"/>).
+        /// It also registers <see cref="IMessagePublisher"/>. The host starts without a broker, and messages wait.
+        /// </summary>
+        public IServiceCollection AddOutboxDispatcher<TDbContext>(IConfiguration configuration)
+            where TDbContext : DbContext
+        {
+            services.AddOptions<OutboxOptions>()
+                .Bind(configuration.GetSection(OutboxOptions.SectionName))
+                .Validate(
+                    options => options.PollInterval >= TimeSpan.FromSeconds(1)
+                        && options.PollInterval <= TimeSpan.FromHours(1),
+                    $"{OutboxOptions.SectionName}:{nameof(OutboxOptions.PollInterval)} must be between 1 second and 1 hour.")
+                .Validate(
+                    options => options.BatchSize is >= 1 and <= 500,
+                    $"{OutboxOptions.SectionName}:{nameof(OutboxOptions.BatchSize)} must be between 1 and 500.")
+                .Validate(
+                    options => options.MaxAttempts is >= 1 and <= 100,
+                    $"{OutboxOptions.SectionName}:{nameof(OutboxOptions.MaxAttempts)} must be between 1 and 100.")
+                .Validate(
+                    options => options.ClaimTimeout >= TimeSpan.FromSeconds(10)
+                        && options.ClaimTimeout <= TimeSpan.FromHours(1),
+                    $"{OutboxOptions.SectionName}:{nameof(OutboxOptions.ClaimTimeout)} must be between 10 seconds and 1 hour.")
+                .ValidateOnStart();
+
+            services.TryAddSingleton(TimeProvider.System);
+            services.AddMessagePublisher(configuration);
+            services.AddHostedService<OutboxDispatcher<TDbContext>>();
 
             return services;
         }

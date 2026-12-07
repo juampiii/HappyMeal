@@ -31,7 +31,7 @@ Happymeal.UnitTests/
 │       ├── Commands/CreateRecipe/CreateRecipeCommandHandlerTests.cs
 │       └── DomainEventHandlers/LogRecipeLifecycleDomainEventHandlerTests.cs
 ├── Infrastructure/
-│   └── Outbox/OutboxSerializerTests.cs
+│   └── Repositories/UnitOfWorkTests.cs
 └── Builders/                     shared test data builders, only when two or more classes need them
 ```
 

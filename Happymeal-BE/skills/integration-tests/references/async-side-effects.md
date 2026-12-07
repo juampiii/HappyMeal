@@ -1,24 +1,22 @@
 ---
 name: integration-tests-async-side-effects
-description: Consult when a test must wait for the outbox to deliver, retry or dead-letter a domain event.
+description: Consult to test what a domain event handler saves, or when a test must wait for the outbox to publish or set aside a message.
 ---
 
-## Why polling
+## Domain events need no waiting
 
-`UnitOfWork.SaveEntitiesAsync` only writes `OutboxMessage` rows. `OutboxDispatcher` delivers them later on its own timer. The HTTP response comes back before any handler runs.
-
-## Assert staging (no waiting)
-
-Right after the call, the row exists in the same transaction as the entity:
+`UnitOfWork` runs the domain event handlers before it saves. When the HTTP response comes back, what they added is already stored, or nothing is:
 
 ```csharp
 var messages = await QueryAsync(db => db.OutboxMessages.AsNoTracking().ToListAsync());
-messages.Should().ContainSingle(m => m.Type == typeof(RecipeCreatedDomainEvent).FullName);
+messages.Should().ContainSingle(m => m.Type == RecipeChangedIntegrationEvent.MessageType);
 ```
 
-## Assert delivery (poll with a timeout)
+The body is the JSON in `Payload`. To test a handler that fails, throws or raises more events, register it after the ones of the API with `ServiceHarness.CreateServices(Factory, ...)` and save through its `IUnitOfWork` (see `Recipes/DomainEventTransactionTests`).
 
-Poll until a condition holds or a timeout expires. Never use a fixed `Task.Delay`.
+## Publishing happens later
+
+`OutboxDispatcher` publishes the rows on its own timer, so poll until a condition holds or a timeout expires. Never use a fixed `Task.Delay`.
 
 ```csharp
 private async Task<T> WaitForAsync<T>(Func<Task<T>> probe, Func<T, bool> isDone, TimeSpan? timeout = null)
@@ -36,31 +34,22 @@ private async Task<T> WaitForAsync<T>(Func<Task<T>> probe, Func<T, bool> isDone,
     }
 }
 
-var processed = await WaitForAsync(
+var waiting = await WaitForAsync(
     () => QueryAsync(db => db.OutboxMessages.AsNoTracking().SingleAsync()),
-    m => m.ProcessedOn is not null);
+    m => m.Error is not null);
 
-processed.ProcessedOn.Should().NotBeNull();
-processed.DeadLetteredOn.Should().BeNull();
+waiting.Attempts.Should().Be(0);
 ```
 
 Move `WaitForAsync` to `TestBase` the first time a second test class needs it.
 
-## Assert the handler effect
+## Failures
 
-When a handler writes state, poll that state instead of the outbox row. When the handler only logs, `ProcessedOn` set and `DeadLetteredOn` null is the proof that it succeeded.
-
-## Failures and dead letters
-
-A handler that returns a failed `Result` or throws increments `Attempts`. After `MaxAttempts` the message gets `DeadLetteredOn`. To test this without waiting for five polls, lower `Outbox:MaxAttempts` and `Outbox:PollInterval` in the factory, and register a failing test handler there.
-
-Two failures do not follow that rule:
-
-- `ErrorType.Unavailable` keeps the message pending with its `Error`, uses no attempt and has no limit. It is retried after `Outbox:ClaimTimeout`.
-- An undeliverable message (`OutboxErrorCodes.Undeliverable`) gets `DeadLetteredOn` on the first try.
+- A temporary failure (broker down or not configured) keeps the message pending with its `Error`, uses no attempt and has no limit. It is retried after `Outbox:ClaimTimeout`.
+- A message that can never be sent (body over the size limit) gets `DeadLetteredOn` on the first try.
 
 Messages never claimed go first, so do not assert that messages are delivered in the order they were stored.
 
 ## Recipe messages
 
-The shared factory has no broker, so recipe events stay pending with the error `Messaging is not configured.` and `ProcessedOn` is never set for them. A test that needs delivery uses `Messaging/RecipePublishingFixture`, which has an API with its own PostgreSQL and RabbitMQ.
+The shared factory has no broker, so recipe messages stay pending with the error `Messaging is not configured.` and `ProcessedOn` is never set for them. A test that needs delivery uses `Messaging/RecipePublishingFixture`, which has an API with its own PostgreSQL and RabbitMQ. The outbox of the library alone is tested in `Messaging/OutboxTests`.
