@@ -1,0 +1,190 @@
+# Operar la mensajería (RabbitMQ)
+
+(Historia 48.) Cómo abrir el panel, recuperar mensajes fallidos, revisar el outbox y
+reenviar las recetas. La instalación y los fallos del despliegue están en
+[README.md](README.md#rabbitmq); las decisiones, en el
+[ADR 0003](../../docs/adr/0003-reliable-messaging.md).
+
+## Cómo viaja un cambio de receta
+
+1. La API guarda el cambio y, en la misma transacción, una fila en el **outbox**
+   (tabla `"Happymeal"."OutboxMessages"`).
+2. La propia API publica en RabbitMQ el estado actual de la receta (mensaje
+   `recipe.changed`, exchange `happymeal.events`).
+3. Cada servicio consumidor tiene su cola, `<servicio>.recipe-changed`, y su cola de
+   fallidos, `<servicio>.recipe-changed.failed`.
+
+Una cola existe desde la primera vez que arranca su consumidor. **Lo publicado antes se
+descarta**, y la fila del outbox figura como enviada: para eso está
+[el reenvío](#reenviar-las-recetas). La historia 48 no despliega ningún consumidor, así
+que en el servidor todavía no hay colas.
+
+## Abrir el panel
+
+El panel solo escucha en el propio servidor. Se llega con un túnel SSH desde la **cuenta de
+administrador**; la cuenta `happymeal-deploy` tiene el reenvío desactivado. Desde
+**PowerShell en el ordenador**, dejando la ventana abierta mientras se usa:
+
+```powershell
+ssh -N -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" -L 15673:127.0.0.1:15672 juampi@192.168.1.142
+```
+
+Abrir `http://127.0.0.1:15673` (se usa el 15673 en el ordenador para no chocar con el
+RabbitMQ local de desarrollo) y entrar con el usuario `happymeal` y la contraseña de
+`RABBITMQ_PASSWORD`, que el administrador consulta en el servidor con
+`sudo grep '^RABBITMQ_PASSWORD=' /etc/happymeal/runtime.env`. No copiarla al repositorio ni
+al chat. Cerrar el túnel con `Ctrl+C`.
+
+## Mensajes fallidos
+
+Un consumidor que no puede procesar un mensaje lo reintenta 5 veces, con esperas de 2, 4,
+8, 16 y 32 segundos (mientras tanto su cola no avanza), y después lo deja en su cola
+`.failed`. Allí se queda hasta que alguien lo mueva. Nada avisa: hay que mirar el panel.
+
+### Encontrar un mensaje fallido
+
+1. En el panel, pestaña **Queues and Streams**: buscar las colas terminadas en `.failed`
+   con `Ready` mayor que 0.
+2. Abrir la cola y desplegar **Get messages**. Dejar **Ack Mode** en
+   `Nack message requeue true` (el mensaje se queda en la cola), indicar cuántos en
+   **Messages** y pulsar **Get Message(s)**. No elegir `Automatic ack`: lo borraría.
+3. Anotar `message_id`. El contenido lleva `recipeId`, `name` y `version`.
+
+El mensaje no guarda el motivo del fallo. Está en los registros del servicio consumidor:
+
+```bash
+sudo docker logs <contenedor del consumidor> 2>&1 | grep <message_id>
+```
+
+### Devolverlo a su cola
+
+Primero corregir la causa. Si no, vuelve a la cola `.failed` en cuanto agote los
+reintentos, en algo más de un minuto.
+
+1. Abrir la cola `.failed` y desplegar **Move messages**.
+2. En **Destination queue** escribir el nombre exacto de la cola **sin** `.failed`, por
+   ejemplo `planner.recipe-changed`. **Revisarlo bien**: si la cola no existe, se crea una
+   nueva y los mensajes van allí, donde nadie los lee. Si pasa, moverlos desde esa cola a
+   la correcta y borrarla.
+3. Pulsar **Move messages**. Mueve **todos** los mensajes de la cola, no solo uno.
+
+La cola `.failed` queda a 0. Los mensajes están procesados cuando la cola principal también
+llega a 0 y no han vuelto a la de fallidos. Mover un mensaje
+antiguo no pisa datos más nuevos: el consumidor ignora una `version` inferior a la que ya
+aplicó. No usar **Purge Messages** ni **Delete Queue** en una cola con mensajes que
+interesen; si se pierden, [reenviar las recetas](#reenviar-las-recetas) recupera su estado
+actual.
+
+## Mensajes del outbox
+
+Estas consultas se ejecutan en el servidor, como root. La opción
+`default_transaction_read_only=on` abre la sesión en solo lectura.
+
+| Estado | En la tabla | Qué significa |
+|---|---|---|
+| Enviado | `ProcessedOn` con fecha y `DeadLetteredOn` vacío | Nada que hacer. |
+| Pendiente | `ProcessedOn` vacío | Se enviará solo. Con `Attempts` 0 y un `Error` de conexión, RabbitMQ no está disponible: se reintenta cada minuto, sin límite. Con `Error` vacío todavía no se ha intentado. Con `Attempts` de 1 a 4 hay otro fallo, que se reintenta. |
+| Apartado | `DeadLetteredOn` con fecha | **No se reintenta.** O nunca podrá enviarse (demasiado grande o receta inexistente) o agotó los 5 intentos. El motivo está en `Error`. |
+
+Mensajes apartados (los 50 más recientes):
+
+```bash
+docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on' happymeal-postgres \
+  psql -U happymeal -d happymeal -v ON_ERROR_STOP=1 -x <<'SQL'
+SELECT "Id", "Type", "Payload", "OccurredOn", "DeadLetteredOn", "Attempts", "Error", "CorrelationId"
+FROM "Happymeal"."OutboxMessages"
+WHERE "DeadLetteredOn" IS NOT NULL
+ORDER BY "DeadLetteredOn" DESC
+LIMIT 50;
+SQL
+```
+
+Mensajes pendientes: cuántos hay y los 50 más antiguos.
+
+```bash
+docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on' happymeal-postgres \
+  psql -U happymeal -d happymeal -v ON_ERROR_STOP=1 <<'SQL'
+SELECT count(*) AS pendientes, min("OccurredOn") AS desde
+FROM "Happymeal"."OutboxMessages"
+WHERE "ProcessedOn" IS NULL;
+
+SELECT "Id", "Type", "Payload", "OccurredOn", "ClaimedAt", "Attempts", "Error"
+FROM "Happymeal"."OutboxMessages"
+WHERE "ProcessedOn" IS NULL
+ORDER BY "OccurredOn"
+LIMIT 50;
+SQL
+```
+
+Un apartado no se vuelve a poner en cola ni hay que editar la tabla: corregir la causa y
+[reenviar las recetas](#reenviar-las-recetas), que publica su estado actual. La fila
+apartada permanece como registro.
+
+Si los pendientes no bajan, comprobar [RabbitMQ](README.md#comprobar-rabbitmq), que la
+contraseña de `runtime.env` sea la usada al crear el volumen, y en la pestaña **Overview**
+del panel que no haya una alarma de memoria (RabbitMQ retiene entonces las publicaciones).
+Los registros de la API dicen por qué: `sudo docker logs --tail 100 happymeal-api-1`. Al
+volver RabbitMQ, los pendientes pueden tardar alrededor de un minuto en empezar a salir.
+
+## Reenviar las recetas
+
+Sirve para dar las recetas a un consumidor nuevo o reparar sus datos, y tras perder el
+volumen de RabbitMQ o tener mensajes apartados. Encola en el outbox un mensaje por receta,
+también las ocultas (borradas), y termina; la API en marcha los publica. No cambia ninguna
+receta y repetirlo no causa daño. Lo reciben todos los consumidores.
+
+**Antes, el consumidor debe haber arrancado:** en el panel, su cola
+`<servicio>.recipe-changed` existe y `Consumers` es al menos 1. Si no, los mensajes se
+descartan y hay que repetir el reenvío.
+
+En el servidor, como root. Usa la imagen de la versión desplegada, espera si hay un
+despliegue en curso y no hace nada si existe `needs-recovery`:
+
+```bash
+(
+set -euo pipefail
+state=/var/lib/happymeal-deploy/state
+exec 9>"$state/lock"
+flock -w 600 9
+[ ! -e "$state/needs-recovery" ] || { echo 'Resolver antes needs-recovery'; exit 1; }
+sha=$(sed -n 's/^sha=//p' "$state/current")
+[ -n "$sha" ]
+env -i PATH="$PATH" HOME=/root HAPPYMEAL_TAG="sha-$sha" \
+  docker compose --project-name happymeal --project-directory /etc/happymeal \
+  --env-file /etc/happymeal/runtime.env -f /etc/happymeal/compose.testing.yml \
+  run --rm --no-deps --pull never -T api resend-recipes
+)
+```
+
+Debe mostrar `Queued N recipe(s) to be sent again.` y terminar. El aviso
+`Cannot load library libgssapi_krb5.so.2` no impide el reenvío. Después, la
+consulta de [pendientes](#mensajes-del-outbox) debe llegar a 0.
+
+La versión desplegada debe incluir la historia 48. Una API anterior no conoce
+`resend-recipes` y arrancaría una segunda API que no termina: interrumpirla con `Ctrl+C`.
+
+## Ensayo: mover un mensaje desde una cola de fallidos
+
+Todavía no hay consumidores, así que el ensayo usa dos colas de prueba creadas a mano. No
+se enlazan al exchange: no reciben cambios de recetas reales.
+
+1. [Abrir el panel](#abrir-el-panel), pestaña **Queues and Streams**, y desplegar
+   **Add a new queue**.
+2. Crear `prueba.recipe-changed`: **Type** `Default for virtual host`, **Durability**
+   `Durable`, y **Add queue**. Crear igual `prueba.recipe-changed.failed`.
+3. Abrir `prueba.recipe-changed.failed` y desplegar **Publish message**. En **Delivery
+   mode** elegir `2 - Persistent`, en **Payload** escribir `mensaje de prueba` y pulsar
+   **Publish message**. Debe indicar `Message published.`
+4. En la misma cola, desplegar **Move messages**, escribir `prueba.recipe-changed` en
+   **Destination queue** y pulsar **Move messages**.
+5. En la lista de colas, tras unos segundos, `prueba.recipe-changed.failed` tiene 0 y
+   `prueba.recipe-changed` tiene 1. Abrir esta y comprobar con **Get messages** que es
+   `mensaje de prueba`.
+6. Borrar las dos colas de prueba: abrir cada una, **Delete** y **Delete Queue**.
+
+## Qué no se conserva
+
+RabbitMQ no tiene copia de seguridad: solo guarda copias de datos que están en PostgreSQL.
+Si se pierde el volumen `happymeal_happymeal-rabbitmq-data`, se pierden las colas y sus
+mensajes, fallidos incluidos. Con los consumidores arrancados de nuevo (recrean sus colas),
+[reenviar las recetas](#reenviar-las-recetas).
