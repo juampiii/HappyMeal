@@ -1,5 +1,7 @@
+using System.Reflection;
 using Happymeal.Application.Common;
 using Happymeal.Application.Features.Recipes;
+using Happymeal.Common.DomainEvents;
 using Happymeal.Common.Results;
 using Microsoft.EntityFrameworkCore;
 using Npgsql;
@@ -7,32 +9,42 @@ using Happymeal.Application.Common.Interfaces;
 using Happymeal.Domain.Base;
 using Happymeal.Domain;
 using Happymeal.Infrastructure.Database;
-using Happymeal.Infrastructure.Outbox;
 
 namespace Happymeal.Infrastructure.Repositories;
 
 internal sealed class UnitOfWork(
     HappymealDbContext dbContext,
-    TimeProvider timeProvider,
+    IDomainEventDispatcher domainEventDispatcher,
     IRecipeRepository recipeRepository,
     IRefreshTokenRepository refreshTokenRepository
 ) : IUnitOfWork
 {
+    private static readonly MethodInfo DispatchMethod =
+        typeof(IDomainEventDispatcher).GetMethod(nameof(IDomainEventDispatcher.DispatchAsync))!;
+
     public IRecipeRepository RecipeRepository => recipeRepository;
 
     public IRefreshTokenRepository RefreshTokenRepository => refreshTokenRepository;
 
-    public async Task<bool> SaveEntitiesAsync(CancellationToken cancellationToken = default)
+    public async Task<Result<bool>> SaveEntitiesAsync(CancellationToken cancellationToken = default)
     {
-        StageDomainEvents();
-        return await dbContext.SaveChangesAsync(cancellationToken) > 0;
+        // Checked before dispatching, so a handler that saves through here does not dispatch the rest first.
+        dbContext.ThrowIfDispatchingDomainEvents();
+
+        var dispatched = await DispatchDomainEventsAsync(cancellationToken);
+        if (dispatched.IsFailure)
+        {
+            return dispatched.Error!;
+        }
+
+        return Result.Success(await dbContext.SaveChangesAsync(cancellationToken) > 0);
     }
 
     public async Task<Result<bool>> TrySaveEntitiesAsync(CancellationToken cancellationToken = default)
     {
         try
         {
-            return Result.Success(await SaveEntitiesAsync(cancellationToken));
+            return await SaveEntitiesAsync(cancellationToken);
         }
         catch (DbUpdateConcurrencyException ex) when (ex.Entries.Count > 0 && ex.Entries.All(entry => entry.Entity is RefreshToken))
         {
@@ -60,7 +72,41 @@ internal sealed class UnitOfWork(
         }
     }
 
-    private void StageDomainEvents()
+    private async Task<Result> DispatchDomainEventsAsync(CancellationToken cancellationToken)
+    {
+        var isDispatched = false;
+        dbContext.IsDispatchingDomainEvents = true;
+        try
+        {
+            // Handlers can raise more events, so it goes on until no aggregate has one left.
+            for (var domainEvents = PullDomainEvents(); domainEvents.Count > 0; domainEvents = PullDomainEvents())
+            {
+                foreach (var domainEvent in domainEvents)
+                {
+                    var result = await DispatchAsync(domainEvent, cancellationToken);
+                    if (result.IsFailure)
+                    {
+                        return result;
+                    }
+                }
+            }
+
+            isDispatched = true;
+            return Result.Success();
+        }
+        finally
+        {
+            dbContext.IsDispatchingDomainEvents = false;
+
+            // Whether a handler failed or threw, a later save must not write half of the change.
+            if (!isDispatched)
+            {
+                dbContext.ChangeTracker.Clear();
+            }
+        }
+    }
+
+    private List<DomainEvent> PullDomainEvents()
     {
         // An edit to owned elements must also update the root so xmin protects
         // the complete aggregate against a concurrent publication.
@@ -72,19 +118,17 @@ internal sealed class UnitOfWork(
             }
         }
 
-        var domainEvents = dbContext.ChangeTracker
+        return [.. dbContext.ChangeTracker
             .Entries<AggregateRoot>()
-            .SelectMany(e => e.Entity.PullDomainEvents())
-            .ToList();
+            .SelectMany(entry => entry.Entity.PullDomainEvents())];
+    }
 
-        if (domainEvents.Count == 0)
-        {
-            return;
-        }
-
-        var occurredOn = timeProvider.GetUtcNow();
-        var outboxMessages = domainEvents.Select(domainEvent => OutboxMessage.Create(domainEvent, occurredOn));
-
-        dbContext.OutboxMessages.AddRange(outboxMessages);
+    private Task<Result> DispatchAsync(
+        DomainEvent domainEvent,
+        CancellationToken cancellationToken)
+    {
+        return (Task<Result>)DispatchMethod
+            .MakeGenericMethod(domainEvent.GetType())
+            .Invoke(domainEventDispatcher, [domainEvent, cancellationToken])!;
     }
 }

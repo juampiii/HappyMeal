@@ -22,6 +22,12 @@ public sealed class Recipe : AggregateRoot, IAuditable
     public bool IsPublished { get; private set; }
     public bool IsHidden { get; private set; }
     public int Version { get; private set; } = 1;
+
+    /// <summary>
+    /// Grows with every change to the recipe, so whoever receives its state can tell which one is older.
+    /// It is not <see cref="Version"/>.
+    /// </summary>
+    public int ChangeCounter { get; private set; } = 1;
     public uint Revision { get; private set; }
     private List<RecipeIngredient> _ingredients = [];
     public IReadOnlyList<RecipeIngredient> Ingredients => _ingredients.AsReadOnly();
@@ -73,6 +79,7 @@ public sealed class Recipe : AggregateRoot, IAuditable
         }
 
         Apply(normalized);
+        ChangeCounter++;
         AddDomainEvent(new RecipeUpdatedDomainEvent(Id, Name));
 
         return Result.Success();
@@ -104,6 +111,7 @@ public sealed class Recipe : AggregateRoot, IAuditable
             return error;
         }
         IsPublished = true;
+        ChangeCounter++;
         AddDomainEvent(new RecipePublishedDomainEvent(Id, Version));
         return Result.Success();
     }
@@ -115,6 +123,7 @@ public sealed class Recipe : AggregateRoot, IAuditable
             return Result.Success();
         }
         IsHidden = true;
+        ChangeCounter++;
         AddDomainEvent(new RecipeHiddenDomainEvent(Id));
         return Result.Success();
     }

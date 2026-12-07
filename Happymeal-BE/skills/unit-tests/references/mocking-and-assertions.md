@@ -11,7 +11,7 @@ Substitute interfaces and framework collaborators. Never substitute domain entit
 
 ```csharp
 _unitOfWork.RecipeRepository.GetAsync(householdId, recipe.Id, Arg.Any<CancellationToken>()).Returns(recipe);
-_unitOfWork.SaveEntitiesAsync(Arg.Any<CancellationToken>()).Returns(true);
+_unitOfWork.TrySaveEntitiesAsync(Arg.Any<CancellationToken>()).Returns(Result.Success(true));
 ```
 
 - `Arg.Any<T>()` for irrelevant arguments, `Arg.Is<T>(x => ...)` for the part that proves behavior.
@@ -19,10 +19,10 @@ _unitOfWork.SaveEntitiesAsync(Arg.Any<CancellationToken>()).Returns(true);
 
 ```csharp
 _unitOfWork.RecipeRepository.Received(1).Add(Arg.Is<Recipe>(r => r.Name == "Burger"));
-await _unitOfWork.DidNotReceive().SaveEntitiesAsync(Arg.Any<CancellationToken>());
+await _unitOfWork.DidNotReceive().TrySaveEntitiesAsync(Arg.Any<CancellationToken>());
 ```
 
-- `ISender`: substitute it when the SUT sends commands (for example a domain event handler). Return a `Result` from `SendAsync` and assert how the SUT maps it.
+- `ISender`: substitute it when the SUT sends commands or queries (for example `HouseholdMemberAuthorizationHandler`). Return a `Result` from `SendAsync` and assert how the SUT maps it. Domain event handlers do not send commands that save: substitute the collaborators they change.
 - `ILogger<T>`: create `Substitute.For<ILogger<T>>()` when needed. Do not verify logs unless logging is the contract under test.
 - `TimeProvider`: `var timeProvider = Substitute.For<TimeProvider>(); timeProvider.GetUtcNow().Returns(now);`. Never compare against a fresh `DateTimeOffset.UtcNow` in the assertion.
 - Exceptions: use `.Throws(...)`/`.ThrowsAsync(...)` (from `NSubstitute.ExceptionExtensions`) only when the SUT handles or surfaces the exception.

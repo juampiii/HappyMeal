@@ -1,4 +1,5 @@
 using Happymeal.Application.Common.Interfaces;
+using Happymeal.Common.DomainEvents;
 using Happymeal.Infrastructure.Database;
 using Happymeal.Infrastructure.Repositories;
 using Microsoft.EntityFrameworkCore;
@@ -27,7 +28,7 @@ public class UnitOfWorkTests
         await using var dbContext = new FailingSaveContext(options, databaseError);
         var unitOfWork = new UnitOfWork(
             dbContext,
-            TimeProvider.System,
+            Substitute.For<IDomainEventDispatcher>(),
             Substitute.For<IRecipeRepository>(),
             Substitute.For<IRefreshTokenRepository>());
 

@@ -11,7 +11,6 @@ public static class DomainEventServiceCollectionExtensions
         /// <summary>Registers the dispatcher and every <see cref="IDomainEventHandler{TDomainEvent}"/> found in the given assembly.</summary>
         public IServiceCollection AddDomainEventHandlers(Assembly assembly)
         {
-            var catalog = services.GetOrAddCatalog();
             var handlerInterfaceType = typeof(IDomainEventHandler<>);
 
             var handlerTypes = assembly.GetTypes()
@@ -25,29 +24,12 @@ public static class DomainEventServiceCollectionExtensions
                 foreach (var closedInterface in closedInterfaces)
                 {
                     services.AddScoped(closedInterface, handlerType);
-                    catalog.Add(closedInterface.GetGenericArguments()[0], handlerType);
                 }
             }
 
             services.TryAddScoped<IDomainEventDispatcher, DomainEventDispatcher>();
 
             return services;
-        }
-
-        private DomainEventHandlerCatalog GetOrAddCatalog()
-        {
-            var existing = services
-                .FirstOrDefault(d => d.ServiceType == typeof(IDomainEventHandlerCatalog))
-                ?.ImplementationInstance;
-
-            if (existing is DomainEventHandlerCatalog catalog)
-            {
-                return catalog;
-            }
-
-            catalog = new DomainEventHandlerCatalog();
-            services.AddSingleton<IDomainEventHandlerCatalog>(catalog);
-            return catalog;
         }
     }
 }

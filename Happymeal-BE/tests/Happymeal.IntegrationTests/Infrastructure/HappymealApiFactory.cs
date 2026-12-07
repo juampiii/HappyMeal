@@ -27,6 +27,9 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
 
     public FakeRecognizerNetwork Recognizer { get; } = new();
 
+    /// <summary>Extra settings of the API. Set them before the factory is initialized.</summary>
+    public IReadOnlyDictionary<string, string?> Settings { get; init; } = new Dictionary<string, string?>();
+
     private Respawner _respawner = null!;
     private DbConnection _respawnConnection = null!;
 
@@ -92,6 +95,11 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
         builder.UseSetting("Authentication:Jwt:PrivateKey", JwtPrivateKey);
         builder.UseSetting("Authentication:Jwt:Issuer", "happymeal-tests");
         builder.UseSetting("Authentication:Jwt:Audience", "happymeal-tests");
+        foreach (var (key, value) in Settings)
+        {
+            builder.UseSetting(key, value);
+        }
+
         builder.ConfigureServices(services =>
         {
             services.RemoveAll<IGoogleTokenVerifier>();

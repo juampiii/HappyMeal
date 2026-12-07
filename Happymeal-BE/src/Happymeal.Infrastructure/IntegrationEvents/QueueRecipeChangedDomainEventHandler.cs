@@ -1,0 +1,60 @@
+using Happymeal.Common.DomainEvents;
+using Happymeal.Common.Results;
+using Happymeal.Domain.Events;
+using Happymeal.Infrastructure.Database;
+using Happymeal.Messaging;
+
+namespace Happymeal.Infrastructure.IntegrationEvents;
+
+/// <summary>
+/// Adds the state of a changed recipe to the outbox. It takes it from the aggregate that is about to be saved,
+/// so the message and the change are committed together.
+/// </summary>
+internal sealed class QueueRecipeChangedDomainEventHandler(
+    HappymealDbContext dbContext,
+    IOutbox<HappymealDbContext> outbox,
+    TimeProvider timeProvider) :
+    IDomainEventHandler<RecipeCreatedDomainEvent>,
+    IDomainEventHandler<RecipeUpdatedDomainEvent>,
+    IDomainEventHandler<RecipePublishedDomainEvent>,
+    IDomainEventHandler<RecipeHiddenDomainEvent>
+{
+    public Task<Result> HandleAsync(
+        RecipeCreatedDomainEvent domainEvent,
+        CancellationToken cancellationToken = default)
+    {
+        return QueueAsync(domainEvent.RecipeId);
+    }
+
+    public Task<Result> HandleAsync(
+        RecipeUpdatedDomainEvent domainEvent,
+        CancellationToken cancellationToken = default)
+    {
+        return QueueAsync(domainEvent.RecipeId);
+    }
+
+    public Task<Result> HandleAsync(
+        RecipePublishedDomainEvent domainEvent,
+        CancellationToken cancellationToken = default)
+    {
+        return QueueAsync(domainEvent.RecipeId);
+    }
+
+    public Task<Result> HandleAsync(
+        RecipeHiddenDomainEvent domainEvent,
+        CancellationToken cancellationToken = default)
+    {
+        return QueueAsync(domainEvent.RecipeId);
+    }
+
+    private Task<Result> QueueAsync(Guid recipeId)
+    {
+        // The recipe raised the event, so the context tracks it.
+        var recipe = dbContext.Recipes.Local.FindEntry(recipeId)?.Entity
+            ?? throw new InvalidOperationException($"Recipe {recipeId} is not tracked by the context.");
+
+        outbox.Add(RecipeChangedMapper.MapToIntegrationEvent(recipe), timeProvider.GetUtcNow());
+
+        return Task.FromResult(Result.Success());
+    }
+}

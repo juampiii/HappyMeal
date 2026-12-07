@@ -41,9 +41,9 @@ Never put EF Core, HTTP or configuration concerns in Domain.
 1. Nest a `public sealed class Handler(...)` alongside `Command` or `Query` inside `<Name>Feature`. Implement `ICommandHandler<Command>`, `ICommandHandler<Command, TResponse>` or `IQueryHandler<Query, TResponse>` as appropriate. The assembly scanner includes nested handlers. Call sites use `<Name>Feature.Command` or `<Name>Feature.Query`, avoiding namespace aliases.
 2. Use guard clauses: not found -> `return Error.NotFound(...)`, conflict -> `return Error.Conflict(...)`.
 3. Map the command to Domain params through a feature-local Application `<Entity>Mapper.MapToParams(command)`, storing a `parameters` variable. Keep field-by-field construction in the mapper; call the Domain factory or mutator with those params. On failure pass the error through: `return result.Error!;`.
-4. Persist through `IUnitOfWork` repositories and call `SaveEntitiesAsync` once (commands only).
+4. Persist through `IUnitOfWork` repositories and call `TrySaveEntitiesAsync` once (commands only). Return its error when it fails.
 5. Return `Result.Success(dto)` or `Result.Success()`.
-6. To react to a domain event, add an `IDomainEventHandler<TDomainEvent>` in `Features/<Feature>/DomainEventHandlers/`. It must be idempotent.
+6. To react to a domain event, add an `IDomainEventHandler<TDomainEvent>` in `Features/<Feature>/DomainEventHandlers/`. It runs before the save, in the same transaction, and never saves.
 
 ## 5. Implement Infrastructure
 
@@ -63,7 +63,7 @@ Never put EF Core, HTTP or configuration concerns in Domain.
 ## 7. Test at the Right Boundary
 
 - Domain rules, params validation, handlers with substituted collaborators, domain event handlers: `unit-tests` skill.
-- Endpoint wiring, EF mapping and queries, migrations, outbox delivery: `integration-tests` skill. These start a PostgreSQL container, so prefer a unit test when it proves the logic.
+- Endpoint wiring, EF mapping and queries, migrations, domain event atomicity, outbox delivery: `integration-tests` skill. These start a PostgreSQL container, so prefer a unit test when it proves the logic.
 
 Do not add packages or change test project configuration unless the task asks for it.
 
@@ -71,8 +71,8 @@ Do not add packages or change test project configuration unless the task asks fo
 
 - Contracts were defined before the implementation.
 - Layer boundaries hold and controllers stay thin.
-- Handlers return `Result`/`Result<T>` for expected outcomes; commands call `SaveEntitiesAsync` once; queries never save.
+- Handlers return `Result`/`Result<T>` for expected outcomes; commands save the unit of work once; queries never save.
 - Domain validation errors reach HTTP as `400 ValidationProblemDetails` with paths that match the request body.
-- New domain events have idempotent handlers, or none on purpose.
+- New domain events have handlers that never save, or none on purpose. Consumers of new integration events tolerate repeated deliveries.
 - EF configuration, migration and DI registration were updated together.
 - The solution builds and the unit tests pass.

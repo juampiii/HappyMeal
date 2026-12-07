@@ -103,7 +103,7 @@ public interface IQueryHandler<in TQuery, TResponse> where TQuery : IQuery<TResp
 }
 ```
 
-- Commands change state. Queries only read. A query handler never calls `SaveEntitiesAsync`.
+- Commands change state. Queries only read. A query handler never saves the unit of work.
 - Commands and queries have their own handlers and share the same dispatch path.
 - `AddApplicationServices` scans the assembly and registers every closed handler interface. No manual registration.
 - Callers use `ISender.SendAsync(request)`. It resolves the single handler for the request type. A missing handler throws `InvalidOperationException` and indicates a registration error.
@@ -114,8 +114,8 @@ public interface IQueryHandler<in TQuery, TResponse> where TQuery : IQuery<TResp
 
 | Type | Used for |
 |------|----------|
-| `Result` | Operations without a value: entity mutators, `ICommand` handlers, domain event handlers, the dispatcher. |
-| `Result<T>` | Operations with a value: entity factories, `ICommand<T>` and `IQuery<T>` handlers, the outbox serializer. |
+| `Result` | Operations without a value: entity mutators, `ICommand` handlers, domain event handlers, the domain event dispatcher. |
+| `Result<T>` | Operations with a value: entity factories, `ICommand<T>` and `IQuery<T>` handlers, the unit of work. |
 | `Error(ErrorType Type, string Message)` | The failure. `ErrorType`: `Failure`, `Validation`, `BadRequest`, `NotFound`, `Conflict`, `Unavailable` (a service the API depends on gives no usable answer; 503). `Validation` errors also carry `ValidationErrors` (C# property path -> messages). |
 
 `Happymeal.Common.Validation` has `IValidatable`, `ValidationFailure(PropertyName, Message)` and `ToValidationError()`, which returns an `Error` of type `Validation`, or `null` when there are no failures.
@@ -155,14 +155,14 @@ public static class UpdateRecipeFeature
                 return updateResult.Error!;
             }
 
-            await unitOfWork.SaveEntitiesAsync(cancellationToken);
-            return Result.Success(RecipeDto.From(recipe));
+            var saved = await unitOfWork.TrySaveEntitiesAsync(cancellationToken);
+            return saved.IsFailure ? saved.Error! : Result.Success(RecipeDto.From(recipe));
         }
     }
 }
 ```
 
-Handlers use guard clauses, delegate invariants to Domain, return `Result` for expected outcomes and call `SaveEntitiesAsync` once.
+Handlers use guard clauses, delegate invariants to Domain, return `Result` for expected outcomes and save the unit of work once (`TrySaveEntitiesAsync`).
 
 ## Infrastructure Layer
 
@@ -170,10 +170,10 @@ Handlers use guard clauses, delegate invariants to Domain, return `Result` for e
 
 - `Database/HappymealDbContext` (default schema `Happymeal`), `Database/Configurations/*Configuration.cs` (one per entity, applied by assembly scan), `Database/Migrations/`, `DesignTimeHappymealDbContext` for the EF CLI.
 - `Repositories/`: one repository per aggregate plus `UnitOfWork`. Repositories and `UnitOfWork` are `internal sealed`.
-- `Outbox/`: `OutboxMessage`, `OutboxSerializer`, `OutboxOptions`, `OutboxDispatcher`.
+- `IntegrationEvents/`: domain event handlers that add integration events to the outbox, and `RecipeResender` for the resend command. The outbox itself belongs to `Happymeal.Messaging`.
 - `Configuration/ServiceExtensions.AddInfrastructure(configuration)`.
 
-`GetAsync` returns a tracked entity, so changes and events are seen by `SaveEntitiesAsync`. List queries (`GetAllAsync`) use `AsNoTracking()`. Recipe reads take the household id, which handlers get from `ICurrentHousehold`. `Add` and `Delete` are synchronous and only change the tracker. Only `UnitOfWork.SaveEntitiesAsync` and the outbox dispatcher call `SaveChanges`.
+`GetAsync` returns a tracked entity, so changes and events are seen by the unit of work. List queries (`GetAllAsync`) use `AsNoTracking()`. Recipe reads take the household id, which handlers get from `ICurrentHousehold`. `Add` and `Delete` are synchronous and only change the tracker. Only `UnitOfWork`, the outbox dispatcher, the message consumers and the one-off tasks that `Program.cs` runs (`HouseholdMemberSeeder`, `RecipeResender`) call `SaveChanges`.
 
 ## API Layer
 
@@ -191,7 +191,7 @@ HTTP request
   -> Controller (body DTO -> command/query)
   -> ISender.SendAsync -> ICommandHandler / IQueryHandler .HandleAsync
   -> Domain entity (Create / Update / MarkAsDeleted) -> Result<T> / Result
-  -> IUnitOfWork repositories -> SaveEntitiesAsync (entity + outbox rows, one transaction)
+  -> IUnitOfWork repositories -> TrySaveEntitiesAsync (domain event handlers, then entity + outbox rows in one transaction)
   -> Result / Result<T>
   -> ControllerExtensions.ToActionResult
   -> HTTP response (200/201/204 or ProblemDetails)
@@ -210,25 +210,24 @@ var id = command.Id ?? Guid.CreateVersion7();
 - The existence check and the insert are not atomic. Two concurrent requests with the same id can both pass the check; the second fails on the primary key (500). There is a `// TODO` in `CreateRecipeFeature.Handler`.
 - Guid v7 is time ordered and PostgreSQL compares `uuid` byte by byte, so v7 keys do not fragment the index.
 
-## Unit of Work and Domain Events (outbox)
+## Unit of Work and Domain Events
 
-Happymeal saves domain events in the outbox in the same transaction as entity changes. The background dispatcher delivers them after that transaction commits.
+Domain events are handled inside the transaction of the change. The outbox holds only what leaves the service.
 
 `UnitOfWork.SaveEntitiesAsync`:
 
-1. Pulls the pending events from every tracked `AggregateRoot` (added, modified or deleted) with `PullDomainEvents()`.
-2. Serializes each event into an `OutboxMessage` (full type name + JSON payload + new correlation id) and adds the rows to `OutboxMessages`.
-3. Calls `SaveChangesAsync` once. Entity changes and outbox rows commit together or not at all. Returns `true` when something was written.
+1. Pulls the pending events from every tracked `AggregateRoot` (added, modified or deleted) with `PullDomainEvents()`. A root with events is also marked as modified, so an edit of only its owned elements is still protected against concurrent changes.
+2. Dispatches each event to its handlers, in the DI scope of the caller, so they share its `HappymealDbContext`. It repeats until no aggregate has events left, so events raised by a handler are dispatched too.
+3. Calls `SaveChangesAsync` once. The aggregate and what the handlers added commit together or not at all.
 
-`OutboxDispatcher` (a `BackgroundService`) delivers them later. See [`runtime-and-integrations.md`](runtime-and-integrations.md) for the polling, claiming and retry rules.
+It returns `Result<bool>` (`true` when something was written). A handler that returns a failed `Result` stops everything: that error is returned, nothing is saved and the change tracker is cleared. An exception from a handler does the same and reaches the caller. `TrySaveEntitiesAsync` also turns known conflicts with the stored data into errors.
 
 Design rules:
 
-- A handler runs after `SaveEntitiesAsync` returns, in its own DI scope, outside the caller's transaction. The HTTP response does not wait for it.
-- Delivery is at least once. A handler can run more than once for the same event, so it must be idempotent.
-- Only events on entities the change tracker sees are staged. Load the entity with the tracked `GetAsync`.
-- To delete an aggregate and publish an event, call the domain method that raises the event (`MarkAsDeleted`) before `Repository.Delete`.
-- Renaming or moving a domain event type breaks pending outbox rows, because they store the full type name. Make sure the outbox is empty before such a change, or keep the old type.
+- Handlers never save. While they run, `SaveChanges` on the context and `SaveEntitiesAsync` on the unit of work throw `InvalidOperationException`. For the same reason they do not open transactions or use `ExecuteUpdate`, `ExecuteDelete` or raw SQL writes, which would commit on their own.
+- A handler runs before the change is committed, and the save can still be rejected. Do nothing in it that cannot be rolled back, such as calling another service: add an integration event to the outbox instead.
+- Only events on entities the change tracker sees are dispatched. Load the entity with the tracked `GetAsync`.
+- To delete an aggregate and raise an event, call the domain method that raises the event (`MarkAsDeleted`) before `Repository.Delete`.
 
 ## Domain Event Handlers
 
@@ -240,13 +239,13 @@ public sealed class LogRecipeLifecycleDomainEventHandler(ILogger<LogRecipeLifecy
     IDomainEventHandler<RecipeUpdatedDomainEvent>,
     IDomainEventHandler<RecipeHiddenDomainEvent>
 {
-    public Task<Result> HandleAsync(RecipeCreatedDomainEvent domainEvent, Guid correlationId, CancellationToken cancellationToken = default) { ... }
+    public Task<Result> HandleAsync(RecipeCreatedDomainEvent domainEvent, CancellationToken cancellationToken = default) { ... }
 }
 ```
 
 - Name handlers after the reaction. Use `<Reaction>When<Event>DomainEventHandler` for one event, for example `CreateShoppingListWhenRecipeCreatedDomainEventHandler`. Use `<Reaction>DomainEventHandler` when one class reacts the same way to several events. See the [domain event handler example in Microsoft's eShop](https://learn.microsoft.com/en-us/dotnet/architecture/microservices/microservice-ddd-cqrs-patterns/domain-events-design-implementation#how-to-handle-domain-events).
-- Put handlers with application logic in `Features/<Feature>/DomainEventHandlers/`. A handler that only talks to an external system belongs in Infrastructure.
-- `AddDomainEventHandlers(assembly)` registers every closed `IDomainEventHandler<>` and records it in `IDomainEventHandlerCatalog`. A class may handle several events.
-- Keep handlers thin. If the reaction is real business work, send a command with `ISender` and return its `Result`.
-- A failed `Result` or an exception makes the outbox retry the message, up to `MaxAttempts`, then dead-letter it.
-- An event with no handlers is marked processed and skipped.
+- Put handlers with application logic in `Features/<Feature>/DomainEventHandlers/`. A handler that only deals with technical concerns, such as queuing an integration event, belongs in Infrastructure.
+- `AddDomainEventHandlers(assembly)` registers every closed `IDomainEventHandler<>`. A class may handle several events.
+- Keep handlers thin. They change tracked aggregates through repositories and domain methods. Do not send a command that saves.
+- Handlers receive no correlation id. The outbox and the log scope already have it (see Correlation in [`runtime-and-integrations.md`](runtime-and-integrations.md)).
+- An event with no handlers is simply dropped.
