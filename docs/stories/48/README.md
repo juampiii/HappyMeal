@@ -58,13 +58,9 @@ recognizer are out of scope.
 | Failed messages are handled in the RabbitMQ panel, reachable only through an SSH tunnel | Already built, works for any service and shows queues piling up | Own commands to list and retry |
 | RabbitMQ is not backed up | It only holds copies; Postgres is the source and the resend command rebuilds them. A failed message lost with the volume is recovered by resending. | Back up the broker volume |
 | A RabbitMQ failure does not block the API deployment or start | The recipe book must work without messaging | Make the API depend on the broker |
+| The RabbitMQ container is limited to 512 MB | Leaves room over its idle use and is affordable on an 8 GB server. Near the limit it holds back publishers and changes wait in the outbox. | 256 MB: the hold would trigger near idle use. 1 GB: adds nothing at this load. |
 
-### Pending questions
-
-| Question | How it will be resolved | Step that depends on it |
-| --- | --- | --- |
-| Does the server SSH configuration allow the tunnel to the panel? | Try it with the administrator account; if not, the owner decides how to enable it | 1 |
-| What memory limit does RabbitMQ need on this server? | Measure the container idle and with all recipes resent | 1 |
+The owner confirms that the server allows the SSH tunnel to the panel.
 
 ## 4. Steps overview
 
@@ -95,7 +91,7 @@ Have the broker locally and on the server without exposing anything to the inter
 **What we will do**
 
 - Add `rabbitmq` (image with the panel) to `docker-compose.yml` and
-  `deploy/compose.testing.yml`: volume, fixed `hostname`, memory limit and health check.
+  `deploy/compose.testing.yml`: volume, fixed `hostname`, 512 MB limit and health check.
   Panel port on `127.0.0.1` only; messaging port on the Compose network only (locally,
   also on `127.0.0.1`).
 - Create an own user with the password from `runtime.env`.
@@ -115,6 +111,7 @@ port on your PC that reaches the server panel through the SSH connection.
   deployed).
 - Locally, a message is still in its queue after recreating the container.
 - The panel answers on `127.0.0.1` and no RabbitMQ port is on other interfaces.
+- Idle memory use is measured and well within 512 MB; otherwise a new limit is agreed.
 
 **If something fails**
 

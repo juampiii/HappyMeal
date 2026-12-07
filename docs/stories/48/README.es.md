@@ -58,13 +58,9 @@ alertas automáticas y el uso de la librería por el reconocedor.
 | Los fallidos se gestionan en el panel de RabbitMQ, solo accesible por túnel SSH | Ya viene hecho, sirve para cualquier servicio y muestra si las colas se acumulan | Órdenes propias para listar y reintentar |
 | RabbitMQ no entra en los backups | Solo guarda copias; el origen es Postgres y la orden de reenvío las regenera. Un fallido perdido con el volumen se recupera reenviando. | Copiar el volumen del broker |
 | Un fallo de RabbitMQ no bloquea el despliegue de la API ni su arranque | El recetario debe funcionar sin mensajería | Hacer que la API dependa del broker |
+| El contenedor de RabbitMQ tiene un límite de 512 MB | Deja margen sobre su consumo en reposo y es asumible en un servidor de 8 GB. Si se acerca al límite, frena a quien publica y los cambios esperan en el outbox. | 256 MB: el freno saltaría cerca del consumo en reposo. 1 GB: no aporta con esta carga. |
 
-### Dudas pendientes
-
-| Duda | Cómo se resolverá | Paso que depende de ella |
-| --- | --- | --- |
-| ¿La configuración SSH del servidor permite el túnel al panel? | Probarlo con la cuenta de administrador; si no, el propietario decide cómo habilitarlo | 1 |
-| ¿Qué límite de memoria necesita RabbitMQ en este servidor? | Medir el contenedor en reposo y con las recetas reenviadas | 1 |
+El propietario confirma que el servidor permite el túnel SSH hasta el panel.
 
 ## 4. Vista general de los pasos
 
@@ -95,7 +91,7 @@ Tener el broker en el entorno local y en el servidor sin exponer nada a internet
 **Qué haremos**
 
 - Añadir `rabbitmq` (imagen con panel) a `docker-compose.yml` y a
-  `deploy/compose.testing.yml`: volumen, `hostname` fijo, límite de memoria y control
+  `deploy/compose.testing.yml`: volumen, `hostname` fijo, límite de 512 MB y control
   de salud. El puerto del panel solo en `127.0.0.1`; el de mensajes, solo en la red de
   Compose (en local, también en `127.0.0.1`).
 - Crear un usuario propio con la contraseña de `runtime.env`.
@@ -115,6 +111,8 @@ puerto que lleva al panel del servidor por la conexión SSH.
   desplegada).
 - En local, un mensaje sigue en su cola tras recrear el contenedor.
 - El panel responde en `127.0.0.1` y no hay puertos de RabbitMQ en otras interfaces.
+- El consumo en reposo queda medido y holgado dentro de los 512 MB; si no, se acuerda
+  otro límite.
 
 **Si algo falla**
 
