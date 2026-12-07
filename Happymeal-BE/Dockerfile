@@ -6,6 +6,7 @@ COPY global.json ./
 COPY src/Happymeal.API/Happymeal.API.csproj src/Happymeal.API/
 COPY src/Happymeal.Application/Happymeal.Application.csproj src/Happymeal.Application/
 COPY src/Happymeal.Common/Happymeal.Common.csproj src/Happymeal.Common/
+COPY src/Happymeal.Contracts/Happymeal.Contracts.csproj src/Happymeal.Contracts/
 COPY src/Happymeal.Domain/Happymeal.Domain.csproj src/Happymeal.Domain/
 COPY src/Happymeal.Infrastructure/Happymeal.Infrastructure.csproj src/Happymeal.Infrastructure/
 COPY src/Happymeal.Messaging/Happymeal.Messaging.csproj src/Happymeal.Messaging/
