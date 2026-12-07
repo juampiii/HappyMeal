@@ -116,7 +116,6 @@ public class UnitOfWorkDomainEventsTests
     {
         public Task<Result> HandleAsync(
             RecipeCreatedDomainEvent domainEvent,
-            Guid correlationId,
             CancellationToken cancellationToken = default)
         {
             return handle();

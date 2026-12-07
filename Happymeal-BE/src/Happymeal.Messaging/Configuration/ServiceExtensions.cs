@@ -11,6 +11,16 @@ public static class ServiceExtensions
 {
     extension(IServiceCollection services)
     {
+        /// <summary>Registers <see cref="ICorrelationContext"/>. The outbox and the consumers already do.</summary>
+        public IServiceCollection AddCorrelationContext()
+        {
+            services.TryAddScoped<CorrelationContext>();
+            services.TryAddScoped<ICorrelationContext>(
+                provider => provider.GetRequiredService<CorrelationContext>());
+
+            return services;
+        }
+
         /// <summary>Registers <see cref="IMessagePublisher"/>. It does not connect until the first publish.</summary>
         public IServiceCollection AddMessagePublisher(IConfiguration configuration)
         {
@@ -25,9 +35,10 @@ public static class ServiceExtensions
         }
 
         /// <summary>
-        /// Publishes the outbox of <typeparamref name="TDbContext"/> in the background. The context must be
-        /// registered by the caller and include the outbox (<see cref="OutboxModelBuilderExtensions.AddOutbox"/>).
-        /// It also registers <see cref="IMessagePublisher"/>. The host starts without a broker, and messages wait.
+        /// Registers <see cref="IOutbox{TDbContext}"/> and publishes the outbox of <typeparamref name="TDbContext"/>
+        /// in the background. The context must be registered by the caller and include the outbox
+        /// (<see cref="OutboxModelBuilderExtensions.AddOutbox"/>). It also registers <see cref="IMessagePublisher"/>
+        /// and <see cref="ICorrelationContext"/>. The host starts without a broker, and messages wait.
         /// </summary>
         public IServiceCollection AddOutboxDispatcher<TDbContext>(IConfiguration configuration)
             where TDbContext : DbContext
@@ -52,6 +63,8 @@ public static class ServiceExtensions
 
             services.TryAddSingleton(TimeProvider.System);
             services.AddMessagePublisher(configuration);
+            services.AddCorrelationContext();
+            services.TryAddScoped<IOutbox<TDbContext>, Outbox<TDbContext>>();
             services.AddHostedService<OutboxDispatcher<TDbContext>>();
 
             return services;
@@ -78,6 +91,7 @@ public static class ServiceExtensions
                         + $"{TimeSpan.Zero} and {MessagingOptions.MaxRetryBaseDelay}.")
                 .ValidateOnStart();
 
+            services.AddCorrelationContext();
             services.TryAddScoped<THandler>();
 
             var endpoint = new ConsumerEndpoint(

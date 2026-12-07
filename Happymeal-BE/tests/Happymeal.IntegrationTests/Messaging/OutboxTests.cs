@@ -32,9 +32,11 @@ public sealed class OutboxTests(OutboxFixture fixture) : IClassFixture<OutboxFix
     {
         // Arrange
         var queue = await fixture.RabbitMq.DeclareQueueAsync(ProbeEvent.MessageType);
-        var correlationId = Guid.NewGuid();
-        await using var context = fixture.CreateContext();
-        var messageId = context.AddToOutbox(new ProbeEvent("a"), correlationId, DateTimeOffset.UtcNow);
+        await using var services = CreateServices();
+        await using var scope = services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<PlannerDbContext>();
+        var correlationId = scope.ServiceProvider.GetRequiredService<ICorrelationContext>().CorrelationId;
+        var messageId = GetOutbox(scope).Add(new ProbeEvent("a"), DateTimeOffset.UtcNow);
         var rowsBeforeSaving = await CountRowsAsync();
         await context.SaveChangesAsync(CancellationToken);
 
@@ -65,9 +67,12 @@ public sealed class OutboxTests(OutboxFixture fixture) : IClassFixture<OutboxFix
     {
         // Arrange
         var queue = await fixture.RabbitMq.DeclareQueueAsync(ProbeEvent.MessageType);
-        await using var context = fixture.CreateContext();
+        await using var services = CreateServices();
+        await using var scope = services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<PlannerDbContext>();
+        var outbox = GetOutbox(scope);
         var ids = Enumerable.Range(0, 100)
-            .Select(i => context.AddToOutbox(new ProbeEvent($"{i}"), Guid.NewGuid(), DateTimeOffset.UtcNow))
+            .Select(i => outbox.Add(new ProbeEvent($"{i}"), DateTimeOffset.UtcNow))
             .ToList();
         await context.SaveChangesAsync(CancellationToken);
 
@@ -88,14 +93,17 @@ public sealed class OutboxTests(OutboxFixture fixture) : IClassFixture<OutboxFix
     {
         // Arrange
         var queue = await fixture.RabbitMq.DeclareQueueAsync(ProbeEvent.MessageType);
-        await using var context = fixture.CreateContext();
+        await using var services = CreateServices();
+        await using var scope = services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<PlannerDbContext>();
+        var outbox = GetOutbox(scope);
         var longAgo = DateTimeOffset.UtcNow.AddHours(-1);
-        var waitingId = context.AddToOutbox(new ProbeEvent("waiting"), Guid.NewGuid(), longAgo);
+        var waitingId = outbox.Add(new ProbeEvent("waiting"), longAgo);
         await context.SaveChangesAsync(CancellationToken);
         await context.Set<OutboxMessage>().ExecuteUpdateAsync(
             rows => rows.SetProperty(row => row.ClaimedAt, longAgo),
             CancellationToken);
-        var newId = context.AddToOutbox(new ProbeEvent("new"), Guid.NewGuid(), DateTimeOffset.UtcNow);
+        var newId = outbox.Add(new ProbeEvent("new"), DateTimeOffset.UtcNow);
         await context.SaveChangesAsync(CancellationToken);
 
         // Act
@@ -114,8 +122,10 @@ public sealed class OutboxTests(OutboxFixture fixture) : IClassFixture<OutboxFix
     {
         // Arrange: what code from before the outbox held integration events would insert.
         var queue = await fixture.RabbitMq.DeclareQueueAsync(ProbeEvent.MessageType);
-        await using var context = fixture.CreateContext();
-        context.AddToOutbox(new ProbeEvent("old"), Guid.NewGuid(), DateTimeOffset.UtcNow);
+        await using var services = CreateServices();
+        await using var scope = services.CreateAsyncScope();
+        var context = scope.ServiceProvider.GetRequiredService<PlannerDbContext>();
+        GetOutbox(scope).Add(new ProbeEvent("old"), DateTimeOffset.UtcNow);
         await context.SaveChangesAsync(CancellationToken);
         await context.Set<OutboxMessage>().ExecuteUpdateAsync(
             rows => rows.SetProperty(row => row.SchemaVersion, 0),
@@ -132,6 +142,20 @@ public sealed class OutboxTests(OutboxFixture fixture) : IClassFixture<OutboxFix
         row.DeadLetteredOn.Should().NotBeNull();
         row.Error.Should().Be("The row is not an integration event.");
         delivered.Should().BeEmpty();
+    }
+
+    private static IOutbox<PlannerDbContext> GetOutbox(AsyncServiceScope scope)
+    {
+        return scope.ServiceProvider.GetRequiredService<IOutbox<PlannerDbContext>>();
+    }
+
+    /// <summary>The services of a publishing service without a host, so its dispatcher does not run.</summary>
+    private ServiceProvider CreateServices()
+    {
+        return new ServiceCollection()
+            .AddDbContext<PlannerDbContext>(options => options.UseNpgsql(fixture.ConnectionString))
+            .AddOutboxDispatcher<PlannerDbContext>(new ConfigurationBuilder().Build())
+            .BuildServiceProvider();
     }
 
     private async Task<IHost> StartDispatcherAsync(int batchSize = 20)

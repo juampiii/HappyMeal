@@ -4,7 +4,7 @@ using Testcontainers.PostgreSql;
 
 namespace Happymeal.IntegrationTests.Messaging;
 
-/// <summary>The database of a service that consumes messages: its inbox and what its handler writes.</summary>
+/// <summary>The database of a service that consumes messages: its inbox, its outbox and what its handler writes.</summary>
 public sealed class ConsumerDatabaseFixture : IAsyncLifetime
 {
     private readonly PostgreSqlContainer _container = new PostgreSqlBuilder("postgres:18-alpine").Build();
@@ -41,6 +41,7 @@ public sealed class ConsumerDbContext(DbContextOptions<ConsumerDbContext> option
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.AddInbox();
+        modelBuilder.AddOutbox();
     }
 }
 

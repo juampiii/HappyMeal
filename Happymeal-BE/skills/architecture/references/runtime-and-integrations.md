@@ -12,11 +12,11 @@ WebApplication.CreateBuilder
   -> Build
   -> resend-recipes argument: RecipeResender, then exit (nothing below runs)
   -> MigrateAsync (Development only)
-  -> UseApiServices             exception handler, status code pages, OpenAPI + Scalar (Development), HTTPS redirect (non-Development), /health, controllers
+  -> UseApiServices             correlation log scope, exception handler, status code pages, OpenAPI + Scalar (Development), HTTPS redirect (non-Development), /health, controllers
   -> Run
 ```
 
-There is no Aspire, no ServiceDefaults and no MigrationService. Logging is the default ASP.NET Core logging. Authentication is JWT bearer. The API signs access tokens with ES256 using `Authentication:Jwt:PrivateKey` (EC P-256, PKCS#8 DER, base64) and accepts no other algorithm; outside the `Testing` environment it does not start without a valid key. The anonymous `/.well-known/openid-configuration` and `/.well-known/jwks.json` publish the public key, so other services can check sessions without being able to create them. Caddy forwards only `/api/*`, so they are not public.
+There is no Aspire, no ServiceDefaults and no MigrationService. Logging is the default ASP.NET Core logging, with scopes included in the console (`Logging:Console:IncludeScopes`). Authentication is JWT bearer. The API signs access tokens with ES256 using `Authentication:Jwt:PrivateKey` (EC P-256, PKCS#8 DER, base64) and accepts no other algorithm; outside the `Testing` environment it does not start without a valid key. The anonymous `/.well-known/openid-configuration` and `/.well-known/jwks.json` publish the public key, so other services can check sessions without being able to create them. Caddy forwards only `/api/*`, so they are not public.
 
 ## Local Development
 
@@ -67,8 +67,8 @@ dotnet ef migrations add <Name> --project src/Happymeal.Infrastructure --startup
 `Happymeal.Messaging` owns the outbox, so any service gets the same behavior. A service uses it in three places:
 
 - `modelBuilder.AddOutbox()` adds the `OutboxMessages` table to the default schema of its context.
-- `dbContext.AddToOutbox(integrationEvent, correlationId, occurredOn)` adds an `IIntegrationEvent` without saving. The next save stores it with the change that caused it. A row holds the message type, the schema version, the JSON as it will be sent and the correlation id.
-- `services.AddOutboxDispatcher<TDbContext>(configuration)` publishes the rows in the background.
+- `IOutbox<TDbContext>.Add(integrationEvent, occurredOn)` adds an `IIntegrationEvent` to the context of the current scope without saving. The next save stores it with the change that caused it. A row holds the message type, the schema version, the JSON as it will be sent and the correlation id of the scope.
+- `services.AddOutboxDispatcher<TDbContext>(configuration)` registers `IOutbox<TDbContext>` and publishes the rows in the background.
 
 The dispatcher polls on a `PeriodicTimer`:
 
@@ -82,6 +82,16 @@ The dispatcher polls on a `PeriodicTimer`:
 - A `ClaimedAt` older than `ClaimTimeout` makes an unfinished message eligible again. Delivery is at least once.
 
 `OutboxOptions` (section `Outbox`, validated on start): `PollInterval` (default 2 s), `BatchSize` (20), `MaxAttempts` (5), `ClaimTimeout` (1 min).
+
+## Correlation
+
+One action keeps one correlation id across services. `Happymeal.Messaging.ICorrelationContext` is scoped and the outbox reads it, so no code passes the id by hand:
+
+- Each scope starts with a new id: one per HTTP request and one per `resend-recipes` run.
+- The consumer gives the scope of a message the `correlation_id` of that message, so what its handler queues inherits it. Only the library can set it.
+- Logs carry it as the scope `CorrelationId:<id>` (`logger.BeginCorrelationScope`), added by `API/Middleware/CorrelationLogScopeMiddleware` for requests, by the resender, by the dispatcher for each outbox message and by the consumer for each delivery. A service sees the scope only if its log provider includes scopes; the dispatcher and consumer messages also name the id in their text.
+
+A request does not take an id from the client and does not return it. There is no causation id.
 
 ## Messaging (RabbitMQ)
 

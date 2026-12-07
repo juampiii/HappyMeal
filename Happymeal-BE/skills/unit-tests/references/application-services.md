@@ -57,7 +57,7 @@ Assert the returned value or the `NotFound` error. Also assert that the handler 
 Handlers implement `IDomainEventHandler<TDomainEvent>` and return `Result`. Build the event record directly, call `HandleAsync`, and assert the `Result` plus the collaborator calls that prove the reaction:
 
 ```csharp
-var result = await _sut.HandleAsync(new RecipeCreatedDomainEvent(Guid.NewGuid(), "Burger"), Guid.NewGuid(), CancellationToken.None);
+var result = await _sut.HandleAsync(new RecipeCreatedDomainEvent(Guid.NewGuid(), "Burger"), CancellationToken.None);
 
 result.IsSuccess.Should().BeTrue();
 ```

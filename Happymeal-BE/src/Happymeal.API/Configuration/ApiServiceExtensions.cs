@@ -1,4 +1,5 @@
 using Happymeal.API.Authorization;
+using Happymeal.API.Middleware;
 using Happymeal.API.Services;
 using Happymeal.API.Mappers;
 using Happymeal.Application.Common.Interfaces;
@@ -65,6 +66,8 @@ public static class ApiServiceExtensions
     {
         public WebApplication UseApiServices()
         {
+            // First, so that what the exception handler logs has the correlation id too.
+            app.UseMiddleware<CorrelationLogScopeMiddleware>();
             app.UseExceptionHandler();
             app.UseStatusCodePages();
 

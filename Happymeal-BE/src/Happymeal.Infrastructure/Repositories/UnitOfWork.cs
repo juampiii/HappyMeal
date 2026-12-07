@@ -127,10 +127,8 @@ internal sealed class UnitOfWork(
         DomainEvent domainEvent,
         CancellationToken cancellationToken)
     {
-        var correlationId = Guid.NewGuid();
-
         return (Task<Result>)DispatchMethod
             .MakeGenericMethod(domainEvent.GetType())
-            .Invoke(domainEventDispatcher, [domainEvent, correlationId, cancellationToken])!;
+            .Invoke(domainEventDispatcher, [domainEvent, cancellationToken])!;
     }
 }

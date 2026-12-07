@@ -13,22 +13,29 @@ namespace Happymeal.Infrastructure.IntegrationEvents;
 /// </summary>
 public sealed class RecipeResender(
     HappymealDbContext dbContext,
+    IOutbox<HappymealDbContext> outbox,
+    ICorrelationContext correlationContext,
     TimeProvider timeProvider,
     ILogger<RecipeResender> logger)
 {
     public async Task ResendAllAsync(CancellationToken cancellationToken = default)
     {
+        using var logScope = logger.BeginCorrelationScope(correlationContext.CorrelationId);
+
         var recipes = await ReadSnapshotAsync(cancellationToken);
 
         var occurredOn = timeProvider.GetUtcNow();
         foreach (var recipe in recipes)
         {
-            dbContext.AddToOutbox(RecipeChangedMapper.MapToIntegrationEvent(recipe), Guid.NewGuid(), occurredOn);
+            outbox.Add(RecipeChangedMapper.MapToIntegrationEvent(recipe), occurredOn);
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        logger.LogInformation("Queued {Count} recipe(s) to be sent again.", recipes.Count);
+        logger.LogInformation(
+            "Queued {Count} recipe(s) to be sent again (correlation {CorrelationId}).",
+            recipes.Count,
+            correlationContext.CorrelationId);
     }
 
     /// <summary>
