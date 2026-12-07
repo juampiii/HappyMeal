@@ -10,6 +10,7 @@ WebApplication.CreateBuilder
   -> AddApplicationServices     command/query handlers, ISender, domain event handlers
   -> AddInfrastructure          DbContext + AuditableInterceptor, repositories, UnitOfWork, outbox, message publisher, health checks
   -> Build
+  -> resend-recipes argument: RecipeResender, then exit (nothing below runs)
   -> MigrateAsync (Development only)
   -> UseApiServices             exception handler, status code pages, OpenAPI + Scalar (Development), HTTPS redirect (non-Development), /health, controllers
   -> Run
@@ -86,6 +87,10 @@ Events leave the service through the outbox. `IntegrationEvents/PublishRecipeCha
 - `MessagingOptions` (section `Messaging`): `Host`, `Port` (default 5672), `Username`, `Password`. Without `Host` the API starts and answers as usual and changes stay pending. The health check does not include the broker.
 
 A new integration event needs a contract in `Happymeal.Contracts` and an outbox handler in Infrastructure that publishes it. Do not use MassTransit or another messaging package.
+
+### Resend command
+
+`dotnet Happymeal.API.dll resend-recipes` (in Compose, `docker compose ... run --rm --no-deps api resend-recipes`) gives a consumer every recipe again, for example one added later. Run it after the consumer has started, because its queue does not exist before. `IntegrationEvents/RecipeResender` adds one `RecipeResendRequestedDomainEvent` outbox message per recipe, hidden ones included, and the process exits without starting the host. The running API publishes them. Recipes and their change counter stay as they are.
 
 ## OpenAPI
 

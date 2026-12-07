@@ -22,7 +22,8 @@ internal sealed class PublishRecipeChangedDomainEventHandler(
     IDomainEventHandler<RecipeCreatedDomainEvent>,
     IDomainEventHandler<RecipeUpdatedDomainEvent>,
     IDomainEventHandler<RecipePublishedDomainEvent>,
-    IDomainEventHandler<RecipeHiddenDomainEvent>
+    IDomainEventHandler<RecipeHiddenDomainEvent>,
+    IDomainEventHandler<RecipeResendRequestedDomainEvent>
 {
     public Task<Result> HandleAsync(
         RecipeCreatedDomainEvent domainEvent,
@@ -50,6 +51,14 @@ internal sealed class PublishRecipeChangedDomainEventHandler(
 
     public Task<Result> HandleAsync(
         RecipeHiddenDomainEvent domainEvent,
+        Guid correlationId,
+        CancellationToken cancellationToken = default)
+    {
+        return PublishAsync(domainEvent.RecipeId, correlationId, cancellationToken);
+    }
+
+    public Task<Result> HandleAsync(
+        RecipeResendRequestedDomainEvent domainEvent,
         Guid correlationId,
         CancellationToken cancellationToken = default)
     {
