@@ -76,10 +76,8 @@ internal sealed class PublishRecipeChangedDomainEventHandler(
             return Error.Failure($"Recipe {recipeId} was not found.", OutboxErrorCodes.Undeliverable);
         }
 
-        var message = new OutgoingMessage(
+        var message = new OutgoingMessage<RecipeChangedIntegrationEvent>(
             MessageId: delivery.MessageId,
-            Type: RecipeChanged.MessageType,
-            SchemaVersion: RecipeChanged.SchemaVersion,
             CorrelationId: correlationId,
             Body: MapToMessage(recipe));
         var published = await publisher.PublishAsync(message, cancellationToken);
@@ -117,9 +115,9 @@ internal sealed class PublishRecipeChangedDomainEventHandler(
             cancellationToken);
     }
 
-    private static RecipeChanged MapToMessage(Recipe recipe)
+    private static RecipeChangedIntegrationEvent MapToMessage(Recipe recipe)
     {
-        return new RecipeChanged(
+        return new RecipeChangedIntegrationEvent(
             RecipeId: recipe.Id,
             HouseholdId: recipe.HouseholdId,
             Version: recipe.ChangeCounter,

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Threading.Channels;
+using Happymeal.Common.IntegrationEvents;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -15,13 +16,14 @@ namespace Happymeal.Messaging;
 /// is acknowledged only after its effect is committed or after it is stored in the failed-message queue.
 /// Retries are counted in memory, so a message delivered again starts with all of them.
 /// </summary>
-internal sealed class RabbitMqConsumer<TDbContext, TBody, THandler>(
+internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
     ConsumerEndpoint endpoint,
     IOptions<MessagingOptions> options,
     IServiceScopeFactory scopeFactory,
-    ILogger<RabbitMqConsumer<TDbContext, TBody, THandler>> logger) : BackgroundService
+    ILogger<RabbitMqConsumer<TDbContext, TEvent, THandler>> logger) : BackgroundService
     where TDbContext : DbContext
-    where THandler : class, IMessageHandler<TBody>
+    where TEvent : IIntegrationEvent
+    where THandler : class, IMessageHandler<TEvent>
 {
     private const int MaxRetries = 5;
 
@@ -219,16 +221,16 @@ internal sealed class RabbitMqConsumer<TDbContext, TBody, THandler>(
             cancellationToken);
     }
 
-    private static IncomingMessage<TBody> Read(Delivery delivery)
+    private static IncomingMessage<TEvent> Read(Delivery delivery)
     {
         var properties = delivery.Properties;
         // The type comes from the property: a message moved back to the queue has the queue as routing key.
-        return new IncomingMessage<TBody>(
+        return new IncomingMessage<TEvent>(
             MessageId: Guid.Parse(properties.MessageId!),
             Type: properties.Type!,
             SchemaVersion: Convert.ToInt32(properties.Headers![MessagingTopology.SchemaVersionHeader]),
             CorrelationId: Guid.Parse(properties.CorrelationId!),
-            Body: JsonSerializer.Deserialize<TBody>(delivery.Body, JsonSerializerOptions.Web)
+            Body: JsonSerializer.Deserialize<TEvent>(delivery.Body, JsonSerializerOptions.Web)
                 ?? throw new JsonException("The body of the message is null."));
     }
 

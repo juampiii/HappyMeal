@@ -1,5 +1,7 @@
 using System.Diagnostics;
+using System.Text;
 using System.Text.Json;
+using Happymeal.Common.IntegrationEvents;
 using Happymeal.Messaging;
 using Happymeal.Messaging.Configuration;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +16,6 @@ public sealed class ConsumingTests(
     RabbitMqFixture rabbitMq,
     ConsumerDatabaseFixture database) : IClassFixture<RabbitMqFixture>, IClassFixture<ConsumerDatabaseFixture>
 {
-    private const string MessageType = "recipe.changed";
     private static readonly TimeSpan RetryBaseDelay = TimeSpan.FromMilliseconds(50);
     private static readonly TimeSpan Timeout = TimeSpan.FromMinutes(1);
 
@@ -22,7 +23,7 @@ public sealed class ConsumingTests(
     private readonly string _service = $"tests-{Guid.NewGuid():N}";
     private readonly Probe _probe = new();
 
-    private string Queue => $"{_service}.recipe-changed";
+    private string Queue => $"{_service}.tests-probe";
 
     private string FailedQueue => $"{Queue}.failed";
 
@@ -47,8 +48,8 @@ public sealed class ConsumingTests(
         // Assert
         var received = _probe.Attempts.Should().ContainSingle().Which.Message;
         received.MessageId.Should().Be(message.MessageId);
-        received.Type.Should().Be(MessageType);
-        received.SchemaVersion.Should().Be(1);
+        received.Type.Should().Be("tests.probe");
+        received.SchemaVersion.Should().Be(2);
         received.CorrelationId.Should().Be(message.CorrelationId);
         received.Body.Value.Should().Be("while down");
         await secondRun.StopAsync(cancellationToken);
@@ -119,8 +120,8 @@ public sealed class ConsumingTests(
         // Assert
         _probe.AttemptTimes(failing.MessageId).Should().HaveCount(12);
         var moved = _probe.Attempts.Last().Message;
-        moved.Type.Should().Be(MessageType);
-        moved.SchemaVersion.Should().Be(1);
+        moved.Type.Should().Be("tests.probe");
+        moved.SchemaVersion.Should().Be(2);
         moved.CorrelationId.Should().Be(failing.CorrelationId);
         await WaitForMessagesAsync(FailedQueue, 0);
         await consumer.StopAsync(cancellationToken);
@@ -132,7 +133,11 @@ public sealed class ConsumingTests(
         // Arrange
         var cancellationToken = TestContext.Current.CancellationToken;
         using var consumer = await StartConsumerAsync();
-        var unreadable = CreateMessage("unused") with { Body = "not an object" };
+        // The same message type with a value that the consumer cannot read.
+        var unreadable = new OutgoingMessage<UnreadableProbeEvent>(
+            MessageId: Guid.CreateVersion7(),
+            CorrelationId: Guid.NewGuid(),
+            Body: new UnreadableProbeEvent(["not a text"]));
 
         // Act
         await PublishAsync(unreadable);
@@ -145,12 +150,12 @@ public sealed class ConsumingTests(
         failed.Should().NotBeNull();
         var properties = failed!.BasicProperties;
         properties.MessageId.Should().Be(unreadable.MessageId.ToString());
-        properties.Type.Should().Be(MessageType);
+        properties.Type.Should().Be("tests.probe");
         properties.CorrelationId.Should().Be(unreadable.CorrelationId.ToString());
         properties.ContentType.Should().Be("application/json");
         properties.DeliveryMode.Should().Be(DeliveryModes.Persistent);
-        properties.Headers.Should().ContainKey("schema-version").WhoseValue.Should().Be(1);
-        JsonSerializer.Deserialize<string>(failed.Body.Span).Should().Be("not an object");
+        properties.Headers.Should().ContainKey("schema-version").WhoseValue.Should().Be(2);
+        Encoding.UTF8.GetString(failed.Body.Span).Should().Be("""{"value":["not a text"]}""");
     }
 
     [Fact]
@@ -174,14 +179,12 @@ public sealed class ConsumingTests(
         await consumer.StopAsync(cancellationToken);
     }
 
-    private static OutgoingMessage CreateMessage(string value)
+    private static OutgoingMessage<ProbeEvent> CreateMessage(string value)
     {
-        return new OutgoingMessage(
+        return new OutgoingMessage<ProbeEvent>(
             MessageId: Guid.CreateVersion7(),
-            Type: MessageType,
-            SchemaVersion: 1,
             CorrelationId: Guid.NewGuid(),
-            Body: new ProbeBody(value));
+            Body: new ProbeEvent(value));
     }
 
     private static async Task WaitUntilAsync(
@@ -208,10 +211,9 @@ public sealed class ConsumingTests(
         // Retrying on failure, as a service may, restricts how transactions can be opened.
         builder.Services.AddDbContext<ConsumerDbContext>(options =>
             options.UseNpgsql(database.ConnectionString, npgsql => npgsql.EnableRetryOnFailure()));
-        builder.Services.AddMessageConsumer<ConsumerDbContext, ProbeBody, ProbeHandler>(
+        builder.Services.AddMessageConsumer<ConsumerDbContext, ProbeEvent, ProbeHandler>(
             builder.Configuration,
-            _service,
-            MessageType);
+            _service);
 
         var host = builder.Build();
         await host.StartAsync(TestContext.Current.CancellationToken);
@@ -220,7 +222,8 @@ public sealed class ConsumingTests(
         return host;
     }
 
-    private async Task PublishAsync(OutgoingMessage message)
+    private async Task PublishAsync<TEvent>(OutgoingMessage<TEvent> message)
+        where TEvent : IIntegrationEvent
     {
         await using var services = rabbitMq.CreateServices();
         var publisher = services.GetRequiredService<IMessagePublisher>();
@@ -304,5 +307,12 @@ public sealed class ConsumingTests(
     {
         var result = await rabbitMq.Container.ExecAsync(command, TestContext.Current.CancellationToken);
         result.ExitCode.Should().Be(0, result.Stderr);
+    }
+
+    private sealed record UnreadableProbeEvent(string[] Value) : IIntegrationEvent
+    {
+        public static string MessageType => ProbeEvent.MessageType;
+
+        public static int SchemaVersion => ProbeEvent.SchemaVersion;
     }
 }

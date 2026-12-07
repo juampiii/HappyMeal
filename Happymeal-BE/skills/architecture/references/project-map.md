@@ -26,9 +26,9 @@ Folders, project files, namespaces and assembly names use the `Happymeal.*` conv
 
 ## Project Responsibilities
 
-- `Happymeal.Common`: small shared building blocks with no business meaning. `Results/Result`, `Result<T>`, `Error`, `ErrorType` (the single result type for every layer), `Validation/IValidatable`, `ValidationFailure` and `ToValidationError()`, `DomainEvents/IDomainEvent`, `IDomainEventHandler<TDomainEvent>`, `IDomainEventDispatcher` + `DomainEventDispatcher`, `IDomainEventHandlerCatalog`, and the `AddDomainEventHandlers(assembly)` DI scanner. It is a project in the solution, not a NuGet package. Extract it to a package only when another service needs it.
-- `Happymeal.Contracts`: the messages that services exchange, as plain records with no behavior. `RecipeChanged` (`recipe.changed`, schema version 1) with `RecipeChangedIngredient` and the `RecipeChangedStatus` values. Fields are only added.
-- `Happymeal.Messaging`: reliable messaging over RabbitMQ for any service, with no business meaning. `IMessagePublisher` (persistent, confirmed publish that returns `Published`, `TemporaryFailure` or `PermanentFailure`), `IMessageHandler<TBody>` consumers (durable queue `<service>.<message-type>`, manual acknowledgement, 5 retries with growing waits, then `<queue>.failed`), the EF Core inbox (`modelBuilder.AddInbox()`, saved in the same transaction as the handler's effect), `MessagingTopology`, `MessagingOptions` (section `Messaging`), and `Configuration/ServiceExtensions.AddMessagePublisher` / `AddMessageConsumer`. No sagas, request-response or scheduled messages.
+- `Happymeal.Common`: small shared building blocks with no business meaning. `Results/Result`, `Result<T>`, `Error`, `ErrorType` (the single result type for every layer), `Validation/IValidatable`, `ValidationFailure` and `ToValidationError()`, `DomainEvents/IDomainEvent`, `IDomainEventHandler<TDomainEvent>`, `IDomainEventDispatcher` + `DomainEventDispatcher`, `IDomainEventHandlerCatalog`, the `AddDomainEventHandlers(assembly)` DI scanner, and `IntegrationEvents/IIntegrationEvent` (an event that leaves a service, which declares its `MessageType` and `SchemaVersion`). It is a project in the solution, not a NuGet package. Extract it to a package only when another service needs it.
+- `Happymeal.Contracts`: the integration events that services exchange, as plain records with no behavior that implement `IIntegrationEvent`. `RecipeChangedIntegrationEvent` (`recipe.changed`, schema version 1) with `RecipeChangedIngredient` and the `RecipeChangedStatus` values. Fields are only added.
+- `Happymeal.Messaging`: reliable messaging over RabbitMQ for any service, with no business meaning. `IMessagePublisher` (persistent, confirmed publish of an `IIntegrationEvent`, with the type and schema version it declares, that returns `Published`, `TemporaryFailure` or `PermanentFailure`), `IMessageHandler<TEvent>` consumers of one `IIntegrationEvent` (durable queue `<service>.<message-type>`, manual acknowledgement, 5 retries with growing waits, then `<queue>.failed`), the EF Core inbox (`modelBuilder.AddInbox()`, saved in the same transaction as the handler's effect), `MessagingTopology`, `MessagingOptions` (section `Messaging`), and `Configuration/ServiceExtensions.AddMessagePublisher` / `AddMessageConsumer`. No sagas, request-response or scheduled messages.
 - `Happymeal.Domain`: entities (`Recipe`), base types (`Entity`, `AggregateRoot`, `IAuditable`, `DomainEvent`), params records that validate themselves (`Params/`, `IValidatable`), and domain events (`Events/`, `<Entity><Verb>DomainEvent`).
 - `Happymeal.Application`: CQRS contracts (`Common/Messaging`: `ICommand`, `IQuery`, their handlers and `ISender`), repository abstractions (`Common/Interfaces`), feature slices (`Features/<Feature>`), and `Configuration/ServiceExtensions.AddApplicationServices`.
 - `Happymeal.Infrastructure`: `HappymealDbContext` (schema `Happymeal`), EF configurations and migrations (`Database/`), repositories and `UnitOfWork` (`Repositories/`), the outbox (`Outbox/`), the publishing of recipe changes from it and the resend of all recipes (`IntegrationEvents/`), and `Configuration/ServiceExtensions.AddInfrastructure`.
@@ -53,8 +53,8 @@ Happymeal.API
 Actual project references:
 
 - `Happymeal.Common` has no project references.
-- `Happymeal.Contracts` has no project references.
-- `Happymeal.Messaging` has no project references.
+- `Happymeal.Contracts` references `Happymeal.Common` and nothing else.
+- `Happymeal.Messaging` references `Happymeal.Common`, and never `Happymeal.Contracts`.
 - `Happymeal.Domain` references `Happymeal.Common`.
 - `Happymeal.Application` references `Happymeal.Domain` and `Happymeal.Common`.
 - `Happymeal.Infrastructure` references `Happymeal.Application`, `Happymeal.Domain`, `Happymeal.Common`, `Happymeal.Contracts` and `Happymeal.Messaging`.
@@ -67,7 +67,7 @@ Actual project references:
 | Project | Packages |
 |---------|----------|
 | Common | `Microsoft.Extensions.DependencyInjection.Abstractions` |
-| Contracts | none |
+| Contracts | none (only `Happymeal.Common`) |
 | Messaging | `RabbitMQ.Client`, EF Core Relational, Hosting abstractions, Options configuration |
 | Domain | none (only `Happymeal.Common`) |
 | Application | `Microsoft.Extensions.Logging.Abstractions` |

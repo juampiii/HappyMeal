@@ -1,9 +1,13 @@
+using Happymeal.Common.IntegrationEvents;
+
 namespace Happymeal.Messaging;
 
-/// <summary>A message to publish. <paramref name="Body"/> is sent as camelCase JSON.</summary>
-public sealed record OutgoingMessage(
+/// <summary>
+/// A message to publish. <paramref name="Body"/> is sent as camelCase JSON, with the type and the schema
+/// version that <typeparamref name="TEvent"/> declares.
+/// </summary>
+public sealed record OutgoingMessage<TEvent>(
     Guid MessageId,
-    string Type,
-    int SchemaVersion,
     Guid CorrelationId,
-    object Body);
+    TEvent Body)
+    where TEvent : IIntegrationEvent;
