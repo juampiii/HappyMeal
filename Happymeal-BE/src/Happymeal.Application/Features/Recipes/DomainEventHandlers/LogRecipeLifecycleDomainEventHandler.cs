@@ -5,7 +5,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Happymeal.Application.Features.Recipes.DomainEventHandlers;
 
-/// <summary>Reference outbox subscriber. Replace the logging with the real reaction (projection, integration event, ...).</summary>
+/// <summary>Reference domain event handler. It runs before the save, so a logged change can still be rejected by it.</summary>
 public sealed class LogRecipeLifecycleDomainEventHandler(ILogger<LogRecipeLifecycleDomainEventHandler> logger) :
     IDomainEventHandler<RecipeCreatedDomainEvent>,
     IDomainEventHandler<RecipeUpdatedDomainEvent>,
@@ -14,32 +14,30 @@ public sealed class LogRecipeLifecycleDomainEventHandler(ILogger<LogRecipeLifecy
 {
     public Task<Result> HandleAsync(
         RecipeCreatedDomainEvent domainEvent,
-        Guid correlationId,
         CancellationToken cancellationToken = default)
     {
-        logger.LogInformation("Recipe {RecipeId} created with name {Name} (correlation {CorrelationId}).",
-            domainEvent.RecipeId, domainEvent.Name, correlationId);
+        logger.LogInformation("Recipe {RecipeId} created with name {Name}.",
+            domainEvent.RecipeId, domainEvent.Name);
         return Task.FromResult(Result.Success());
     }
 
     public Task<Result> HandleAsync(
         RecipeUpdatedDomainEvent domainEvent,
-        Guid correlationId,
         CancellationToken cancellationToken = default)
     {
-        logger.LogInformation("Recipe {RecipeId} updated with name {Name} (correlation {CorrelationId}).",
-            domainEvent.RecipeId, domainEvent.Name, correlationId);
+        logger.LogInformation("Recipe {RecipeId} updated with name {Name}.",
+            domainEvent.RecipeId, domainEvent.Name);
         return Task.FromResult(Result.Success());
     }
 
-    public Task<Result> HandleAsync(RecipePublishedDomainEvent domainEvent, Guid correlationId, CancellationToken cancellationToken = default)
+    public Task<Result> HandleAsync(RecipePublishedDomainEvent domainEvent, CancellationToken cancellationToken = default)
     {
-        logger.LogInformation("Recipe {RecipeId} version {Version} published (correlation {CorrelationId}).", domainEvent.RecipeId, domainEvent.Version, correlationId);
+        logger.LogInformation("Recipe {RecipeId} version {Version} published.", domainEvent.RecipeId, domainEvent.Version);
         return Task.FromResult(Result.Success());
     }
-    public Task<Result> HandleAsync(RecipeHiddenDomainEvent domainEvent, Guid correlationId, CancellationToken cancellationToken = default)
+    public Task<Result> HandleAsync(RecipeHiddenDomainEvent domainEvent, CancellationToken cancellationToken = default)
     {
-        logger.LogInformation("Recipe {RecipeId} hidden (correlation {CorrelationId}).", domainEvent.RecipeId, correlationId);
+        logger.LogInformation("Recipe {RecipeId} hidden.", domainEvent.RecipeId);
         return Task.FromResult(Result.Success());
     }
 }

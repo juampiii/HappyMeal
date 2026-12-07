@@ -13,7 +13,7 @@ public class LogRecipeLifecycleDomainEventHandlerTests
     public async Task HandleAsync_WhenRecipeCreated_ShouldReturnSuccess()
     {
         var result = await _sut.HandleAsync(
-            new RecipeCreatedDomainEvent(Guid.CreateVersion7(), "Burger"), Guid.NewGuid(), CancellationToken.None);
+            new RecipeCreatedDomainEvent(Guid.CreateVersion7(), "Burger"), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
     }
@@ -22,7 +22,7 @@ public class LogRecipeLifecycleDomainEventHandlerTests
     public async Task HandleAsync_WhenRecipeUpdated_ShouldReturnSuccess()
     {
         var result = await _sut.HandleAsync(
-            new RecipeUpdatedDomainEvent(Guid.CreateVersion7(), "Burger XL"), Guid.NewGuid(), CancellationToken.None);
+            new RecipeUpdatedDomainEvent(Guid.CreateVersion7(), "Burger XL"), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
     }
@@ -31,7 +31,7 @@ public class LogRecipeLifecycleDomainEventHandlerTests
     public async Task HandleAsync_WhenRecipeHidden_ShouldReturnSuccess()
     {
         var result = await _sut.HandleAsync(
-            new RecipeHiddenDomainEvent(Guid.CreateVersion7()), Guid.NewGuid(), CancellationToken.None);
+            new RecipeHiddenDomainEvent(Guid.CreateVersion7()), CancellationToken.None);
 
         result.IsSuccess.Should().BeTrue();
     }

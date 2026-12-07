@@ -1,11 +1,13 @@
 using Happymeal.Application.Common.Interfaces;
+using Happymeal.Common.DomainEvents;
 using Happymeal.Infrastructure.Authentication;
 using Happymeal.Infrastructure.Database;
 using Happymeal.Infrastructure.Database.Interceptors;
 using Happymeal.Infrastructure.Household;
-using Happymeal.Infrastructure.Outbox;
+using Happymeal.Infrastructure.IntegrationEvents;
 using Happymeal.Infrastructure.Recognition;
 using Happymeal.Infrastructure.Repositories;
+using Happymeal.Messaging.Configuration;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -42,10 +44,12 @@ public static class ServiceExtensions
                 .AddSingleton<IAccessTokenIssuer, AccessTokenIssuer>()
                 .AddSingleton<IRefreshTokenSettings, JwtRefreshTokenSettings>()
                 .AddScoped<HouseholdMemberSeeder>()
+                .AddScoped<RecipeResender>()
                 .AddSingleton<IGoogleJwtValidator, GoogleJwtValidator>()
                 .AddSingleton<IGoogleTokenVerifier, GoogleTokenVerifier>()
                 .AddScoped<IUnitOfWork, UnitOfWork>()
-                .AddOutbox(configuration)
+                .AddOutboxDispatcher<HappymealDbContext>(configuration)
+                .AddDomainEventHandlers(typeof(ServiceExtensions).Assembly)
                 .AddIngredientRecognizer(configuration);
 
             services.AddOptions<HouseholdOptions>()
@@ -63,18 +67,6 @@ public static class ServiceExtensions
 
             services.AddHealthChecks()
                 .AddDbContextCheck<HappymealDbContext>();
-
-            return services;
-        }
-
-        private IServiceCollection AddOutbox(IConfiguration configuration)
-        {
-            services.AddOptions<OutboxOptions>()
-                .Bind(configuration.GetSection(OutboxOptions.SectionName))
-                .ValidateDataAnnotations()
-                .ValidateOnStart();
-
-            services.AddHostedService<OutboxDispatcher>();
 
             return services;
         }

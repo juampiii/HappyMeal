@@ -4,7 +4,6 @@ using Happymeal.API.Dtos;
 using Happymeal.Application.Common.Interfaces;
 using Happymeal.Application.Features.Recipes;
 using Happymeal.Common.Results;
-using Happymeal.Domain.Events;
 using Happymeal.Domain.Params;
 using Happymeal.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -65,13 +64,13 @@ public class RecipeLifecycleTests(HappymealApiFactory factory) : TestBase(factor
         var savedRecipe = await Client.GetFromJsonAsync<RecipeDto>(
             $"{RecipesRoute}/{draft.Id}",
             CancellationToken);
-        var publicationEvents = await QueryAsync(db => db.OutboxMessages.CountAsync(
-            message => message.Type == typeof(RecipePublishedDomainEvent).FullName,
-            CancellationToken));
+        var messages = await QueryAsync(db => db.OutboxMessages.ToListAsync(CancellationToken));
 
         savedRecipe!.IsPublished.Should().BeTrue();
         savedRecipe.Version.Should().Be(1);
-        publicationEvents.Should().Be(1);
+        // The creation and a single publication.
+        messages.Should().HaveCount(2);
+        messages.Should().ContainSingle(message => message.Payload.Contains("\"status\":\"published\""));
     }
 
     [Fact]
@@ -118,16 +117,16 @@ public class RecipeLifecycleTests(HappymealApiFactory factory) : TestBase(factor
         repeatedResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
         var hiddenRecipe = await Client.GetFromJsonAsync<RecipeDto>(recipeRoute, CancellationToken);
         var visibleRecipes = await Client.GetFromJsonAsync<RecipeDto[]>(RecipesRoute, CancellationToken);
-        var hiddenEvents = await QueryAsync(db => db.OutboxMessages.CountAsync(
-            message => message.Type == typeof(RecipeHiddenDomainEvent).FullName,
-            CancellationToken));
+        var messages = await QueryAsync(db => db.OutboxMessages.ToListAsync(CancellationToken));
 
         hiddenRecipe!.IsHidden.Should().BeTrue();
         hiddenRecipe.IsPublished.Should().BeTrue();
         hiddenRecipe.Ingredients!.Select(ingredient => ingredient.Name).Should().Equal("Sal", "Huevos");
         hiddenRecipe.Steps.Should().Equal("Mezclar", "Cocinar");
         visibleRecipes.Should().BeEmpty();
-        hiddenEvents.Should().Be(1);
+        // The creation, the publication and a single deletion.
+        messages.Should().HaveCount(3);
+        messages.Should().ContainSingle(message => message.Payload.Contains("\"status\":\"hidden\""));
     }
 
     [Fact]
@@ -182,15 +181,14 @@ public class RecipeLifecycleTests(HappymealApiFactory factory) : TestBase(factor
         var savedRecipe = await Client.GetFromJsonAsync<RecipeDto>(
             $"{RecipesRoute}/{draft.Id}",
             CancellationToken);
-        var updateEvents = await QueryAsync(db => db.OutboxMessages.CountAsync(
-            message => message.Type == typeof(RecipeUpdatedDomainEvent).FullName,
-            CancellationToken));
+        var queued = await QueryAsync(db => db.OutboxMessages.CountAsync(CancellationToken));
 
         savedRecipe!.Name.Should().Be("Tortilla");
         savedRecipe.IsPublished.Should().BeTrue();
         savedRecipe.Ingredients!.Select(ingredient => ingredient.Name).Should().Equal("Sal", "Huevos");
         savedRecipe.Steps.Should().Equal("Mezclar", "Cocinar");
-        updateEvents.Should().Be(0);
+        // Only the creation and the publication.
+        queued.Should().Be(2);
     }
 
     private async Task<RecipeDto> CreateCompleteDraftAsync()

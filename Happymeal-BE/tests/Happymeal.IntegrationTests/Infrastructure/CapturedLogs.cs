@@ -1,0 +1,61 @@
+using System.Collections.Concurrent;
+using Microsoft.Extensions.Logging;
+
+namespace Happymeal.IntegrationTests.Infrastructure;
+
+/// <summary>Keeps what a host logs, with the scopes that were open, as a provider that includes them shows it.</summary>
+public sealed class CapturedLogs : ILoggerProvider, ISupportExternalScope
+{
+    private IExternalScopeProvider _scopes = new LoggerExternalScopeProvider();
+
+    private ConcurrentQueue<(string Message, IReadOnlyList<string> Scopes)> Entries { get; } = new();
+
+    /// <summary>Whether a message with this text was logged inside the scope of the correlation id.</summary>
+    public bool Contains(
+        string text,
+        Guid correlationId)
+    {
+        return Entries.Any(entry => entry.Message.Contains(text, StringComparison.Ordinal)
+            && entry.Scopes.Contains($"CorrelationId:{correlationId}"));
+    }
+
+    public ILogger CreateLogger(string categoryName)
+    {
+        return new Logger(this);
+    }
+
+    public void SetScopeProvider(IExternalScopeProvider scopeProvider)
+    {
+        _scopes = scopeProvider;
+    }
+
+    public void Dispose()
+    {
+    }
+
+    private sealed class Logger(CapturedLogs logs) : ILogger
+    {
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull
+        {
+            return logs._scopes.Push(state);
+        }
+
+        public bool IsEnabled(LogLevel logLevel)
+        {
+            return true;
+        }
+
+        public void Log<TState>(
+            LogLevel logLevel,
+            EventId eventId,
+            TState state,
+            Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            List<string> scopes = [];
+            logs._scopes.ForEachScope((scope, list) => list.Add($"{scope}"), scopes);
+            logs.Entries.Enqueue((formatter(state, exception), scopes));
+        }
+    }
+}
