@@ -21,7 +21,7 @@ It runs in the homelab (2 cores, 8 GB RAM). No consumer is deployed yet.
 | Library | Own `Happymeal.Messaging` over `RabbitMQ.Client`, contracts in `Happymeal.Contracts` | MassTransit or Wolverine: rejected for now |
 | Domain events | Handled inside the transaction of the change | Kept in the outbox and delivered later: the outbox is for what leaves the service |
 | Outbox | Part of `Happymeal.Messaging`, holding integration events only | Kept in the API: every service would build the failure behaviour again |
-| When the message is built | When the change is saved | Reading the current recipe when it is dispatched |
+| When the message is built | When the change is saved | Reading the current recipe when it is dispatched: the outbox keeps each event as it was at the time of the change, so what is published is what happened, the dispatcher does not read the data of the service and the outbox can live in the library |
 | Message content | A trimmed recipe state | A notification with id and version plus an internal endpoint (the roadmap): needs accesses nobody would use yet. The full recipe: size is not bounded |
 | Message size | One recipe per message, never truncated | Grouping or truncating: in another project of the owner, grouped messages grew until they were cut off |
 | Ordering | A per-recipe change counter | The recipe `Version` (does not change on edits) or the date |
