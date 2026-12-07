@@ -19,7 +19,7 @@ public sealed class RabbitMqFixture : IAsyncLifetime
 
     public RabbitMqFixture()
     {
-        Container = new RabbitMqBuilder("rabbitmq:4-management-alpine")
+        Container = new RabbitMqBuilder("rabbitmq:4.4.1-management-alpine")
             .WithUsername(Username)
             .WithPassword(Password)
             .WithPortBinding(_port, RabbitMqBuilder.RabbitMqPort)
@@ -38,16 +38,22 @@ public sealed class RabbitMqFixture : IAsyncLifetime
         await Container.DisposeAsync();
     }
 
+    /// <summary>The configuration that a service needs to reach this broker.</summary>
+    public Dictionary<string, string?> CreateSettings()
+    {
+        return new Dictionary<string, string?>
+        {
+            ["Messaging:Host"] = Container.Hostname,
+            ["Messaging:Port"] = _port.ToString(),
+            ["Messaging:Username"] = Username,
+            ["Messaging:Password"] = Password
+        };
+    }
+
     public ServiceProvider CreateServices()
     {
         var configuration = new ConfigurationBuilder()
-            .AddInMemoryCollection(new Dictionary<string, string?>
-            {
-                ["Messaging:Host"] = Container.Hostname,
-                ["Messaging:Port"] = _port.ToString(),
-                ["Messaging:Username"] = Username,
-                ["Messaging:Password"] = Password
-            })
+            .AddInMemoryCollection(CreateSettings())
             .Build();
 
         return new ServiceCollection()

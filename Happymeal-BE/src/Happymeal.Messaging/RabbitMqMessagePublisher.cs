@@ -15,7 +15,6 @@ internal sealed class RabbitMqMessagePublisher(IOptions<MessagingOptions> option
 
     // A broker that blocks publishers, for example under a memory alarm, never confirms.
     private static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(10);
-    private static readonly TimeSpan CloseTimeout = TimeSpan.FromSeconds(2);
 
     private readonly MessagingOptions _options = options.Value;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -101,35 +100,9 @@ internal sealed class RabbitMqMessagePublisher(IOptions<MessagingOptions> option
 
         await DisconnectAsync();
 
-        var factory = new ConnectionFactory
-        {
-            HostName = _options.Host!,
-            Port = _options.Port,
-            // This class reconnects on the next publish.
-            AutomaticRecoveryEnabled = false
-        };
-        if (!string.IsNullOrEmpty(_options.Username))
-        {
-            factory.UserName = _options.Username;
-        }
-
-        if (!string.IsNullOrEmpty(_options.Password))
-        {
-            factory.Password = _options.Password;
-        }
-
+        var factory = RabbitMqConnections.CreateFactory(_options);
         _connection = await factory.CreateConnectionAsync(cancellationToken);
-        _channel = await _connection.CreateChannelAsync(
-            new CreateChannelOptions(
-                publisherConfirmationsEnabled: true,
-                publisherConfirmationTrackingEnabled: true),
-            cancellationToken);
-        await _channel.ExchangeDeclareAsync(
-            MessagingTopology.Exchange,
-            ExchangeType.Topic,
-            durable: true,
-            autoDelete: false,
-            cancellationToken: cancellationToken);
+        _channel = await RabbitMqConnections.CreateChannelAsync(_connection, cancellationToken);
 
         return _channel;
     }
@@ -141,25 +114,9 @@ internal sealed class RabbitMqMessagePublisher(IOptions<MessagingOptions> option
         _connection = null;
         _channel = null;
 
-        if (connection is null)
+        if (connection is not null)
         {
-            return;
-        }
-
-        try
-        {
-            // The connection goes first: closing a channel waits for a broker that may not answer.
-            await connection.AbortAsync(CloseTimeout);
-            if (channel is not null)
-            {
-                await channel.DisposeAsync();
-            }
-
-            await connection.DisposeAsync();
-        }
-        catch (Exception)
-        {
-            // The connection is being thrown away, so there is nothing to recover.
+            await RabbitMqConnections.CloseAsync(connection, channel);
         }
     }
 }

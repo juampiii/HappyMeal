@@ -1,5 +1,8 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Microsoft.Extensions.Hosting;
 
 namespace Happymeal.Messaging.Configuration;
 
@@ -14,6 +17,33 @@ public static class ServiceExtensions
                 .Bind(configuration.GetSection(MessagingOptions.SectionName));
 
             services.AddSingleton<IMessagePublisher, RabbitMqMessagePublisher>();
+
+            return services;
+        }
+
+        /// <summary>
+        /// Consumes the messages of <paramref name="messageType"/> from the queue of <paramref name="service"/>.
+        /// <typeparamref name="TDbContext"/> must be registered by the caller and include the inbox
+        /// (<see cref="InboxModelBuilderExtensions.AddInbox"/>).
+        /// </summary>
+        public IServiceCollection AddMessageConsumer<TDbContext, TBody, THandler>(
+            IConfiguration configuration,
+            string service,
+            string messageType)
+            where TDbContext : DbContext
+            where THandler : class, IMessageHandler<TBody>
+        {
+            services.AddOptions<MessagingOptions>()
+                .Bind(configuration.GetSection(MessagingOptions.SectionName));
+
+            services.TryAddScoped<THandler>();
+
+            var endpoint = new ConsumerEndpoint(
+                Queue: MessagingTopology.ConsumerQueue(service, messageType),
+                MessageType: messageType);
+            // Not AddHostedService: it would keep only one of two consumers with the same type arguments.
+            services.AddSingleton<IHostedService>(provider =>
+                ActivatorUtilities.CreateInstance<RabbitMqConsumer<TDbContext, TBody, THandler>>(provider, endpoint));
 
             return services;
         }
