@@ -26,7 +26,7 @@ It runs in the homelab (2 cores, 8 GB RAM). No consumer is deployed yet.
 | Message content | A trimmed recipe state when published; id, household and version when hidden | A notification with id and version plus an internal endpoint (the roadmap): needs accesses nobody would use yet. The full recipe: size is not bounded |
 | Message size | One recipe per message, never truncated | Grouping or truncating: in another project of the owner, grouped messages grew until they were cut off |
 | Ordering | A per-recipe change counter | The recipe `Version` (does not change on edits) or the date |
-| Initial load | A command that sends every recipe again | A list endpoint: one more access to protect |
+| Initial load | A command that sends every published recipe again | A list endpoint: one more access to protect |
 | Failed messages | The RabbitMQ panel, through an SSH tunnel | Own commands to list and retry |
 | Backups | None for RabbitMQ | Backing up its volume: it only holds copies of data that is in PostgreSQL |
 

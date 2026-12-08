@@ -85,7 +85,7 @@ public class RecipeOwnedContentPersistenceTests(HappymealApiFactory factory) : T
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task SaveAsync_WhenStepOrTagEditLosesToPublication_ShouldRollBackContentAndEvent(bool changeSteps)
+    public async Task SaveAsync_WhenStepOrTagEditLosesToPublication_ShouldRollBackContent(bool changeSteps)
     {
         // Arrange: neither edit changes root properties or ingredients.
         var recipe = await SeedCompleteDraftAsync();
@@ -121,6 +121,43 @@ public class RecipeOwnedContentPersistenceTests(HappymealApiFactory factory) : T
         stored.Tags.Select(tag => tag.Name).Should().Equal("quick");
         // Only the publication that won.
         queued.Should().Be(1);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task SaveAsync_WhenPublicationLosesToStepOrTagEdit_ShouldRollBackPublicationAndItsMessage(
+        bool changeSteps)
+    {
+        // Arrange: the edit queues nothing, so any message could only come from the publication.
+        var recipe = await SeedCompleteDraftAsync();
+        using var editingScope = Factory.Services.CreateScope();
+        using var publishingScope = Factory.Services.CreateScope();
+        var editingUnitOfWork = editingScope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var publishingUnitOfWork = publishingScope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+        var draftToEdit = (await editingUnitOfWork.RecipeRepository.GetAsync(Domain.Household.DefaultId, recipe.Id, CancellationToken))!;
+        var draftToPublish = (await publishingUnitOfWork.RecipeRepository.GetAsync(Domain.Household.DefaultId, recipe.Id, CancellationToken))!;
+        var editResult = draftToEdit.Update(new RecipeParams(
+            Name: "Soup",
+            Ingredients: [new("Water")],
+            Steps: changeSteps ? ["Different preparation"] : ["Boil", "Serve"],
+            Tags: changeSteps ? ["quick"] : ["hot"]));
+        editResult.IsSuccess.Should().BeTrue();
+        var editSave = await editingUnitOfWork.TrySaveEntitiesAsync(CancellationToken);
+        editSave.IsSuccess.Should().BeTrue();
+        draftToPublish.Publish().IsSuccess.Should().BeTrue();
+
+        // Act
+        var stalePublicationSave = await publishingUnitOfWork.TrySaveEntitiesAsync(CancellationToken);
+
+        // Assert
+        stalePublicationSave.Error!.Type.Should().Be(ErrorType.Conflict);
+        var stored = await QueryAsync(db => db.Recipes.AsNoTracking()
+            .SingleAsync(candidate => candidate.Id == recipe.Id, CancellationToken));
+        var queued = await QueryAsync(db => db.OutboxMessages.CountAsync(CancellationToken));
+
+        stored.IsPublished.Should().BeFalse();
+        queued.Should().Be(0);
     }
 
     private async Task<Recipe> SeedCompleteDraftAsync()
