@@ -13,6 +13,11 @@ public interface IMessageHandler<TEvent>
     /// Effects outside that database are not rolled back. <see cref="ICorrelationContext"/> of the scope holds
     /// the correlation id of the message.
     /// </summary>
+    /// <remarks>
+    /// <paramref name="cancellationToken"/> is cancelled when the attempt passes its time limit
+    /// (<c>Messaging:HandlerTimeout</c>) or when the consumer stops. Pass it on to everything that waits:
+    /// cancellation is cooperative, so a handler that ignores it is not interrupted.
+    /// </remarks>
     Task HandleAsync(
         IncomingMessage<TEvent> message,
         CancellationToken cancellationToken);

@@ -88,6 +88,13 @@ It runs in the homelab (2 cores, 8 GB RAM). No consumer is deployed yet.
   failed-message queue. A message moved back to its queue gets all the retries again.
 - `Messaging:RetryBaseDelay` (default 2 seconds) must be between 0 and 20 seconds, or a
   consuming host does not start.
+- Each attempt has a time limit, `Messaging:HandlerTimeout` (default 30 seconds), one per
+  service. When it passes, the token of the handler is cancelled, the transaction (effect and
+  inbox entry) is rolled back and the attempt counts as failed, also when the handler returns
+  normally afterwards. It must be more than 0 and at most 3 minutes, or a consuming host does not
+  start: six attempts and the longest waits then stay under the 30 minutes after which RabbitMQ
+  gives up on a consumer that has not acknowledged a message. Cancellation is cooperative: a
+  handler that ignores the token is not interrupted, and it can hold its queue beyond the limit.
 - The connection is opened again by itself when it is lost.
 - No sagas, request-response or scheduled messages.
 
@@ -157,7 +164,7 @@ consumer applies this rule in its handler; the library does not.
   description, its frontend reads them with the user session.
 - A consumer receives nothing published before its queue existed: it needs a resend.
 - Consumers know nothing about drafts.
-- A failing message holds its queue for about a minute. A consumer database outage longer than
+- A failing message holds its queue for about a minute, plus what its attempts take. A consumer database outage longer than
   that sends messages to the failed-message queue, to be moved back by hand.
 - Nothing warns about failed or set-aside messages: the owner has to look. A set-aside row
   counts as processed, so no pending rows does not mean that everything was published.

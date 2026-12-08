@@ -48,6 +48,12 @@ Un consumidor que no puede procesar un mensaje lo reintenta 5 veces, con esperas
 8, 16 y 32 segundos (mientras tanto su cola no avanza), y después lo deja en su cola
 `.failed`. Allí se queda hasta que alguien lo mueva. Nada avisa: hay que mirar el panel.
 
+Cada intento tiene además un tiempo máximo, `Messaging:HandlerTimeout` (30 segundos por
+defecto; mayor que 0 y de 3 minutos como mucho, o el consumidor no arranca). Al superarlo se
+cancela el procesamiento, no se guarda nada de ese intento y cuenta como fallido; en los
+registros aparece `The attempt passed its time limit`. La cancelación es cooperativa: un
+procesamiento que ignore la señal no se interrumpe y retiene su cola hasta que termine.
+
 ### Encontrar un mensaje fallido
 
 1. En el panel, pestaña **Queues and Streams**: buscar las colas terminadas en `.failed`
@@ -67,7 +73,7 @@ sudo docker logs <contenedor del consumidor> 2>&1 | grep -A 20 '<message_id>'
 ### Devolverlo a su cola
 
 Primero corregir la causa. Si no, vuelve a la cola `.failed` en cuanto agote los
-reintentos, en algo más de un minuto.
+reintentos, en algo más de un minuto (más lo que tarden los intentos).
 
 1. Abrir la cola `.failed` y desplegar **Move messages**.
 2. En **Destination queue** escribir el nombre exacto de la cola **sin** `.failed`, por

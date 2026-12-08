@@ -18,7 +18,8 @@ namespace Happymeal.Messaging.Consuming;
 /// <summary>
 /// Consumes one queue, one message at a time, and connects again whenever the connection is lost. A message
 /// is acknowledged only after its effect is committed or after it is stored in the failed-message queue.
-/// Retries are counted in memory, so a message delivered again starts with all of them.
+/// Retries are counted in memory, so a message delivered again starts with all of them. Each attempt has a
+/// time limit.
 /// </summary>
 internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
     ConsumerEndpoint endpoint,
@@ -200,6 +201,23 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
     {
         var message = Read(delivery);
 
+        // Cancelled by the time limit of this attempt, or with the session.
+        using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        attempt.CancelAfter(_options.HandlerTimeout);
+        try
+        {
+            await CommitEffectAsync(message, attempt.Token);
+        }
+        catch (Exception exception) when (attempt.IsCancellationRequested && !cancellationToken.IsCancellationRequested)
+        {
+            throw new TimeoutException($"The attempt passed its time limit of {_options.HandlerTimeout}.", exception);
+        }
+    }
+
+    private async Task CommitEffectAsync(
+        IncomingMessage<TEvent> message,
+        CancellationToken cancellationToken)
+    {
         await using var strategyScope = scopeFactory.CreateAsyncScope();
         var strategy = strategyScope.ServiceProvider.GetRequiredService<TDbContext>()
             .Database.CreateExecutionStrategy();
@@ -224,6 +242,8 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
 
                 var handler = scope.ServiceProvider.GetRequiredService<THandler>();
                 await handler.HandleAsync(message, token);
+                // A handler may return after its token was cancelled. Nothing of it is committed then.
+                token.ThrowIfCancellationRequested();
 
                 context.Set<InboxMessage>().Add(new InboxMessage
                 {

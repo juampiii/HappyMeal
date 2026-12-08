@@ -95,6 +95,11 @@ public static class ServiceExtensions
                         && options.RetryBaseDelay <= MessagingOptions.MaxRetryBaseDelay,
                     $"{MessagingOptions.SectionName}:{nameof(MessagingOptions.RetryBaseDelay)} must be between "
                         + $"{TimeSpan.Zero} and {MessagingOptions.MaxRetryBaseDelay}.")
+                .Validate(
+                    options => options.HandlerTimeout > TimeSpan.Zero
+                        && options.HandlerTimeout <= MessagingOptions.MaxHandlerTimeout,
+                    $"{MessagingOptions.SectionName}:{nameof(MessagingOptions.HandlerTimeout)} must be more than "
+                        + $"{TimeSpan.Zero} and at most {MessagingOptions.MaxHandlerTimeout}.")
                 .ValidateOnStart();
 
             services.AddCorrelationContext();
