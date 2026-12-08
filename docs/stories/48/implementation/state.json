@@ -215,9 +215,14 @@
           "acceptance_criteria": [
             "See contract.md"
           ],
-          "status": "in_progress",
-          "fix_rounds": 0,
-          "base_sha": "1faa277"
+          "status": "done",
+          "fix_rounds": 2,
+          "base_sha": "1faa277",
+          "commit": "dd766d1",
+          "review": {
+            "verdict": "pass",
+            "report": "First review failed on a missing rollback test (fixed in 8aced8b); HandlerTimeout (ffa7f76) and test race fixes (dd766d1) reviewed and passed; gate 231 unit, 174 integration"
+          }
         }
       ],
       "full_review": {
@@ -500,7 +505,7 @@
     "docs": null,
     "clean": null
   },
-  "phase": "execute",
+  "phase": "deliver",
   "updated": "2026-12-07",
   "end_to_end_after_merge": "Passed on merge commit dce4e73: images built, migrations on empty database, health 200, recipe created over HTTP published, resend delivered a conforming message, no pending or failed outbox row; test containers, volumes and images removed"
 }
