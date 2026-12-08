@@ -1,4 +1,10 @@
 using Happymeal.Common.IntegrationEvents;
+using Happymeal.Messaging.Consuming;
+using Happymeal.Messaging.Correlation;
+using Happymeal.Messaging.Inbox;
+using Happymeal.Messaging.Outbox;
+using Happymeal.Messaging.Publishing;
+using Happymeal.Messaging.RabbitMq;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -64,7 +70,7 @@ public static class ServiceExtensions
             services.TryAddSingleton(TimeProvider.System);
             services.AddMessagePublisher(configuration);
             services.AddCorrelationContext();
-            services.TryAddScoped<IOutbox<TDbContext>, Outbox<TDbContext>>();
+            services.TryAddScoped<IOutbox<TDbContext>, EfOutbox<TDbContext>>();
             services.AddHostedService<OutboxDispatcher<TDbContext>>();
 
             return services;
@@ -89,6 +95,11 @@ public static class ServiceExtensions
                         && options.RetryBaseDelay <= MessagingOptions.MaxRetryBaseDelay,
                     $"{MessagingOptions.SectionName}:{nameof(MessagingOptions.RetryBaseDelay)} must be between "
                         + $"{TimeSpan.Zero} and {MessagingOptions.MaxRetryBaseDelay}.")
+                .Validate(
+                    options => options.HandlerTimeout > TimeSpan.Zero
+                        && options.HandlerTimeout <= MessagingOptions.MaxHandlerTimeout,
+                    $"{MessagingOptions.SectionName}:{nameof(MessagingOptions.HandlerTimeout)} must be more than "
+                        + $"{TimeSpan.Zero} and at most {MessagingOptions.MaxHandlerTimeout}.")
                 .ValidateOnStart();
 
             services.AddCorrelationContext();

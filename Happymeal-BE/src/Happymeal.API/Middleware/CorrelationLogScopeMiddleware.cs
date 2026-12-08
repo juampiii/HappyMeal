@@ -1,4 +1,4 @@
-using Happymeal.Messaging;
+using Happymeal.Messaging.Correlation;
 
 namespace Happymeal.API.Middleware;
 

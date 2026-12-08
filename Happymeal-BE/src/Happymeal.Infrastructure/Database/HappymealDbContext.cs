@@ -1,6 +1,6 @@
 using Happymeal.Domain;
 using Happymeal.Domain.Base;
-using Happymeal.Messaging;
+using Happymeal.Messaging.Outbox;
 using Microsoft.EntityFrameworkCore;
 
 namespace Happymeal.Infrastructure.Database;

@@ -9,7 +9,7 @@ description: Consult to test what a domain event handler saves, or when a test m
 
 ```csharp
 var messages = await QueryAsync(db => db.OutboxMessages.AsNoTracking().ToListAsync());
-messages.Should().ContainSingle(m => m.Type == RecipeChangedIntegrationEvent.MessageType);
+messages.Should().ContainSingle(m => m.Type == RecipePublishedIntegrationEvent.MessageType);
 ```
 
 The body is the JSON in `Payload`. To test a handler that fails, throws or raises more events, register it after the ones of the API with `ServiceHarness.CreateServices(Factory, ...)` and save through its `IUnitOfWork` (see `Recipes/DomainEventTransactionTests`).
@@ -56,4 +56,4 @@ Each request and each scope created by a test has an id of its own, so compare i
 
 ## Recipe messages
 
-The shared factory has no broker, so recipe messages stay pending with the error `Messaging is not configured.` and `ProcessedOn` is never set for them. A test that needs delivery uses `Messaging/RecipePublishingFixture`, which has an API with its own PostgreSQL and RabbitMQ. The outbox of the library alone is tested in `Messaging/OutboxTests`.
+Only publishing a recipe, or hiding a published one, queues a message. The shared factory has no broker, so recipe messages stay pending with the error `Messaging is not configured.` and `ProcessedOn` is never set for them. A test that needs delivery uses `Messaging/RecipePublishingFixture`, which has an API with its own PostgreSQL and RabbitMQ. The outbox of the library alone is tested in `Messaging/OutboxTests`.

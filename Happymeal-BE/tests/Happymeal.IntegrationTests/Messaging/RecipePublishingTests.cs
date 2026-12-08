@@ -4,11 +4,14 @@ using System.Net;
 using System.Net.Http.Json;
 using Happymeal.API.Dtos;
 using Happymeal.Application.Features.Recipes;
+using Happymeal.Common.IntegrationEvents;
 using Happymeal.Contracts;
 using Happymeal.Domain.Params;
 using Happymeal.IntegrationTests.Infrastructure;
-using Happymeal.Messaging;
 using Happymeal.Messaging.Configuration;
+using Happymeal.Messaging.Consuming;
+using Happymeal.Messaging.Outbox;
+using Happymeal.Messaging.RabbitMq;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
@@ -30,11 +33,12 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 
     [Fact]
-    public async Task Consumer_WhenARecipeIsCreatedChangedPublishedAndHidden_ShouldReceiveEveryState()
+    public async Task Consumer_WhenARecipeIsPublishedAndThenHidden_ShouldReceiveBothMessagesAndNothingAboutDrafts()
     {
         // Arrange
         using var consumer = await StartConsumerAsync();
         var recipeId = Guid.CreateVersion7();
+        var draftId = Guid.CreateVersion7();
         var createRequest = new CreateRecipeRequestDto(
             recipeId,
             "Burger",
@@ -46,57 +50,46 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
 
         // Act
         await CreateAsync(createRequest);
-        var created = await WaitForMessageAsync(recipeId, version: 1);
-        var updateResponse = await Client.PutAsJsonAsync(
-            $"{RecipesRoute}/{recipeId}",
-            new UpdateRecipeRequestDto(
-                "Burger XL",
-                Ingredients: [new IngredientParams("Beef", 200m, "g")],
-                Steps: ["Cook"]),
-            CancellationToken);
-        var updated = await WaitForMessageAsync(recipeId, version: 2);
+        await CreateAsync(new CreateRecipeRequestDto(draftId, "Salad"));
+        var draftHideResponse = await Client.DeleteAsync($"{RecipesRoute}/{draftId}", CancellationToken);
         var publishResponse = await Client.PostAsync($"{RecipesRoute}/{recipeId}/publish", null, CancellationToken);
-        var published = await WaitForMessageAsync(recipeId, version: 3);
+        await WaitUntilAsync(() => Task.FromResult(!_received.Published.IsEmpty), "the publication");
         var hideResponse = await Client.DeleteAsync($"{RecipesRoute}/{recipeId}", CancellationToken);
-        var hidden = await WaitForMessageAsync(recipeId, version: 4);
+        await WaitUntilAsync(() => Task.FromResult(!_received.Hidden.IsEmpty), "the hiding");
 
         // Assert
-        updateResponse.StatusCode.Should().Be(HttpStatusCode.OK);
+        draftHideResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
         publishResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
         hideResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
-        created.Body.Should().BeEquivalentTo(
-            new RecipeChangedIntegrationEvent(
+        var published = _received.Published.Should().ContainSingle().Subject;
+        published.Body.Should().BeEquivalentTo(
+            new RecipePublishedIntegrationEvent(
                 recipeId,
                 Domain.Household.DefaultId,
-                Version: 1,
-                RecipeChangedStatus.Draft,
+                Version: 2,
                 "Burger",
                 Servings: 2,
                 Tags: ["dinner"],
                 Ingredients:
                 [
-                    new RecipeChangedIngredient(0, "Beef", 150.5m, "g", "minced"),
-                    new RecipeChangedIngredient(1, "Salt", null, null, null)
+                    new RecipePublishedIngredient(0, "Beef", 150.5m, "g", "minced"),
+                    new RecipePublishedIngredient(1, "Salt", null, null, null)
                 ]),
             options => options.WithStrictOrdering());
-        updated.Body.Name.Should().Be("Burger XL");
-        updated.Body.Status.Should().Be(RecipeChangedStatus.Draft);
-        updated.Body.Servings.Should().BeNull();
-        updated.Body.Tags.Should().BeEmpty();
-        published.Body.Status.Should().Be(RecipeChangedStatus.Published);
-        hidden.Body.Status.Should().Be(RecipeChangedStatus.Hidden);
+        var hidden = _received.Hidden.Should().ContainSingle().Subject;
+        hidden.Body.Should().Be(new RecipeHiddenIntegrationEvent(recipeId, Domain.Household.DefaultId, Version: 3));
 
         var outbox = await WaitForOutboxAsync(messages => messages.All(m => m.ProcessedOn is not null));
         outbox.Should().OnlyContain(m => m.Attempts == 0 && m.Error == null && m.DeadLetteredOn == null);
-        outbox.Should().HaveCount(4);
+        outbox.Should().HaveCount(2);
         outbox.Select(m => m.CorrelationId).Should().OnlyHaveUniqueItems("each request has its own");
-        AssertIdentity(created, outbox);
-        AssertIdentity(updated, outbox);
         AssertIdentity(published, outbox);
         AssertIdentity(hidden, outbox);
-        created.SchemaVersion.Should().Be(1);
-        created.Type.Should().Be("recipe.changed");
+        published.SchemaVersion.Should().Be(1);
+        published.Type.Should().Be("recipe.published");
+        hidden.SchemaVersion.Should().Be(1);
+        hidden.Type.Should().Be("recipe.hidden");
         await consumer.StopAsync(CancellationToken);
     }
 
@@ -110,13 +103,10 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
         await fixture.RabbitMq.Container.StopAsync(CancellationToken);
 
         // Act
-        await CreateAsync(new CreateRecipeRequestDto(firstId, "Burger"));
-        await CreateAsync(new CreateRecipeRequestDto(secondId, "Salad"));
-        var updateResponse = await Client.PutAsJsonAsync(
-            $"{RecipesRoute}/{firstId}",
-            new UpdateRecipeRequestDto("Burger XL", Ingredients: [new IngredientParams("Beef", 200m, "g")], Steps: ["Cook"]),
-            CancellationToken);
-        var publishResponse = await Client.PostAsync($"{RecipesRoute}/{firstId}/publish", null, CancellationToken);
+        await CreateAsync(CompleteRecipe(firstId, "Burger"));
+        await CreateAsync(CompleteRecipe(secondId, "Salad"));
+        var firstPublishResponse = await Client.PostAsync($"{RecipesRoute}/{firstId}/publish", null, CancellationToken);
+        var secondPublishResponse = await Client.PostAsync($"{RecipesRoute}/{secondId}/publish", null, CancellationToken);
         var hideResponse = await Client.DeleteAsync($"{RecipesRoute}/{secondId}", CancellationToken);
         var readResponse = await Client.GetAsync($"{RecipesRoute}/{firstId}", CancellationToken);
         var healthResponse = await Client.GetAsync("health", CancellationToken);
@@ -128,12 +118,12 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
         var duringOutage = await GetOutboxAsync();
 
         // Assert
-        updateResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        publishResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        firstPublishResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        secondPublishResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
         hideResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
         readResponse.StatusCode.Should().Be(HttpStatusCode.OK);
         healthResponse.StatusCode.Should().Be(HttpStatusCode.OK);
-        duringOutage.Should().HaveCount(5);
+        duringOutage.Should().HaveCount(3);
         duringOutage.Should().OnlyContain(m => m.Attempts == 0 && m.ProcessedOn == null && m.DeadLetteredOn == null);
         duringOutage.Should().Contain(m => m.Error != null);
 
@@ -141,44 +131,39 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
         await fixture.RabbitMq.Container.StartAsync(CancellationToken);
         var outboxIds = duringOutage.Select(m => m.Id).ToHashSet();
         await WaitUntilAsync(
-            () => Task.FromResult(outboxIds.IsSubsetOf(_received.Messages.Select(m => m.MessageId))),
+            () => Task.FromResult(outboxIds.IsSubsetOf(_received.MessageIds)),
             "every change to arrive");
 
         // Assert
-        // Each message carries the recipe as it was at its change, not as it is now.
-        var first = _received.Messages.Where(m => m.Body.RecipeId == firstId).ToList();
-        first.Select(m => (m.Body.Version, m.Body.Name, m.Body.Status)).Should().BeEquivalentTo(
-        [
-            (1, "Burger", RecipeChangedStatus.Draft),
-            (2, "Burger XL", RecipeChangedStatus.Draft),
-            (3, "Burger XL", RecipeChangedStatus.Published)
-        ]);
-        var second = _received.Messages.Where(m => m.Body.RecipeId == secondId).ToList();
-        second.Select(m => (m.Body.Version, m.Body.Status)).Should().BeEquivalentTo(
-        [
-            (1, RecipeChangedStatus.Draft),
-            (2, RecipeChangedStatus.Hidden)
-        ]);
+        // Delivery is at least once, so a message may arrive twice.
+        _received.Published.Select(m => (m.Body.RecipeId, m.Body.Version, m.Body.Name)).Distinct()
+            .Should().BeEquivalentTo(
+            [
+                (firstId, 2, "Burger"),
+                (secondId, 2, "Salad")
+            ]);
+        _received.Hidden.Select(m => (m.Body.RecipeId, m.Body.Version)).Distinct()
+            .Should().BeEquivalentTo([(secondId, 3)]);
         var outbox = await WaitForOutboxAsync(messages => messages.All(m => m.ProcessedOn is not null));
         outbox.Should().OnlyContain(m => m.Attempts == 0 && m.ProcessedOn != null && m.DeadLetteredOn == null);
         await consumer.StopAsync(CancellationToken);
     }
 
     [Fact]
-    public async Task ResendCommand_WhenRecipesExistedBeforeTheConsumer_ShouldDeliverEachOneAndChangeNothingElse()
+    public async Task ResendCommand_WhenRecipesExistedBeforeTheConsumer_ShouldDeliverThePublishedOnesAndChangeNothingElse()
     {
         // Arrange
         var draftId = Guid.CreateVersion7();
+        var hiddenDraftId = Guid.CreateVersion7();
         var publishedId = Guid.CreateVersion7();
         var hiddenId = Guid.CreateVersion7();
-        await CreateAsync(new CreateRecipeRequestDto(draftId, "Burger"));
-        await CreateAsync(new CreateRecipeRequestDto(
-            publishedId,
-            "Salad",
-            Ingredients: [new IngredientParams("Lettuce", 1m, null)],
-            Steps: ["Wash"]));
-        await CreateAsync(new CreateRecipeRequestDto(hiddenId, "Soup"));
+        await CreateAsync(CompleteRecipe(draftId, "Burger"));
+        await CreateAsync(CompleteRecipe(hiddenDraftId, "Pizza"));
+        await CreateAsync(CompleteRecipe(publishedId, "Salad"));
+        await CreateAsync(CompleteRecipe(hiddenId, "Soup"));
+        var hideDraftResponse = await Client.DeleteAsync($"{RecipesRoute}/{hiddenDraftId}", CancellationToken);
         var publishResponse = await Client.PostAsync($"{RecipesRoute}/{publishedId}/publish", null, CancellationToken);
+        var secondPublishResponse = await Client.PostAsync($"{RecipesRoute}/{hiddenId}/publish", null, CancellationToken);
         var hideResponse = await Client.DeleteAsync($"{RecipesRoute}/{hiddenId}", CancellationToken);
         var before = await WaitForOutboxAsync(messages => messages.All(m => m.ProcessedOn is not null));
         var recipesBefore = await GetRecipeRowsAsync();
@@ -186,51 +171,70 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
 
         // Act
         var firstRun = await RunResendCommandAsync();
-        await WaitUntilAsync(() => Task.FromResult(_received.Messages.Count >= 3), "the first resend");
+        await WaitUntilAsync(() => Task.FromResult(_received.MessageIds.Count() >= 2), "the first resend");
         var afterFirstRun = await WaitForOutboxAsync(messages => messages.All(m => m.ProcessedOn is not null));
-        var first = _received.Messages.ToList();
+        var firstPublished = _received.Published.ToList();
+        var firstHidden = _received.Hidden.ToList();
 
         // Assert
+        hideDraftResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
         publishResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        secondPublishResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
         hideResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
         firstRun.ExitCode.Should().Be(0, firstRun.Output);
-        firstRun.Output.Should().Contain("Queued 3 recipe(s)")
+        firstRun.Output.Should().Contain("Queued 2 recipe(s)")
             .And.NotContain("Now listening on")
             .And.NotContain("Application started");
-        first.Select(m => (m.Body.RecipeId, m.Body.Version, m.Body.Status)).Should().BeEquivalentTo(
-        [
-            (draftId, 1, RecipeChangedStatus.Draft),
-            (publishedId, 2, RecipeChangedStatus.Published),
-            (hiddenId, 2, RecipeChangedStatus.Hidden)
-        ]);
+        var published = firstPublished.Should().ContainSingle().Subject;
+        published.Body.RecipeId.Should().Be(publishedId);
+        published.Body.Version.Should().Be(2);
+        published.Body.Name.Should().Be("Salad");
+        published.Body.Ingredients.Should().ContainSingle().Which.Name.Should().Be("Water");
+        var hidden = firstHidden.Should().ContainSingle().Subject;
+        hidden.Body.Should().Be(new RecipeHiddenIntegrationEvent(hiddenId, Domain.Household.DefaultId, Version: 3));
         var queued = afterFirstRun.ExceptBy(before.Select(m => m.Id), m => m.Id).ToList();
         queued.Should().OnlyContain(m => m.Attempts == 0 && m.Error == null && m.DeadLetteredOn == null);
-        first.Select(m => m.MessageId).Should().BeEquivalentTo(queued.Select(m => m.Id));
+        _received.MessageIds.Should().BeEquivalentTo(queued.Select(m => m.Id));
         var firstRunId = queued.Select(m => m.CorrelationId).Distinct().Should().ContainSingle().Subject;
-        first.Should().OnlyContain(m => m.CorrelationId == firstRunId);
+        published.CorrelationId.Should().Be(firstRunId);
+        hidden.CorrelationId.Should().Be(firstRunId);
         before.Select(m => m.CorrelationId).Should().NotContain(firstRunId);
         // As the console shows it with the settings of the API.
         firstRun.Output.Should().Contain($"CorrelationId:{firstRunId}");
 
         // Act
         var secondRun = await RunResendCommandAsync();
-        await WaitUntilAsync(() => Task.FromResult(_received.Messages.Count >= 6), "the second resend");
+        await WaitUntilAsync(() => Task.FromResult(_received.MessageIds.Count() >= 4), "the second resend");
         await WaitForOutboxAsync(messages => messages.All(m => m.ProcessedOn is not null));
-        var second = _received.Messages.Skip(first.Count).ToList();
 
         // Assert
         secondRun.ExitCode.Should().Be(0, secondRun.Output);
-        second.Select(m => m.Body).Should().BeEquivalentTo(first.Select(m => m.Body));
-        var secondRunId = second.Select(m => m.CorrelationId).Distinct().Should().ContainSingle().Subject;
-        secondRunId.Should().NotBe(firstRunId);
+        var secondPublished = _received.Published.Skip(firstPublished.Count).Should().ContainSingle().Subject;
+        var secondHidden = _received.Hidden.Skip(firstHidden.Count).Should().ContainSingle().Subject;
+        secondPublished.Body.Should().BeEquivalentTo(published.Body);
+        secondHidden.Body.Should().Be(hidden.Body);
+        secondPublished.CorrelationId.Should().Be(secondHidden.CorrelationId);
+        secondPublished.CorrelationId.Should().NotBe(firstRunId);
         var recipesAfter = await GetRecipeRowsAsync();
         recipesAfter.Should().BeEquivalentTo(recipesBefore);
         await consumer.StopAsync(CancellationToken);
     }
 
-    private static void AssertIdentity(
-        IncomingMessage<RecipeChangedIntegrationEvent> message,
+    private static CreateRecipeRequestDto CompleteRecipe(
+        Guid id,
+        string name)
+    {
+        return new CreateRecipeRequestDto(
+            id,
+            name,
+            Ingredients: [new IngredientParams("Water", 1m, null)],
+            Steps: ["Boil"]);
+    }
+
+    private static void AssertIdentity<TEvent>(
+        IncomingMessage<TEvent> message,
         IReadOnlyList<OutboxMessage> outbox)
+        where TEvent : IIntegrationEvent
     {
         var stored = outbox.Single(m => m.Id == message.MessageId);
         message.CorrelationId.Should().Be(stored.CorrelationId);
@@ -318,18 +322,7 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
         return messages;
     }
 
-    private async Task<IncomingMessage<RecipeChangedIntegrationEvent>> WaitForMessageAsync(
-        Guid recipeId,
-        int version)
-    {
-        await WaitUntilAsync(
-            () => Task.FromResult(_received.Messages.Any(m => m.Body.RecipeId == recipeId && m.Body.Version == version)),
-            $"version {version} of recipe {recipeId}");
-
-        return _received.Messages.First(m => m.Body.RecipeId == recipeId && m.Body.Version == version);
-    }
-
-    /// <summary>Starts a service that consumes recipe changes, and waits until its queue exists and is consumed.</summary>
+    /// <summary>Starts a service that consumes both recipe messages, and waits until its queues are consumed.</summary>
     private async Task<IHost> StartConsumerAsync()
     {
         var builder = Host.CreateEmptyApplicationBuilder(settings: null);
@@ -337,46 +330,75 @@ public sealed class RecipePublishingTests(RecipePublishingFixture fixture)
         builder.Services.AddSingleton(_received);
         builder.Services.AddDbContext<ConsumerDbContext>(options =>
             options.UseNpgsql(fixture.ConsumerDatabase.ConnectionString));
-        builder.Services.AddMessageConsumer<ConsumerDbContext, RecipeChangedIntegrationEvent, RecipeChangedRecorder>(
+        builder.Services.AddMessageConsumer<ConsumerDbContext, RecipePublishedIntegrationEvent, RecipePublishedRecorder>(
+            builder.Configuration,
+            _service);
+        builder.Services.AddMessageConsumer<ConsumerDbContext, RecipeHiddenIntegrationEvent, RecipeHiddenRecorder>(
             builder.Configuration,
             _service);
 
         var host = builder.Build();
         await host.StartAsync(CancellationToken);
 
-        var queue = MessagingTopology.ConsumerQueue(_service, RecipeChangedIntegrationEvent.MessageType);
         await using var connection = await fixture.RabbitMq.ConnectAsync();
-        await WaitUntilAsync(
-            async () =>
-            {
-                // A channel is closed by the broker when the queue does not exist yet.
-                await using var channel = await connection.CreateChannelAsync(cancellationToken: CancellationToken);
-                try
+        string[] messageTypes =
+        [
+            RecipePublishedIntegrationEvent.MessageType,
+            RecipeHiddenIntegrationEvent.MessageType
+        ];
+        foreach (var messageType in messageTypes)
+        {
+            var queue = MessagingTopology.ConsumerQueue(_service, messageType);
+            await WaitUntilAsync(
+                async () =>
                 {
-                    return (await channel.QueueDeclarePassiveAsync(queue, CancellationToken)).ConsumerCount == 1;
-                }
-                catch (RabbitMQ.Client.Exceptions.OperationInterruptedException)
-                {
-                    return false;
-                }
-            },
-            $"a consumer of {queue}");
+                    // A channel is closed by the broker when the queue does not exist yet.
+                    await using var channel = await connection.CreateChannelAsync(cancellationToken: CancellationToken);
+                    try
+                    {
+                        return (await channel.QueueDeclarePassiveAsync(queue, CancellationToken)).ConsumerCount == 1;
+                    }
+                    catch (RabbitMQ.Client.Exceptions.OperationInterruptedException)
+                    {
+                        return false;
+                    }
+                },
+                $"a consumer of {queue}");
+        }
 
         return host;
     }
 
     private sealed class ReceivedRecipes
     {
-        public ConcurrentQueue<IncomingMessage<RecipeChangedIntegrationEvent>> Messages { get; } = new();
+        public ConcurrentQueue<IncomingMessage<RecipePublishedIntegrationEvent>> Published { get; } = new();
+
+        public ConcurrentQueue<IncomingMessage<RecipeHiddenIntegrationEvent>> Hidden { get; } = new();
+
+        public IEnumerable<Guid> MessageIds =>
+            Published.Select(m => m.MessageId).Concat(Hidden.Select(m => m.MessageId));
     }
 
-    private sealed class RecipeChangedRecorder(ReceivedRecipes received) : IMessageHandler<RecipeChangedIntegrationEvent>
+    private sealed class RecipePublishedRecorder(ReceivedRecipes received)
+        : IMessageHandler<RecipePublishedIntegrationEvent>
     {
         public Task HandleAsync(
-            IncomingMessage<RecipeChangedIntegrationEvent> message,
+            IncomingMessage<RecipePublishedIntegrationEvent> message,
             CancellationToken cancellationToken)
         {
-            received.Messages.Enqueue(message);
+            received.Published.Enqueue(message);
+            return Task.CompletedTask;
+        }
+    }
+
+    private sealed class RecipeHiddenRecorder(ReceivedRecipes received)
+        : IMessageHandler<RecipeHiddenIntegrationEvent>
+    {
+        public Task HandleAsync(
+            IncomingMessage<RecipeHiddenIntegrationEvent> message,
+            CancellationToken cancellationToken)
+        {
+            received.Hidden.Enqueue(message);
             return Task.CompletedTask;
         }
     }

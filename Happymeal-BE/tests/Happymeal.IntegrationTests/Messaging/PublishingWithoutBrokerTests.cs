@@ -1,5 +1,5 @@
-using Happymeal.Messaging;
 using Happymeal.Messaging.Configuration;
+using Happymeal.Messaging.Publishing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;

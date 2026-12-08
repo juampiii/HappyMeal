@@ -1,6 +1,6 @@
 using System.Diagnostics;
 using System.Text;
-using Happymeal.Messaging;
+using Happymeal.Messaging.Publishing;
 using Microsoft.Extensions.DependencyInjection;
 using RabbitMQ.Client;
 
