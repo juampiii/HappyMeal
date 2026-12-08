@@ -505,7 +505,7 @@
     "docs": null,
     "clean": null
   },
-  "phase": "deliver",
+  "phase": "wrap-up",
   "updated": "2026-12-07",
-  "end_to_end_after_merge": "Passed on merge commit dce4e73: images built, migrations on empty database, health 200, recipe created over HTTP published, resend delivered a conforming message, no pending or failed outbox row; test containers, volumes and images removed"
+  "end_to_end_after_merge": "Passed on merge commit 1777789: drafts and a hidden draft sent nothing; publishing sent recipe.published; hiding a published recipe sent recipe.hidden; resend sent one of each; no pending or failed outbox row; test containers, volumes and images removed"
 }
