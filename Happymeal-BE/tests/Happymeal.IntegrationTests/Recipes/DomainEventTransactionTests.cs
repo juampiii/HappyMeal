@@ -12,7 +12,11 @@ using Microsoft.Extensions.DependencyInjection;
 namespace Happymeal.IntegrationTests.Recipes;
 
 /// <summary>The extra handler of each test runs after the ones of the API, so a message is already queued.</summary>
-public class DomainEventTransactionTests(HappymealApiFactory factory) : TestBase(factory)
+/// <remarks>
+/// A running dispatcher claims stored messages, which rewrites their rows, so these tests use an API without it.
+/// </remarks>
+public sealed class DomainEventTransactionTests(IdleDispatcherApiFixture fixture)
+    : TestBase(fixture.Api), IClassFixture<IdleDispatcherApiFixture>
 {
     private static CancellationToken CancellationToken => TestContext.Current.CancellationToken;
 

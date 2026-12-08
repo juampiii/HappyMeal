@@ -190,12 +190,13 @@ public sealed class ConsumingTests(
     {
         // Arrange
         var cancellationToken = TestContext.Current.CancellationToken;
-        var handlerTimeout = TimeSpan.FromSeconds(1);
+        // Long enough for the handler to get to its wait before the limit, also on a busy machine.
+        var handlerTimeout = TimeSpan.FromSeconds(3);
         using var consumer = await StartConsumerAsync(handlerTimeout);
         var slow = CreateMessage("slow");
         var next = CreateMessage("next");
         // A handler that heeds its token would wait for ever. One that ignores it returns normally, but late.
-        var duration = ignoresCancellation ? handlerTimeout * 2 : System.Threading.Timeout.InfiniteTimeSpan;
+        var duration = ignoresCancellation ? handlerTimeout + TimeSpan.FromMilliseconds(500) : System.Threading.Timeout.InfiniteTimeSpan;
         _probe.Delays["slow"] = (duration, ignoresCancellation);
 
         // Act
@@ -242,9 +243,10 @@ public sealed class ConsumingTests(
         var message = CreateMessage("interrupted");
         _probe.Delays["interrupted"] = (System.Threading.Timeout.InfiniteTimeSpan, false);
         await PublishAsync(message);
+        // The host stops while the handler waits, not while it still writes its effect.
         await WaitUntilAsync(
-            () => Task.FromResult(_probe.AttemptTimes(message.MessageId).Count == 1),
-            "the attempt to start");
+            () => Task.FromResult(_probe.Waits.Contains(message.MessageId)),
+            "the handler to wait");
 
         // Act
         await consumer.StopAsync(cancellationToken);

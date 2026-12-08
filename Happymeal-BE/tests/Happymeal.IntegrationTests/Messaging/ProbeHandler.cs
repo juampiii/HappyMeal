@@ -28,6 +28,9 @@ public sealed class Probe
     /// </summary>
     public ConcurrentDictionary<string, (TimeSpan Duration, bool IgnoresCancellation)> Delays { get; } = new();
 
+    /// <summary>The messages whose attempt started to wait, once per attempt.</summary>
+    public ConcurrentQueue<Guid> Waits { get; } = new();
+
     /// <summary>The messages whose waiting attempt was cancelled, once per attempt.</summary>
     public ConcurrentQueue<Guid> Cancellations { get; } = new();
 
@@ -73,6 +76,8 @@ public sealed class ProbeHandler(
         bool ignoresCancellation,
         CancellationToken cancellationToken)
     {
+        // From here on, a cancellation is seen by the wait below and recorded.
+        probe.Waits.Enqueue(messageId);
         if (ignoresCancellation)
         {
             await Task.Delay(duration, CancellationToken.None);
