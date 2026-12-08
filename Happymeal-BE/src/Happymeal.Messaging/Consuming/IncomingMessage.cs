@@ -1,6 +1,6 @@
 using Happymeal.Common.IntegrationEvents;
 
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Consuming;
 
 /// <summary>A received message. <paramref name="Body"/> is read from camelCase JSON.</summary>
 public sealed record IncomingMessage<TEvent>(

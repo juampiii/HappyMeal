@@ -1,4 +1,4 @@
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Consuming;
 
 internal sealed record ConsumerEndpoint(
     string Queue,

@@ -1,7 +1,8 @@
 using Happymeal.Common.IntegrationEvents;
+using Happymeal.Messaging.Correlation;
 using Microsoft.EntityFrameworkCore;
 
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Outbox;
 
 /// <summary>The outbox of <typeparamref name="TDbContext"/>, for the context of the current scope.</summary>
 public interface IOutbox<TDbContext>

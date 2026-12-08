@@ -1,4 +1,4 @@
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Publishing;
 
 /// <summary>
 /// An integration event as it goes to the broker. It is internal so that only the library can publish a body

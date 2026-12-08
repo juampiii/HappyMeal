@@ -1,4 +1,4 @@
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Outbox;
 
 /// <summary>How the outbox is dispatched. A host with a dispatcher does not start with a value out of range.</summary>
 public sealed class OutboxOptions

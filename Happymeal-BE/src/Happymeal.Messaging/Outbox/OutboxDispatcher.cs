@@ -1,4 +1,6 @@
 using System.Text;
+using Happymeal.Messaging.Correlation;
+using Happymeal.Messaging.Publishing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -8,7 +10,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Outbox;
 
 /// <summary>
 /// Publishes the pending messages of the outbox of <typeparamref name="TDbContext"/>, at least once. Several

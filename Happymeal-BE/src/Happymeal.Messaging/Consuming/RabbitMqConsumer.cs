@@ -1,6 +1,10 @@
 using System.Text.Json;
 using System.Threading.Channels;
 using Happymeal.Common.IntegrationEvents;
+using Happymeal.Messaging.Configuration;
+using Happymeal.Messaging.Correlation;
+using Happymeal.Messaging.Inbox;
+using Happymeal.Messaging.RabbitMq;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -9,7 +13,7 @@ using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 using RabbitMQ.Client.Events;
 
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Consuming;
 
 /// <summary>
 /// Consumes one queue, one message at a time, and connects again whenever the connection is lost. A message

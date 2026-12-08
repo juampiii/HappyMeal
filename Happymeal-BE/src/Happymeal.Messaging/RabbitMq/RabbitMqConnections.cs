@@ -1,6 +1,7 @@
+using Happymeal.Messaging.Configuration;
 using RabbitMQ.Client;
 
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.RabbitMq;
 
 /// <summary>What the publisher and the consumers do alike. Both reconnect by themselves.</summary>
 internal static class RabbitMqConnections

@@ -1,6 +1,6 @@
 using Happymeal.Common.IntegrationEvents;
 
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Publishing;
 
 /// <summary>
 /// A message to publish. <paramref name="Body"/> is sent as camelCase JSON, with the type and the schema

@@ -1,4 +1,4 @@
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.RabbitMq;
 
 public static class MessagingTopology
 {

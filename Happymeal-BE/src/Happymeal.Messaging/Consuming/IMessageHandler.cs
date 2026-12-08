@@ -1,6 +1,7 @@
 using Happymeal.Common.IntegrationEvents;
+using Happymeal.Messaging.Correlation;
 
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Consuming;
 
 public interface IMessageHandler<TEvent>
     where TEvent : IIntegrationEvent

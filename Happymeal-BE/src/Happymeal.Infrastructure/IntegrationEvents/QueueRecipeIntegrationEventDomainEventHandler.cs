@@ -3,7 +3,7 @@ using Happymeal.Common.Results;
 using Happymeal.Domain;
 using Happymeal.Domain.Events;
 using Happymeal.Infrastructure.Database;
-using Happymeal.Messaging;
+using Happymeal.Messaging.Outbox;
 
 namespace Happymeal.Infrastructure.IntegrationEvents;
 

@@ -1,6 +1,6 @@
 using Microsoft.Extensions.Logging;
 
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Correlation;
 
 public static class CorrelationLoggerExtensions
 {

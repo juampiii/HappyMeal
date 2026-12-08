@@ -1,4 +1,4 @@
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Correlation;
 
 /// <summary>
 /// The id that follows one action across services. It is scoped: every scope, such as an HTTP request or a

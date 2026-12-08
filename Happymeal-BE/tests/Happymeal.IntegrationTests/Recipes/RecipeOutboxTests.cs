@@ -6,7 +6,7 @@ using Happymeal.Contracts;
 using Happymeal.Domain.Params;
 using Happymeal.Infrastructure.Database;
 using Happymeal.IntegrationTests.Infrastructure;
-using Happymeal.Messaging;
+using Happymeal.Messaging.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 

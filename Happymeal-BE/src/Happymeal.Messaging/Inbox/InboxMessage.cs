@@ -1,4 +1,4 @@
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Inbox;
 
 /// <summary>A message that a consumer already processed. RabbitMQ can deliver a message more than once.</summary>
 public sealed class InboxMessage

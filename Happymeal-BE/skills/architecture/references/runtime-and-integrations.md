@@ -85,7 +85,7 @@ The dispatcher polls on a `PeriodicTimer`:
 
 ## Correlation
 
-One action keeps one correlation id across services. `Happymeal.Messaging.ICorrelationContext` is scoped and the outbox reads it, so no code passes the id by hand:
+One action keeps one correlation id across services. `Happymeal.Messaging.Correlation.ICorrelationContext` is scoped and the outbox reads it, so no code passes the id by hand:
 
 - Each scope starts with a new id: one per HTTP request and one per `resend-recipes` run.
 - The consumer gives the scope of a message the `correlation_id` of that message, so what its handler queues inherits it. Only the library can set it.
