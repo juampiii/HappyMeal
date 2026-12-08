@@ -978,8 +978,8 @@ Desde la historia 48, `compose.testing.yml` incluye el servicio `rabbitmq`: imag
 `happymeal-rabbitmq-data` (en Docker, `happymeal_happymeal-rabbitmq-data`, con el prefijo del
 proyecto). El puerto de mensajería (5672) no se publica: la API lo usa por la
 red de Compose. Solo se publica el panel, en `127.0.0.1:15672` del servidor. Ni `api` ni
-`web` dependen de él: sin RabbitMQ la aplicación sigue funcionando y los cambios de recetas
-quedan pendientes en el outbox.
+`web` dependen de él: sin RabbitMQ la aplicación sigue funcionando y las publicaciones y
+ocultaciones quedan pendientes en el outbox.
 
 `happymeal-deploy` no lo toca hasta que la API está verificada. Un fallo no crea
 `needs-recovery` ni impide desplegar `web` o `recognizer`, pero el script termina con estado 1

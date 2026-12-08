@@ -215,7 +215,7 @@ namespace Happymeal.Infrastructure.Database.Migrations
                     b.ToTable("RefreshTokens", "Happymeal");
                 });
 
-            modelBuilder.Entity("Happymeal.Messaging.OutboxMessage", b =>
+            modelBuilder.Entity("Happymeal.Messaging.Outbox.OutboxMessage", b =>
                 {
                     b.Property<Guid>("Id")
                         .HasColumnType("uuid");

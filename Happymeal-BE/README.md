@@ -19,7 +19,7 @@ Compose passes these settings to the API:
 | `Messaging:Username` | `Messaging__Username` | `happymeal` |
 | `Messaging:Password` | `Messaging__Password` | `${RABBITMQ_PASSWORD}` |
 
-Without `Messaging:Host` the API starts and answers as usual, and recipe changes stay pending in the outbox.
+Without `Messaging:Host` the API starts and answers as usual, and publications and hidings stay pending in the outbox.
 
 ## Access settings
 
@@ -98,7 +98,7 @@ docker compose -f docker-compose.prod.yml logs --tail 50 migrate api
 curl --fail-with-body http://127.0.0.1:8091/health   # run on the server; see deploy/README.md for the web checks
 ```
 
-The server `.env` must also define `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `HOUSEHOLD_MEMBER_1` and `HOUSEHOLD_MEMBER_2` (see [Access settings](#access-settings)); Compose refuses to start without them. The production file does not include the recognizer, so ingredient recognition is unavailable there. It does not include RabbitMQ either, so recipe changes stay pending in the outbox. It uses prebuilt images, publishes the API on port 8091 and keeps PostgreSQL on the internal network. A successful `migrate` container exits with code 0. Keep the deployment folder (Compose project name) unchanged to reuse the database volume.
+The server `.env` must also define `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `HOUSEHOLD_MEMBER_1` and `HOUSEHOLD_MEMBER_2` (see [Access settings](#access-settings)); Compose refuses to start without them. The production file does not include the recognizer, so ingredient recognition is unavailable there. It does not include RabbitMQ either, so publications and hidings stay pending in the outbox. It uses prebuilt images, publishes the API on port 8091 and keeps PostgreSQL on the internal network. A successful `migrate` container exits with code 0. Keep the deployment folder (Compose project name) unchanged to reuse the database volume.
 
 See the [build and deployment guide](docs/learning/02-docker-compose-build-and-deploy.md#deploy-by-hand-to-the-debian-server) for image transfer, backups, migration checks and rollback.
 
@@ -133,9 +133,10 @@ Create, update, publish and hide raise `RecipeCreatedDomainEvent`,
 `RecipeUpdatedDomainEvent`, `RecipePublishedDomainEvent` and `RecipeHiddenDomainEvent`.
 `DELETE` hides the recipe and releases its name; it does not delete stored content.
 These domain events are handled inside the transaction of the change; their handlers never
-save. Only the `recipe.changed` integration event that one of them adds is stored in
-`Happymeal.OutboxMessages`, saved with the change and published to RabbitMQ by a background
-dispatcher. See [ADR 0003](../docs/adr/0003-reliable-messaging.md) and the
+save. One of them adds the integration event that leaves the service: `recipe.published` when
+a recipe is published and `recipe.hidden` when a published one is hidden. Drafts are never sent.
+Only these events are stored in `Happymeal.OutboxMessages`, saved with the change and published
+to RabbitMQ by a background dispatcher. See [ADR 0003](../docs/adr/0003-reliable-messaging.md) and the
 [messaging guide](deploy/messaging.md) (Spanish).
 
 ## Tests

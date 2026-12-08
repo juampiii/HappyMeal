@@ -1,7 +1,9 @@
 using System.Diagnostics;
 using System.Text;
-using Happymeal.Messaging;
 using Happymeal.Messaging.Configuration;
+using Happymeal.Messaging.Correlation;
+using Happymeal.Messaging.Outbox;
+using Happymeal.Messaging.RabbitMq;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;

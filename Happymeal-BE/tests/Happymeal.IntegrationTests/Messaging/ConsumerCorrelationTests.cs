@@ -1,8 +1,10 @@
 using System.Diagnostics;
 using Happymeal.Common.IntegrationEvents;
 using Happymeal.IntegrationTests.Infrastructure;
-using Happymeal.Messaging;
 using Happymeal.Messaging.Configuration;
+using Happymeal.Messaging.Consuming;
+using Happymeal.Messaging.Outbox;
+using Happymeal.Messaging.Publishing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;

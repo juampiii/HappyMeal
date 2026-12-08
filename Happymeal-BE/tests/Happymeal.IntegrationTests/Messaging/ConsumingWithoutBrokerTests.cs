@@ -66,4 +66,29 @@ public sealed class ConsumingWithoutBrokerTests
         // Assert
         await start.Should().ThrowAsync<OptionsValidationException>().WithMessage("*Messaging:RetryBaseDelay*");
     }
+
+    [Theory]
+    [InlineData("00:00:00")]
+    [InlineData("-00:00:00.001")]
+    [InlineData("00:03:00.001")]
+    public async Task Host_WhenHandlerTimeoutIsOutOfRange_ShouldNotStart(string handlerTimeout)
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var builder = Host.CreateEmptyApplicationBuilder(settings: null);
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["Messaging:HandlerTimeout"] = handlerTimeout
+        });
+        builder.Services.AddMessageConsumer<ConsumerDbContext, ProbeEvent, ProbeHandler>(
+            builder.Configuration,
+            service: "tests");
+        using var application = builder.Build();
+
+        // Act
+        var start = () => application.StartAsync(cancellationToken);
+
+        // Assert
+        await start.Should().ThrowAsync<OptionsValidationException>().WithMessage("*Messaging:HandlerTimeout*");
+    }
 }

@@ -68,9 +68,7 @@ public class RecipeLifecycleTests(HappymealApiFactory factory) : TestBase(factor
 
         savedRecipe!.IsPublished.Should().BeTrue();
         savedRecipe.Version.Should().Be(1);
-        // The creation and a single publication.
-        messages.Should().HaveCount(2);
-        messages.Should().ContainSingle(message => message.Payload.Contains("\"status\":\"published\""));
+        messages.Should().ContainSingle().Which.Type.Should().Be("recipe.published");
     }
 
     [Fact]
@@ -124,9 +122,7 @@ public class RecipeLifecycleTests(HappymealApiFactory factory) : TestBase(factor
         hiddenRecipe.Ingredients!.Select(ingredient => ingredient.Name).Should().Equal("Sal", "Huevos");
         hiddenRecipe.Steps.Should().Equal("Mezclar", "Cocinar");
         visibleRecipes.Should().BeEmpty();
-        // The creation, the publication and a single deletion.
-        messages.Should().HaveCount(3);
-        messages.Should().ContainSingle(message => message.Payload.Contains("\"status\":\"hidden\""));
+        messages.Select(message => message.Type).Should().BeEquivalentTo("recipe.published", "recipe.hidden");
     }
 
     [Fact]
@@ -152,7 +148,7 @@ public class RecipeLifecycleTests(HappymealApiFactory factory) : TestBase(factor
     [Theory]
     [InlineData("Tortilla")]
     [InlineData("Changed recipe")]
-    public async Task SaveAsync_WhenDraftEditLosesToPublication_ShouldRollBackContentAndUpdateEvent(string editedName)
+    public async Task SaveAsync_WhenDraftEditLosesToPublication_ShouldRollBackContent(string editedName)
     {
         // Arrange: two requests load the same draft before either request saves.
         // Keeping the same name covers an edit that changes only ingredients.
@@ -176,7 +172,7 @@ public class RecipeLifecycleTests(HappymealApiFactory factory) : TestBase(factor
         // Act: the stale edit attempts to save after publication has committed.
         var staleEditSave = await editingUnitOfWork.TrySaveEntitiesAsync(CancellationToken);
 
-        // Assert: neither the stale content nor its event was committed.
+        // Assert: the stale content was not committed.
         staleEditSave.Error!.Type.Should().Be(ErrorType.Conflict);
         var savedRecipe = await Client.GetFromJsonAsync<RecipeDto>(
             $"{RecipesRoute}/{draft.Id}",
@@ -187,8 +183,8 @@ public class RecipeLifecycleTests(HappymealApiFactory factory) : TestBase(factor
         savedRecipe.IsPublished.Should().BeTrue();
         savedRecipe.Ingredients!.Select(ingredient => ingredient.Name).Should().Equal("Sal", "Huevos");
         savedRecipe.Steps.Should().Equal("Mezclar", "Cocinar");
-        // Only the creation and the publication.
-        queued.Should().Be(2);
+        // Only the publication.
+        queued.Should().Be(1);
     }
 
     private async Task<RecipeDto> CreateCompleteDraftAsync()

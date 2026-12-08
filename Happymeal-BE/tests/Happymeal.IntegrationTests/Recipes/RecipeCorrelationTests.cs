@@ -20,12 +20,13 @@ public class RecipeCorrelationTests(HappymealApiFactory factory) : TestBase(fact
     [Fact]
     public async Task Request_WhenItQueuesSeveralEvents_ShouldGiveThemAndItsLogsOneCorrelationIdOfItsOwn()
     {
-        // Arrange: hiding the new recipe makes each creation queue two events.
+        // Arrange: publishing and then hiding each new recipe makes its creation queue two events.
         using var logs = new CapturedLogs();
         await using var api = Factory.WithWebHostBuilder(builder => builder
             .ConfigureLogging(logging => logging.AddProvider(logs))
-            .ConfigureServices(services =>
-                services.AddScoped<IDomainEventHandler<RecipeCreatedDomainEvent>, HideCreatedRecipeHandler>()));
+            .ConfigureServices(services => services
+                .AddScoped<IDomainEventHandler<RecipeCreatedDomainEvent>, PublishCreatedRecipeHandler>()
+                .AddScoped<IDomainEventHandler<RecipePublishedDomainEvent>, HidePublishedRecipeHandler>()));
         using var client = api.CreateClient();
         Authenticate(client);
         var firstId = Guid.CreateVersion7();
@@ -34,11 +35,11 @@ public class RecipeCorrelationTests(HappymealApiFactory factory) : TestBase(fact
         // Act
         var firstResponse = await client.PostAsJsonAsync(
             "api/recipes",
-            new CreateRecipeRequestDto(firstId, "Burger"),
+            new CreateRecipeRequestDto(firstId, "Burger", Ingredients: [new("Beef")], Steps: ["Cook"]),
             CancellationToken);
         var secondResponse = await client.PostAsJsonAsync(
             "api/recipes",
-            new CreateRecipeRequestDto(secondId, "Salad"),
+            new CreateRecipeRequestDto(secondId, "Salad", Ingredients: [new("Lettuce")], Steps: ["Wash"]),
             CancellationToken);
 
         // Assert
@@ -56,11 +57,22 @@ public class RecipeCorrelationTests(HappymealApiFactory factory) : TestBase(fact
         logs.Contains($"Recipe {secondId} created", secondCorrelationId).Should().BeTrue();
     }
 
-    private sealed class HideCreatedRecipeHandler(HappymealDbContext dbContext)
+    private sealed class PublishCreatedRecipeHandler(HappymealDbContext dbContext)
         : IDomainEventHandler<RecipeCreatedDomainEvent>
     {
         public Task<Result> HandleAsync(
             RecipeCreatedDomainEvent domainEvent,
+            CancellationToken cancellationToken = default)
+        {
+            return Task.FromResult(dbContext.Recipes.Local.FindEntry(domainEvent.RecipeId)!.Entity.Publish());
+        }
+    }
+
+    private sealed class HidePublishedRecipeHandler(HappymealDbContext dbContext)
+        : IDomainEventHandler<RecipePublishedDomainEvent>
+    {
+        public Task<Result> HandleAsync(
+            RecipePublishedDomainEvent domainEvent,
             CancellationToken cancellationToken = default)
         {
             return Task.FromResult(dbContext.Recipes.Local.FindEntry(domainEvent.RecipeId)!.Entity.Hide());

@@ -1,7 +1,7 @@
 using System.Net;
 using System.Net.Sockets;
-using Happymeal.Messaging;
 using Happymeal.Messaging.Configuration;
+using Happymeal.Messaging.RabbitMq;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using RabbitMQ.Client;
