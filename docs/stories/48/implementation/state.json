@@ -500,7 +500,31 @@
   ],
   "queue": [],
   "wrap_up": {
-    "verify_release": null,
+    "verify_release": {
+      "status": "verified",
+      "commit": "88904e4",
+      "run": "https://github.com/juampiii/HappyMeal/actions/runs/48031948551",
+      "attempts": 1,
+      "checks": [
+        {
+          "path": "/",
+          "status": 200
+        },
+        {
+          "path": "/api/recipes",
+          "status": 401
+        }
+      ],
+      "manual_pending": false,
+      "manual_recovery": null,
+      "manual": [
+        "rabbitmq container healthy (reported by the owner)",
+        "Publishing and hiding a test recipe left recipe.published and recipe.hidden rows with ProcessedOn and no Error (owner screenshot, 2026-12-08)",
+        "Panel opened through the SSH tunnel; exchange happymeal.events (topic, durable) received both publications (owner screenshot)",
+        "Not reported: existing recipes checked on a phone; ports 5672 and 15672 from the internet",
+        "Not done: moving a message back from a failed-message queue on the server (no consumer deployed, so no such queue exists; covered by integration tests)"
+      ]
+    },
     "document": null,
     "docs": null,
     "clean": null
