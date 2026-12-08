@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
 using Happymeal.Common.IntegrationEvents;
+using Happymeal.IntegrationTests.Infrastructure;
 using Happymeal.Messaging.Configuration;
 using Happymeal.Messaging.Inbox;
 using Happymeal.Messaging.Publishing;
@@ -9,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using RabbitMQ.Client;
 
 namespace Happymeal.IntegrationTests.Messaging;
@@ -180,6 +182,83 @@ public sealed class ConsumingTests(
         await consumer.StopAsync(cancellationToken);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Consumer_WhenAnAttemptPassesItsTimeLimit_ShouldRollItBackRetryAndSetTheMessageAside(
+        bool ignoresCancellation)
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        var handlerTimeout = TimeSpan.FromSeconds(1);
+        using var consumer = await StartConsumerAsync(handlerTimeout);
+        var slow = CreateMessage("slow");
+        var next = CreateMessage("next");
+        // A handler that heeds its token would wait for ever. One that ignores it returns normally, but late.
+        var duration = ignoresCancellation ? handlerTimeout * 2 : System.Threading.Timeout.InfiniteTimeSpan;
+        _probe.Delays["slow"] = (duration, ignoresCancellation);
+
+        // Act
+        await PublishAsync(slow);
+        await PublishAsync(next);
+        await WaitForEffectAsync(next.MessageId);
+
+        // Assert
+        _probe.AttemptTimes(slow.MessageId).Should().HaveCount(6);
+        _probe.Cancellations.Should().HaveCount(ignoresCancellation ? 0 : 6);
+        (await HasEffectAsync(slow.MessageId)).Should().BeFalse();
+        (await HasInboxEntryAsync(slow.MessageId)).Should().BeFalse();
+        await WaitForMessagesAsync(FailedQueue, 1);
+        await consumer.StopAsync(cancellationToken);
+    }
+
+    [Fact]
+    public async Task Consumer_WhenAnAttemptEndsWithinItsTimeLimit_ShouldApplyItsEffect()
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var consumer = await StartConsumerAsync(TimeSpan.FromSeconds(20));
+        var message = CreateMessage("slow enough");
+        _probe.Delays["slow enough"] = (TimeSpan.FromSeconds(1), false);
+
+        // Act
+        await PublishAsync(message);
+        await WaitForEffectAsync(message.MessageId);
+
+        // Assert
+        _probe.AttemptTimes(message.MessageId).Should().ContainSingle();
+        _probe.Cancellations.Should().BeEmpty();
+        (await HasInboxEntryAsync(message.MessageId)).Should().BeTrue();
+        await consumer.StopAsync(cancellationToken);
+    }
+
+    [Fact]
+    public async Task Consumer_WhenTheHostStopsDuringAnAttempt_ShouldLeaveTheMessageInItsQueueWithoutCountingAFailure()
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var logs = new CapturedLogs();
+        using var consumer = await StartConsumerAsync(logs: logs);
+        var message = CreateMessage("interrupted");
+        _probe.Delays["interrupted"] = (System.Threading.Timeout.InfiniteTimeSpan, false);
+        await PublishAsync(message);
+        await WaitUntilAsync(
+            () => Task.FromResult(_probe.AttemptTimes(message.MessageId).Count == 1),
+            "the attempt to start");
+
+        // Act
+        await consumer.StopAsync(cancellationToken);
+
+        // Assert
+        await WaitForMessagesAsync(Queue, 1);
+        await WaitForMessagesAsync(FailedQueue, 0);
+        _probe.AttemptTimes(message.MessageId).Should().ContainSingle();
+        _probe.Cancellations.Should().ContainSingle();
+        (await HasEffectAsync(message.MessageId)).Should().BeFalse();
+        (await HasInboxEntryAsync(message.MessageId)).Should().BeFalse();
+        logs.Contains($"Message {message.MessageId}", message.CorrelationId).Should().BeFalse();
+    }
+
     private static OutgoingMessage<ProbeEvent> CreateMessage(string value)
     {
         return new OutgoingMessage<ProbeEvent>(
@@ -201,13 +280,24 @@ public sealed class ConsumingTests(
     }
 
     /// <summary>Starts a service that consumes the messages, and waits until its queue exists and is consumed.</summary>
-    private async Task<IHost> StartConsumerAsync()
+    private async Task<IHost> StartConsumerAsync(
+        TimeSpan? handlerTimeout = null,
+        CapturedLogs? logs = null)
     {
         var settings = rabbitMq.CreateSettings();
         settings["Messaging:RetryBaseDelay"] = RetryBaseDelay.ToString();
+        if (handlerTimeout is not null)
+        {
+            settings["Messaging:HandlerTimeout"] = handlerTimeout.ToString();
+        }
 
         var builder = Host.CreateEmptyApplicationBuilder(settings: null);
         builder.Configuration.AddInMemoryCollection(settings);
+        if (logs is not null)
+        {
+            builder.Logging.AddProvider(logs);
+        }
+
         builder.Services.AddSingleton(_probe);
         // Retrying on failure, as a service may, restricts how transactions can be opened.
         builder.Services.AddDbContext<ConsumerDbContext>(options =>
@@ -245,6 +335,15 @@ public sealed class ConsumingTests(
 
         return await context.Effects.AnyAsync(
             effect => effect.MessageId == messageId,
+            TestContext.Current.CancellationToken);
+    }
+
+    private async Task<bool> HasInboxEntryAsync(Guid messageId)
+    {
+        await using var context = database.CreateContext();
+
+        return await context.Set<InboxMessage>().AnyAsync(
+            inbox => inbox.MessageId == messageId && inbox.Queue == Queue,
             TestContext.Current.CancellationToken);
     }
 
