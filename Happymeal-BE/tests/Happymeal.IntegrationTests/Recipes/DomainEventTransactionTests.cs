@@ -72,10 +72,9 @@ public class DomainEventTransactionTests(HappymealApiFactory factory) : TestBase
         var stored = await QueryAsync(db => db.Recipes.SingleAsync(CancellationToken));
         stored.IsHidden.Should().BeTrue();
 
-        // One message for the creation and one for the event that the handler raised.
+        // One message for the publication and one for the event that the handler raised.
         var messages = await QueryAsync(db => db.OutboxMessages.ToListAsync(CancellationToken));
-        messages.Should().HaveCount(2);
-        messages.Should().ContainSingle(m => m.Payload.Contains("\"status\":\"hidden\""));
+        messages.Select(m => m.Type).Should().BeEquivalentTo("recipe.published", "recipe.hidden");
 
         // The rows written by one transaction have the same xmin.
         var transactions = await QueryAsync(db => db.Database
@@ -88,15 +87,23 @@ public class DomainEventTransactionTests(HappymealApiFactory factory) : TestBase
         transactions.Distinct().Should().ContainSingle();
     }
 
+    /// <summary>A recipe published before its first save, so that saving it queues a message.</summary>
     private static Recipe CreateRecipe()
     {
-        return Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, new RecipeParams("Soup")).Value;
+        var content = new RecipeParams(
+            Name: "Soup",
+            Ingredients: [new("Water")],
+            Steps: ["Boil"]);
+        var recipe = Recipe.Create(Guid.CreateVersion7(), Domain.Household.DefaultId, content).Value;
+        recipe.Publish().IsSuccess.Should().BeTrue();
+
+        return recipe;
     }
 
-    private ServiceProvider CreateServices(Func<RecipeCreatedDomainEvent, HappymealDbContext, Task<Result>> handle)
+    private ServiceProvider CreateServices(Func<RecipePublishedDomainEvent, HappymealDbContext, Task<Result>> handle)
     {
         return ServiceHarness.CreateServices(Factory, services =>
-            services.AddScoped<IDomainEventHandler<RecipeCreatedDomainEvent>>(
+            services.AddScoped<IDomainEventHandler<RecipePublishedDomainEvent>>(
                 provider => new DelegateHandler(handle, provider.GetRequiredService<HappymealDbContext>())));
     }
 
@@ -109,11 +116,11 @@ public class DomainEventTransactionTests(HappymealApiFactory factory) : TestBase
     }
 
     private sealed class DelegateHandler(
-        Func<RecipeCreatedDomainEvent, HappymealDbContext, Task<Result>> handle,
-        HappymealDbContext dbContext) : IDomainEventHandler<RecipeCreatedDomainEvent>
+        Func<RecipePublishedDomainEvent, HappymealDbContext, Task<Result>> handle,
+        HappymealDbContext dbContext) : IDomainEventHandler<RecipePublishedDomainEvent>
     {
         public Task<Result> HandleAsync(
-            RecipeCreatedDomainEvent domainEvent,
+            RecipePublishedDomainEvent domainEvent,
             CancellationToken cancellationToken = default)
         {
             return handle(domainEvent, dbContext);

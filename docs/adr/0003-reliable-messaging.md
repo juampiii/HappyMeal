@@ -22,7 +22,8 @@ It runs in the homelab (2 cores, 8 GB RAM). No consumer is deployed yet.
 | Domain events | Handled inside the transaction of the change | Kept in the outbox and delivered later: the outbox is for what leaves the service |
 | Outbox | Part of `Happymeal.Messaging`, holding integration events only | Kept in the API: every service would build the failure behaviour again |
 | When the message is built | When the change is saved | Reading the current recipe when it is dispatched: the outbox keeps each event as it was at the time of the change, so what is published is what happened, the dispatcher does not read the data of the service and the outbox can live in the library |
-| Message content | A trimmed recipe state | A notification with id and version plus an internal endpoint (the roadmap): needs accesses nobody would use yet. The full recipe: size is not bounded |
+| Which changes are sent | `recipe.published` when a recipe is published and `recipe.hidden` when a published one is hidden | Drafts published too: the menu planner only offers published recipes, so every consumer would receive and filter what it cannot use. A single `recipe.changed` with a status: a published recipe cannot be edited, so only two things can happen to it, and each consumer would have to read the status to tell them apart |
+| Message content | A trimmed recipe state when published; id, household and version when hidden | A notification with id and version plus an internal endpoint (the roadmap): needs accesses nobody would use yet. The full recipe: size is not bounded |
 | Message size | One recipe per message, never truncated | Grouping or truncating: in another project of the owner, grouped messages grew until they were cut off |
 | Ordering | A per-recipe change counter | The recipe `Version` (does not change on edits) or the date |
 | Initial load | A command that sends every recipe again | A list endpoint: one more access to protect |
@@ -41,11 +42,13 @@ It runs in the homelab (2 cores, 8 GB RAM). No consumer is deployed yet.
   (`Result<bool>`) and the change tracker is cleared, so nothing half-written is saved.
 - An **integration event** leaves the service. It implements `IIntegrationEvent`
   (`Happymeal.Common`), which declares its message type and schema version. The outbox, the
-  publisher and the consumers only accept such types. The recipe one is
-  `RecipeChangedIntegrationEvent` (`Happymeal.Contracts`), sent as `recipe.changed`.
-- A domain event handler of the recipe book turns each recipe change into that integration
-  event. The message is built from the aggregate that is about to be saved, so it holds the
-  recipe as that change left it.
+  publisher and the consumers only accept such types. The recipe ones are
+  `RecipePublishedIntegrationEvent` and `RecipeHiddenIntegrationEvent` (`Happymeal.Contracts`),
+  sent as `recipe.published` and `recipe.hidden`.
+- A domain event handler of the recipe book turns each publication, and each hiding of a
+  published recipe, into its integration event. The message is built from the aggregate that is
+  about to be saved, so it holds the recipe as that change left it. Creating or editing a draft,
+  hiding a draft and publishing or hiding again send nothing.
 
 ### Outbox and publishing
 
@@ -90,10 +93,11 @@ It runs in the homelab (2 cores, 8 GB RAM). No consumer is deployed yet.
 
 ### Resending
 
-`resend-recipes`, an argument of the API image, adds one outbox message per recipe, hidden ones
-included, and exits without starting the web server. It reads all recipes in one repeatable read
-transaction, changes none and raises no domain event. The running API publishes the messages. It
-is run after the consumer has started.
+`resend-recipes`, an argument of the API image, adds one outbox message per published recipe,
+`recipe.published` when it is visible and `recipe.hidden` when it was hidden, skips drafts, and
+exits without starting the web server. It reads the recipes in one repeatable read transaction,
+changes none and raises no domain event. The running API publishes the messages. It is run after
+the consumer has started.
 
 ### Deployment
 
@@ -115,11 +119,11 @@ Changing it needs the owner's agreement. Fields are only added.
 | Element | Value |
 | --- | --- |
 | Exchange | `happymeal.events`, `topic`, durable |
-| Routing key | `recipe.changed` |
-| Consumer queue | `<service>.recipe-changed`, durable, one per consumer |
+| Routing key | The message type: `recipe.published` or `recipe.hidden` |
+| Consumer queue | `<service>.recipe-published` and `<service>.recipe-hidden`, durable |
 | Failed-message queue | `<queue>.failed`, durable |
 | `message_id` | Id of the outbox message |
-| `type` | `recipe.changed` |
+| `type` | `recipe.published` or `recipe.hidden` |
 | `correlation_id` | Correlation id of the action that caused the message |
 | `content_type` | `application/json` |
 | `delivery_mode` | Persistent |
@@ -127,37 +131,39 @@ Changing it needs the owner's agreement. Fields are only added.
 
 ### Body (JSON, camelCase)
 
-| Field | Type | Meaning |
-| --- | --- | --- |
-| `recipeId` | uuid | |
-| `householdId` | uuid | |
-| `version` | integer | Change counter of the recipe. Grows with every change. Not `Recipe.Version` |
-| `status` | string | `draft`, `published` or `hidden` (deleted) |
-| `name` | string | |
-| `servings` | integer or `null` | |
-| `tags` | string[] | |
-| `ingredients` | object[] | `position`, `name`, `quantity` (number or `null`), `unit` (unit code or `null`), `remark` (string or `null`) |
+| Field | Type | In | Meaning |
+| --- | --- | --- | --- |
+| `recipeId` | uuid | Both | |
+| `householdId` | uuid | Both | |
+| `version` | integer | Both | Change counter of the recipe. Grows with every change. Not `Recipe.Version` |
+| `name` | string | Published | |
+| `servings` | integer or `null` | Published | |
+| `tags` | string[] | Published | |
+| `ingredients` | object[] | Published | `position`, `name`, `quantity` (number or `null`), `unit` (unit code or `null`), `remark` (string or `null`) |
 
 There are no steps and no description.
 
 ### Consumer rule
 
-Ignore only a message whose `version` is **strictly lower** than the one applied. Applying the
-same version again is harmless, so a resend also repairs damaged data. Each consumer applies
-this rule in its handler; the library does not.
+Order is not guaranteed and each type has its own queue, so `recipe.hidden` may arrive before
+`recipe.published`. For each recipe, keep the highest `version` applied across both messages and
+ignore only a message **strictly lower**. Remember a hidden recipe even when it was never seen.
+Applying the same version again is harmless, so a resend also repairs damaged data. Each
+consumer applies this rule in its handler; the library does not.
 
 ## Consequences and limits
 
 - A consumer processes a message without calling the API. If a service needs steps or
   description, its frontend reads them with the user session.
 - A consumer receives nothing published before its queue existed: it needs a resend.
+- Consumers know nothing about drafts.
 - A failing message holds its queue for about a minute. A consumer database outage longer than
   that sends messages to the failed-message queue, to be moved back by hand.
 - Nothing warns about failed or set-aside messages: the owner has to look. A set-aside row
   counts as processed, so no pending rows does not mean that everything was published.
 - Old outbox and inbox rows are not purged.
 - Losing the RabbitMQ volume loses its queues, failed messages included. A resend rebuilds the
-  current state of the recipes.
+  current state of the published recipes.
 - No consumer is deployed: reception is shown by integration tests.
 - The manual `docker-compose.prod.yml` does not include RabbitMQ: changes stay in the outbox in
   a deployment made with it.

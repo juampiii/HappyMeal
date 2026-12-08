@@ -40,7 +40,7 @@ public class RecipeOwnedContentPersistenceTests(HappymealApiFactory factory) : T
     }
 
     [Fact]
-    public async Task SaveAsync_WhenOwnedContentIsReplacedRepeatedly_ShouldPersistChangesWithAuditAndEvents()
+    public async Task SaveAsync_WhenOwnedContentIsReplacedRepeatedly_ShouldPersistChangesWithAuditAndQueueNoMessage()
     {
         // Arrange
         var recipe = await SeedCompleteDraftAsync();
@@ -70,9 +70,7 @@ public class RecipeOwnedContentPersistenceTests(HappymealApiFactory factory) : T
         secondSave.IsSuccess.Should().BeTrue();
         var stored = await QueryAsync(db => db.Recipes.AsNoTracking()
             .SingleAsync(candidate => candidate.Id == recipe.Id, CancellationToken));
-        var queued = await QueryAsync(db => db.OutboxMessages.CountAsync(
-            message => message.Type == RecipeChangedIntegrationEvent.MessageType,
-            CancellationToken));
+        var queued = await QueryAsync(db => db.OutboxMessages.CountAsync(CancellationToken));
 
         stored.Steps.Select(step => step.Content).Should().Equal("Simmer");
         stored.Steps.Single().Position.Should().Be(0);
@@ -80,7 +78,8 @@ public class RecipeOwnedContentPersistenceTests(HappymealApiFactory factory) : T
         stored.Revision.Should().NotBe(originalRevision);
         stored.ModifiedOn.Should().NotBeNull();
         stored.ModifiedBy.Should().Be(ICurrentUser.System);
-        queued.Should().Be(2);
+        // Editing a draft is not sent.
+        queued.Should().Be(0);
     }
 
     [Theory]
@@ -114,7 +113,7 @@ public class RecipeOwnedContentPersistenceTests(HappymealApiFactory factory) : T
         var stored = await QueryAsync(db => db.Recipes.AsNoTracking()
             .SingleAsync(candidate => candidate.Id == recipe.Id, CancellationToken));
         var queued = await QueryAsync(db => db.OutboxMessages.CountAsync(
-            message => message.Type == RecipeChangedIntegrationEvent.MessageType,
+            message => message.Type == RecipePublishedIntegrationEvent.MessageType,
             CancellationToken));
 
         stored.IsPublished.Should().BeTrue();

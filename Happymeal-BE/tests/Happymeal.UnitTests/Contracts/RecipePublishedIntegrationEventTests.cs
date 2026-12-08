@@ -4,23 +4,22 @@ using Happymeal.Contracts;
 
 namespace Happymeal.UnitTests.Contracts;
 
-public class RecipeChangedIntegrationEventTests
+public class RecipePublishedIntegrationEventTests
 {
     [Fact]
     public void Serialize_WithCamelCase_ShouldMatchTheContract()
     {
         // Arrange
-        var message = new RecipeChangedIntegrationEvent(
+        var message = new RecipePublishedIntegrationEvent(
             RecipeId: Guid.Parse("11111111-1111-1111-1111-111111111111"),
             HouseholdId: Guid.Parse("22222222-2222-2222-2222-222222222222"),
             Version: 3,
-            Status: RecipeChangedStatus.Published,
             Name: "Tortilla",
             Servings: null,
             Tags: ["dinner"],
             Ingredients:
             [
-                new RecipeChangedIngredient(
+                new RecipePublishedIngredient(
                     Position: 0,
                     Name: "Salt",
                     Quantity: 0.5m,
@@ -37,7 +36,6 @@ public class RecipeChangedIntegrationEventTests
               "recipeId": "11111111-1111-1111-1111-111111111111",
               "householdId": "22222222-2222-2222-2222-222222222222",
               "version": 3,
-              "status": "published",
               "name": "Tortilla",
               "servings": null,
               "tags": ["dinner"],
@@ -47,5 +45,7 @@ public class RecipeChangedIntegrationEventTests
             }
             """;
         JsonNode.DeepEquals(JsonNode.Parse(json), JsonNode.Parse(expected)).Should().BeTrue(json);
+        RecipePublishedIntegrationEvent.MessageType.Should().Be("recipe.published");
+        RecipePublishedIntegrationEvent.SchemaVersion.Should().Be(1);
     }
 }

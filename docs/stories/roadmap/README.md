@@ -18,10 +18,13 @@ will be refined individually before technical planning.
 ## Current revision · 2026-11-26
 
 **Update 2026-12-07 ([#48](../48/README.md), [ADR 0003](../../adr/0003-reliable-messaging.md)).**
-The recipe message contract changed. `recipe.changed` carries a trimmed recipe state (id,
-household, version, status, name, servings, tags and ingredients; no steps or description), so
+The recipe message contract changed. `recipe.published` carries a trimmed recipe state (id,
+household, version, name, servings, tags and ingredients; no steps or description) and
+`recipe.hidden` says that a published recipe is no longer available (id, household and version).
+Drafts are never sent, because a published recipe cannot be edited and the menu planner only
+offers published recipes. So
 **there is no internal endpoint**: no detail endpoint, no `updatedSince` list and no API keys for
-recipes. A later consumer gets the existing recipes with the `resend-recipes` command. This
+recipes. A later consumer gets the published recipes with the `resend-recipes` command. This
 replaces the baseline decision that an integration event is only a notification, and the recipe
 parts of steps 6, 7, 8 and 14 that rely on the internal endpoint; it also settles how recipes
 reach the menu planner, left open for #38. Step 11 needs description and steps, which the message
@@ -29,8 +32,9 @@ does not carry; that is decided when it is refined. Story 48 implements RabbitMQ
 deployment and the messaging library; it does not include the `MenuPlanning` skeleton or the
 per-service images of step 5, and no consumer is deployed yet.
 Integration event types end in `IntegrationEvent` and implement `IIntegrationEvent`: where this
-roadmap says `RecipeChanged`, the type is `RecipeChangedIntegrationEvent` and the message type is
-`recipe.changed`. Domain events stay inside their service and its transaction: their handlers run
+roadmap says `RecipeChanged`, the types are `RecipePublishedIntegrationEvent` and
+`RecipeHiddenIntegrationEvent`, and the message types are `recipe.published` and `recipe.hidden`.
+Domain events stay inside their service and its transaction: their handlers run
 before the save and never save, and one of them adds the integration event to the outbox. The
 outbox holds only integration events and is part of `Happymeal.Messaging`, so the baseline
 statement that `OutboxDispatcher` sends domain events to in-process handlers no longer holds.

@@ -95,15 +95,15 @@ A request does not take an id from the client and does not return it. There is n
 
 ## Messaging (RabbitMQ)
 
-Only integration events leave the service, and only through the outbox. `IntegrationEvents/QueueRecipeChangedDomainEventHandler` handles the recipe domain events inside the transaction of the change and adds `recipe.changed` (`Happymeal.Contracts.RecipeChangedIntegrationEvent`), built from the aggregate as it is about to be saved. So each message carries the recipe as it was at that change, and its `version` (the change counter) lets a consumer ignore an older one.
+Only integration events leave the service, and only through the outbox. `IntegrationEvents/QueueRecipeIntegrationEventDomainEventHandler` handles the publication and hiding domain events inside the transaction of the change. It adds `recipe.published` (`Happymeal.Contracts.RecipePublishedIntegrationEvent`) when a recipe is published, and `recipe.hidden` (`RecipeHiddenIntegrationEvent`) when a published recipe is hidden, built from the aggregate as it is about to be saved. Drafts are never sent. The `version` of both messages is the change counter: order is not guaranteed, so a consumer keeps the highest one applied of either message for each recipe and ignores only a strictly lower one.
 
-- `MessagingOptions` (section `Messaging`): `Host`, `Port` (default 5672), `Username`, `Password`. Without `Host` the API starts and answers as usual and changes stay pending. The health check does not include the broker.
+- `MessagingOptions` (section `Messaging`): `Host`, `Port` (default 5672), `Username`, `Password`. Without `Host` the API starts and answers as usual and publications and hidings stay pending. The health check does not include the broker.
 
 A new integration event needs a record in `Happymeal.Contracts` that implements `IIntegrationEvent` (only such types can be queued, published or consumed) and a domain event handler that adds it to the outbox. Do not use MassTransit or another messaging package.
 
 ### Resend command
 
-`dotnet Happymeal.API.dll resend-recipes` (in Compose, `docker compose ... run --rm --no-deps api resend-recipes`) gives a consumer every recipe again, for example one added later. Run it after the consumer has started, because its queue does not exist before. `IntegrationEvents/RecipeResender` reads the recipes in one repeatable read transaction, adds one `recipe.changed` per recipe to the outbox, hidden ones included, and the process exits without starting the host. The running API publishes them. Recipes and their change counter stay as they are.
+`dotnet Happymeal.API.dll resend-recipes` (in Compose, `docker compose ... run --rm --no-deps api resend-recipes`) gives a consumer every published recipe again, for example one added later. Run it after the consumer has started, because its queue does not exist before. `IntegrationEvents/RecipeResender` reads the published recipes in one repeatable read transaction, adds to the outbox one `recipe.published` for each visible one and one `recipe.hidden` for each hidden one, skips drafts, and the process exits without starting the host. The running API publishes them. Recipes and their change counter stay as they are.
 
 ## OpenAPI
 
