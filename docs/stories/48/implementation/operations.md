@@ -22,7 +22,7 @@ check decides that the deployment worked. See `Happymeal-BE/deploy/README.md`.
 | 7 | The server can pull `rabbitmq:4.4.1-management-alpine` from Docker Hub | Homelab | CI (deployment) | On merge | Container running |
 | 8 | New volume `happymeal_happymeal-rabbitmq-data`, not backed up (plan decision) | Homelab | CI (deployment) | On merge | `docker volume ls` |
 | 9 | Every local `Happymeal-BE/.env` needs `RABBITMQ_PASSWORD`, or `docker compose` fails | Developer machines | User | After pulling the change | `docker compose config --quiet` |
-| 10 | The API reaches the broker: without the `Messaging` settings `/health` still passes and changes only wait | Homelab | User | After merge | After a recipe change, its row in `Happymeal.OutboxMessages` gets `ProcessedOn` and no `Error` |
+| 10 | The API reaches the broker: without the `Messaging` settings `/health` still passes and messages only wait | Homelab | User | After merge | After publishing a recipe, its row in `Happymeal.OutboxMessages` gets `ProcessedOn` and no `Error` |
 
 The password is only applied to an empty volume: changing it later in `runtime.env` does
 not change the broker password.

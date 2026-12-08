@@ -207,6 +207,17 @@
             "verdict": "pass",
             "report": "Full branch review passed at dfb4c85; minors: README outbox and tests text (goes to iac4), dispatcher error log outside the correlation scope (open)"
           }
+        },
+        {
+          "id": "be9",
+          "title": "Publish only publications and hidings",
+          "outcome": "recipe.published and recipe.hidden replace recipe.changed, as in the contract",
+          "acceptance_criteria": [
+            "See contract.md"
+          ],
+          "status": "in_progress",
+          "fix_rounds": 0,
+          "base_sha": "1faa277"
         }
       ],
       "full_review": {
@@ -489,7 +500,7 @@
     "docs": null,
     "clean": null
   },
-  "phase": "wrap-up",
+  "phase": "execute",
   "updated": "2026-12-07",
   "end_to_end_after_merge": "Passed on merge commit dce4e73: images built, migrations on empty database, health 200, recipe created over HTTP published, resend delivered a conforming message, no pending or failed outbox row; test containers, volumes and images removed"
 }
