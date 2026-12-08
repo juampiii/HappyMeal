@@ -3,8 +3,10 @@
     <Project Path="src/Happymeal.API/Happymeal.API.csproj" />
     <Project Path="src/Happymeal.Application/Happymeal.Application.csproj" />
     <Project Path="src/Happymeal.Common/Happymeal.Common.csproj" />
+    <Project Path="src/Happymeal.Contracts/Happymeal.Contracts.csproj" />
     <Project Path="src/Happymeal.Domain/Happymeal.Domain.csproj" />
     <Project Path="src/Happymeal.Infrastructure/Happymeal.Infrastructure.csproj" />
+    <Project Path="src/Happymeal.Messaging/Happymeal.Messaging.csproj" />
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/Happymeal.IntegrationTests/Happymeal.IntegrationTests.csproj" />

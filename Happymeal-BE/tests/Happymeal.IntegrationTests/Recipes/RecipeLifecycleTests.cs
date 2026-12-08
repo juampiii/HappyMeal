@@ -4,7 +4,6 @@ using Happymeal.API.Dtos;
 using Happymeal.Application.Common.Interfaces;
 using Happymeal.Application.Features.Recipes;
 using Happymeal.Common.Results;
-using Happymeal.Domain.Events;
 using Happymeal.Domain.Params;
 using Happymeal.IntegrationTests.Infrastructure;
 using Microsoft.EntityFrameworkCore;
@@ -65,13 +64,11 @@ public class RecipeLifecycleTests(HappymealApiFactory factory) : TestBase(factor
         var savedRecipe = await Client.GetFromJsonAsync<RecipeDto>(
             $"{RecipesRoute}/{draft.Id}",
             CancellationToken);
-        var publicationEvents = await QueryAsync(db => db.OutboxMessages.CountAsync(
-            message => message.Type == typeof(RecipePublishedDomainEvent).FullName,
-            CancellationToken));
+        var messages = await QueryAsync(db => db.OutboxMessages.ToListAsync(CancellationToken));
 
         savedRecipe!.IsPublished.Should().BeTrue();
         savedRecipe.Version.Should().Be(1);
-        publicationEvents.Should().Be(1);
+        messages.Should().ContainSingle().Which.Type.Should().Be("recipe.published");
     }
 
     [Fact]
@@ -118,16 +115,14 @@ public class RecipeLifecycleTests(HappymealApiFactory factory) : TestBase(factor
         repeatedResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
         var hiddenRecipe = await Client.GetFromJsonAsync<RecipeDto>(recipeRoute, CancellationToken);
         var visibleRecipes = await Client.GetFromJsonAsync<RecipeDto[]>(RecipesRoute, CancellationToken);
-        var hiddenEvents = await QueryAsync(db => db.OutboxMessages.CountAsync(
-            message => message.Type == typeof(RecipeHiddenDomainEvent).FullName,
-            CancellationToken));
+        var messages = await QueryAsync(db => db.OutboxMessages.ToListAsync(CancellationToken));
 
         hiddenRecipe!.IsHidden.Should().BeTrue();
         hiddenRecipe.IsPublished.Should().BeTrue();
         hiddenRecipe.Ingredients!.Select(ingredient => ingredient.Name).Should().Equal("Sal", "Huevos");
         hiddenRecipe.Steps.Should().Equal("Mezclar", "Cocinar");
         visibleRecipes.Should().BeEmpty();
-        hiddenEvents.Should().Be(1);
+        messages.Select(message => message.Type).Should().BeEquivalentTo("recipe.published", "recipe.hidden");
     }
 
     [Fact]
@@ -153,7 +148,7 @@ public class RecipeLifecycleTests(HappymealApiFactory factory) : TestBase(factor
     [Theory]
     [InlineData("Tortilla")]
     [InlineData("Changed recipe")]
-    public async Task SaveAsync_WhenDraftEditLosesToPublication_ShouldRollBackContentAndUpdateEvent(string editedName)
+    public async Task SaveAsync_WhenDraftEditLosesToPublication_ShouldRollBackContent(string editedName)
     {
         // Arrange: two requests load the same draft before either request saves.
         // Keeping the same name covers an edit that changes only ingredients.
@@ -177,20 +172,19 @@ public class RecipeLifecycleTests(HappymealApiFactory factory) : TestBase(factor
         // Act: the stale edit attempts to save after publication has committed.
         var staleEditSave = await editingUnitOfWork.TrySaveEntitiesAsync(CancellationToken);
 
-        // Assert: neither the stale content nor its event was committed.
+        // Assert: the stale content was not committed.
         staleEditSave.Error!.Type.Should().Be(ErrorType.Conflict);
         var savedRecipe = await Client.GetFromJsonAsync<RecipeDto>(
             $"{RecipesRoute}/{draft.Id}",
             CancellationToken);
-        var updateEvents = await QueryAsync(db => db.OutboxMessages.CountAsync(
-            message => message.Type == typeof(RecipeUpdatedDomainEvent).FullName,
-            CancellationToken));
+        var queued = await QueryAsync(db => db.OutboxMessages.CountAsync(CancellationToken));
 
         savedRecipe!.Name.Should().Be("Tortilla");
         savedRecipe.IsPublished.Should().BeTrue();
         savedRecipe.Ingredients!.Select(ingredient => ingredient.Name).Should().Equal("Sal", "Huevos");
         savedRecipe.Steps.Should().Equal("Mezclar", "Cocinar");
-        updateEvents.Should().Be(0);
+        // Only the publication.
+        queued.Should().Be(1);
     }
 
     private async Task<RecipeDto> CreateCompleteDraftAsync()

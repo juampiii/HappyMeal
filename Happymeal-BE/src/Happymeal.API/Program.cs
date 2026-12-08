@@ -3,6 +3,7 @@ using Happymeal.Application.Configuration;
 using Happymeal.Infrastructure.Configuration;
 using Happymeal.Infrastructure.Database;
 using Happymeal.Infrastructure.Household;
+using Happymeal.Infrastructure.IntegrationEvents;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -12,6 +13,19 @@ builder.Services.AddApplicationServices();
 builder.Services.AddInfrastructure(builder.Configuration);
 
 var app = builder.Build();
+
+// A one-off command: the host is never started, so neither are the web server and the background workers.
+if (args is ["resend-recipes", ..])
+{
+    await using (app)
+    {
+        await using var scope = app.Services.CreateAsyncScope();
+        var resender = scope.ServiceProvider.GetRequiredService<RecipeResender>();
+        await resender.ResendAllAsync();
+    }
+
+    return;
+}
 
 if (app.Environment.IsDevelopment())
 {

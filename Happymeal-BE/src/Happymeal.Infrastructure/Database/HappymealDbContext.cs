@@ -1,6 +1,6 @@
 using Happymeal.Domain;
 using Happymeal.Domain.Base;
-using Happymeal.Infrastructure.Outbox;
+using Happymeal.Messaging.Outbox;
 using Microsoft.EntityFrameworkCore;
 
 namespace Happymeal.Infrastructure.Database;
@@ -20,6 +20,33 @@ public class HappymealDbContext : DbContext
     {
     }
 
+    /// <summary>Set while domain event handlers run. They share this context, and only their caller saves it.</summary>
+    internal bool IsDispatchingDomainEvents { get; set; }
+
+    // The other overloads of SaveChanges end in these two.
+    public override int SaveChanges(bool acceptAllChangesOnSuccess)
+    {
+        ThrowIfDispatchingDomainEvents();
+        return base.SaveChanges(acceptAllChangesOnSuccess);
+    }
+
+    public override Task<int> SaveChangesAsync(
+        bool acceptAllChangesOnSuccess,
+        CancellationToken cancellationToken = default)
+    {
+        ThrowIfDispatchingDomainEvents();
+        return base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
+    }
+
+    internal void ThrowIfDispatchingDomainEvents()
+    {
+        if (IsDispatchingDomainEvents)
+        {
+            throw new InvalidOperationException(
+                "Domain event handlers must not save: what they change is saved with the change that raised the event.");
+        }
+    }
+
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema(Schema);
@@ -30,6 +57,7 @@ public class HappymealDbContext : DbContext
             provider: "icu",
             deterministic: false);
         modelBuilder.ApplyConfigurationsFromAssembly(typeof(HappymealDbContext).Assembly);
+        modelBuilder.AddOutbox();
         ConfigureAuditFields(modelBuilder);
     }
 

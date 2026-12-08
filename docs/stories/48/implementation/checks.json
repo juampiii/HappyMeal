@@ -1,0 +1,10 @@
+{
+  "checks": [{ "path": "/api/recipes", "status": 401 }],
+  "manual": [
+    "On the server, the rabbitmq container is running and healthy.",
+    "The management panel opens through an SSH tunnel and ports 5672 and 15672 do not answer from the internet.",
+    "Sign in on a phone and check that the existing recipes are still there.",
+    "Publish a recipe and check in the database that its outbox row gets ProcessedOn with no Error.",
+    "Following the messaging guide, move a test message from a failed-message queue back to its queue."
+  ]
+}
