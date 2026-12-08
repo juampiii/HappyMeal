@@ -7,7 +7,7 @@ public static class MessagingTopology
 
     public const string SchemaVersionHeader = "schema-version";
 
-    /// <summary>The durable queue of a consumer, for example <c>planner.recipe-changed</c>.</summary>
+    /// <summary>The durable queue of a consumer, for example <c>planner.recipe-published</c>.</summary>
     public static string ConsumerQueue(
         string service,
         string messageType)

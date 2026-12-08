@@ -5,16 +5,21 @@ reenviar las recetas y seguir una acción en los registros. La instalación y lo
 [README.md](README.md#rabbitmq); las decisiones, en el
 [ADR 0003](../../docs/adr/0003-reliable-messaging.md).
 
-## Cómo viaja un cambio de receta
+## Cómo viaja una publicación u ocultación
+
+Solo salen de la API dos cosas: `recipe.published`, al publicar una receta, y
+`recipe.hidden`, al ocultar (borrar) una receta publicada. Crear o editar un borrador,
+ocultar un borrador y repetir una publicación u ocultación no envían nada.
 
 1. La API guarda el cambio y, en la misma transacción, una fila en el **outbox**
-   (tabla `"Happymeal"."OutboxMessages"`) con el mensaje `recipe.changed` ya construido,
-   tal como queda la receta con ese cambio.
+   (tabla `"Happymeal"."OutboxMessages"`) con el mensaje ya construido, tal como queda la
+   receta con ese cambio.
 2. La propia API publica después en segundo plano las filas pendientes en RabbitMQ
-   (exchange `happymeal.events`). El orden no está garantizado: el consumidor se guía por
-   la `version` del mensaje.
-3. Cada servicio consumidor tiene su cola, `<servicio>.recipe-changed`, y su cola de
-   fallidos, `<servicio>.recipe-changed.failed`.
+   (exchange `happymeal.events`). El orden no está garantizado, y `recipe.hidden` puede
+   llegar antes que `recipe.published`: el consumidor guarda, por receta, la `version` más
+   alta aplicada de los dos mensajes e ignora solo uno estrictamente inferior.
+3. Cada servicio consumidor tiene una cola por mensaje, `<servicio>.recipe-published` y
+   `<servicio>.recipe-hidden`, cada una con su cola de fallidos, terminada en `.failed`.
 
 Una cola existe desde la primera vez que arranca su consumidor. **Lo publicado antes se
 descarta**, y la fila del outbox figura como enviada: para eso está
@@ -50,8 +55,8 @@ Un consumidor que no puede procesar un mensaje lo reintenta 5 veces, con esperas
 2. Abrir la cola y desplegar **Get messages**. Dejar **Ack Mode** en
    `Nack message requeue true` (el mensaje se queda en la cola), indicar cuántos en
    **Messages** y pulsar **Get Message(s)**. No elegir `Automatic ack`: lo borraría.
-3. Anotar `message_id` y `correlation_id`. El contenido lleva `recipeId`, `name` y
-   `version`.
+3. Anotar `message_id` y `correlation_id`. El contenido lleva `recipeId` y `version`
+   (y `name` en `recipe.published`).
 
 El mensaje no guarda el motivo del fallo. Está en los registros del servicio consumidor:
 
@@ -66,7 +71,7 @@ reintentos, en algo más de un minuto.
 
 1. Abrir la cola `.failed` y desplegar **Move messages**.
 2. En **Destination queue** escribir el nombre exacto de la cola **sin** `.failed`, por
-   ejemplo `planner.recipe-changed`. **Revisarlo bien**: si la cola no existe, se crea una
+   ejemplo `planner.recipe-published`. **Revisarlo bien**: si la cola no existe, se crea una
    nueva y los mensajes van allí, donde nadie los lee. Si pasa, moverlos desde esa cola a
    la correcta y borrarla.
 3. Pulsar **Move messages**. Mueve **todos** los mensajes de la cola, no solo uno.
@@ -74,9 +79,9 @@ reintentos, en algo más de un minuto.
 La cola `.failed` queda a 0. Los mensajes están procesados cuando la cola principal también
 llega a 0 y no han vuelto a la de fallidos. Mover un mensaje
 antiguo no pisa datos más nuevos: el consumidor ignora una `version` inferior a la que ya
-aplicó. No usar **Purge Messages** ni **Delete Queue** en una cola con mensajes que
-interesen; si se pierden, [reenviar las recetas](#reenviar-las-recetas) recupera su estado
-actual.
+aplicó para esa receta, de cualquiera de los dos mensajes. No usar **Purge Messages** ni **Delete Queue** en una cola con mensajes que
+interesen; si se pierden, [reenviar las recetas](#reenviar-las-recetas) recupera el estado
+actual de las publicadas.
 
 ## Mensajes del outbox
 
@@ -159,13 +164,14 @@ apartada permanece como registro.
 ## Reenviar las recetas
 
 Sirve para dar las recetas a un consumidor nuevo o reparar sus datos, y tras perder el
-volumen de RabbitMQ o tener mensajes apartados. Encola en el outbox un mensaje por receta,
-también las ocultas (borradas), y termina; la API en marcha los publica. No cambia ninguna
-receta y repetirlo no causa daño. Lo reciben todos los consumidores.
+volumen de RabbitMQ o tener mensajes apartados. Encola en el outbox un mensaje por receta
+publicada (`recipe.published` si sigue visible, `recipe.hidden` si se ocultó), omite los
+borradores y termina; la API en marcha los publica. No cambia ninguna receta y repetirlo no
+causa daño. Lo reciben todos los consumidores.
 
-**Antes, el consumidor debe haber arrancado:** en el panel, su cola
-`<servicio>.recipe-changed` existe y `Consumers` es al menos 1. Si no, los mensajes se
-descartan y hay que repetir el reenvío.
+**Antes, el consumidor debe haber arrancado:** en el panel, sus colas
+`<servicio>.recipe-published` y `<servicio>.recipe-hidden` existen y `Consumers` es al menos
+1 en cada una. Si no, los mensajes se descartan y hay que repetir el reenvío.
 
 En el servidor, como root. Usa la imagen de la versión desplegada, espera si hay un
 despliegue en curso y no hace nada si existe `needs-recovery`:
@@ -187,7 +193,8 @@ env -i PATH="$PATH" HOME=/root HAPPYMEAL_TAG="sha-$sha" \
 ```
 
 Debe mostrar `Queued N recipe(s) to be sent again (correlation <id>).` y terminar. El
-aviso `Cannot load library libgssapi_krb5.so.2` no impide el reenvío. Anotar `N` y el
+aviso `Cannot load library libgssapi_krb5.so.2` no impide el reenvío. `N` es el número de
+recetas publicadas, ocultas incluidas; los borradores no cuentan. Anotar `N` y el
 `<id>`: todos los mensajes de esa ejecución lo llevan.
 
 Después, comprobar el resultado con ese id (repetir hasta que `pendientes` sea 0):
@@ -207,7 +214,8 @@ SQL
 El reenvío está publicado cuando `total` es `N`, `pendientes` es 0 **y `apartados` es 0**.
 Que no queden pendientes no basta: un mensaje apartado cuenta como procesado y no ha
 salido. Si hay apartados, ver [su motivo](#apartados). Por último, en el panel, comprobar
-que la cola del consumidor llega a 0 y que no hay mensajes nuevos en su cola `.failed`.
+que las dos colas del consumidor llegan a 0 y que no hay mensajes nuevos en sus colas
+`.failed`.
 
 La versión desplegada debe incluir la historia 48. Una API anterior no conoce
 `resend-recipes` y arrancaría una segunda API que no termina: interrumpirla con `Ctrl+C`.
@@ -220,16 +228,16 @@ uno propio, y también cada ejecución del reenvío. Pasa a la fila del outbox
 La API no lo recibe ni lo devuelve en la respuesta HTTP.
 
 El id se obtiene de la salida del [reenvío](#reenviar-las-recetas), de las consultas del
-outbox, de la propiedad `correlation_id` de un mensaje en el panel o, a partir del cambio
-de una receta, de esta consulta (como root; el id de la receta es el final de su dirección
+outbox, de la propiedad `correlation_id` de un mensaje en el panel o, a partir de una
+receta publicada, de esta consulta (como root; el id de la receta es el final de su dirección
 en la web):
 
 ```bash
 receta='<id de la receta>'
 docker exec -i -e PGOPTIONS='-c default_transaction_read_only=on' happymeal-postgres \
   psql -U happymeal -d happymeal -v ON_ERROR_STOP=1 -v receta="$receta" <<'SQL'
-SELECT "OccurredOn", "Payload"::json->>'version' AS version,
-       "Payload"::json->>'status' AS status, "ProcessedOn", "DeadLetteredOn",
+SELECT "OccurredOn", "Type", "Payload"::json->>'version' AS version,
+       "ProcessedOn", "DeadLetteredOn",
        "Id", "CorrelationId"
 FROM "Happymeal"."OutboxMessages"
 WHERE "SchemaVersion" > 0 AND "Payload"::json->>'recipeId' = :'receta'
@@ -255,19 +263,19 @@ lo ejecutó; su publicación sí queda en los de la API.
 ## Ensayo: mover un mensaje desde una cola de fallidos
 
 Todavía no hay consumidores, así que el ensayo usa dos colas de prueba creadas a mano. No
-se enlazan al exchange: no reciben cambios de recetas reales.
+se enlazan al exchange: no reciben mensajes de recetas reales.
 
 1. [Abrir el panel](#abrir-el-panel), pestaña **Queues and Streams**, y desplegar
    **Add a new queue**.
-2. Crear `prueba.recipe-changed`: **Type** `Default for virtual host`, **Durability**
-   `Durable`, y **Add queue**. Crear igual `prueba.recipe-changed.failed`.
-3. Abrir `prueba.recipe-changed.failed` y desplegar **Publish message**. En **Delivery
+2. Crear `prueba.recipe-published`: **Type** `Default for virtual host`, **Durability**
+   `Durable`, y **Add queue**. Crear igual `prueba.recipe-published.failed`.
+3. Abrir `prueba.recipe-published.failed` y desplegar **Publish message**. En **Delivery
    mode** elegir `2 - Persistent`, en **Payload** escribir `mensaje de prueba` y pulsar
    **Publish message**. Debe indicar `Message published.`
-4. En la misma cola, desplegar **Move messages**, escribir `prueba.recipe-changed` en
+4. En la misma cola, desplegar **Move messages**, escribir `prueba.recipe-published` en
    **Destination queue** y pulsar **Move messages**.
-5. En la lista de colas, tras unos segundos, `prueba.recipe-changed.failed` tiene 0 y
-   `prueba.recipe-changed` tiene 1. Abrir esta y comprobar con **Get messages** que es
+5. En la lista de colas, tras unos segundos, `prueba.recipe-published.failed` tiene 0 y
+   `prueba.recipe-published` tiene 1. Abrir esta y comprobar con **Get messages** que es
    `mensaje de prueba`.
 6. Borrar las dos colas de prueba: abrir cada una, **Delete** y **Delete Queue**.
 

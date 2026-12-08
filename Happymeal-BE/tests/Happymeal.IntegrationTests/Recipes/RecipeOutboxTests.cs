@@ -37,7 +37,7 @@ public class RecipeOutboxTests(HappymealApiFactory factory) : TestBase(factory)
     }
 
     [Fact]
-    public async Task Changes_WhenARecipeIsCreatedUpdatedPublishedAndHidden_ShouldStoreItsStateAtEachChange()
+    public async Task Changes_WhenADraftIsPublishedAndThenHidden_ShouldStoreOnlyThePublicationAndTheHiding()
     {
         // Arrange
         var recipeId = Guid.CreateVersion7();
@@ -52,6 +52,7 @@ public class RecipeOutboxTests(HappymealApiFactory factory) : TestBase(factory)
         // Act
         var createResponse = await Client.PostAsJsonAsync(RecipesRoute, createRequest, CancellationToken);
         var updateResponse = await Client.PutAsJsonAsync(recipeRoute, updateRequest, CancellationToken);
+        var draftMessages = await GetOutboxMessagesAsync();
         var publishResponse = await Client.PostAsync($"{recipeRoute}/publish", null, CancellationToken);
         var repeatedPublishResponse = await Client.PostAsync($"{recipeRoute}/publish", null, CancellationToken);
         var hideResponse = await Client.DeleteAsync(recipeRoute, CancellationToken);
@@ -65,21 +66,45 @@ public class RecipeOutboxTests(HappymealApiFactory factory) : TestBase(factory)
         hideResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
         repeatedHideResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
 
+        draftMessages.Should().BeEmpty();
         var messages = await GetOutboxMessagesAsync();
-        messages.Should().OnlyContain(m => m.Type == "recipe.changed" && m.SchemaVersion == 1);
-        var bodies = messages
-            .Select(m => JsonSerializer.Deserialize<RecipeChangedIntegrationEvent>(m.Payload, JsonSerializerOptions.Web)!)
-            .OrderBy(body => body.Version)
-            .ToList();
-        bodies.Select(body => (body.RecipeId, body.Version, body.Status, body.Name)).Should().Equal(
-            (recipeId, 1, RecipeChangedStatus.Draft, "Burger"),
-            (recipeId, 2, RecipeChangedStatus.Draft, "Burger XL"),
-            (recipeId, 3, RecipeChangedStatus.Published, "Burger XL"),
-            (recipeId, 4, RecipeChangedStatus.Hidden, "Burger XL"));
-        bodies[0].Ingredients.Should().BeEmpty();
-        bodies[1].Ingredients.Should().ContainSingle().Which.Should()
-            .Be(new RecipeChangedIngredient(0, "Beef", 200m, "g", null));
-        bodies[1].Tags.Should().Equal("dinner");
+        messages.Should().HaveCount(2).And.OnlyContain(m => m.SchemaVersion == 1);
+        var publication = messages.Should().ContainSingle(m => m.Type == "recipe.published").Subject;
+        var published = JsonSerializer.Deserialize<RecipePublishedIntegrationEvent>(
+            publication.Payload,
+            JsonSerializerOptions.Web)!;
+        published.RecipeId.Should().Be(recipeId);
+        published.Version.Should().Be(3);
+        published.Name.Should().Be("Burger XL");
+        published.Ingredients.Should().ContainSingle().Which.Should()
+            .Be(new RecipePublishedIngredient(0, "Beef", 200m, "g", null));
+        published.Tags.Should().Equal("dinner");
+        var hiding = messages.Should().ContainSingle(m => m.Type == "recipe.hidden").Subject;
+        var hidden = JsonSerializer.Deserialize<RecipeHiddenIntegrationEvent>(hiding.Payload, JsonSerializerOptions.Web);
+        hidden.Should().Be(new RecipeHiddenIntegrationEvent(recipeId, Domain.Household.DefaultId, Version: 4));
+    }
+
+    [Fact]
+    public async Task HideAsync_WhenTheRecipeIsADraft_ShouldStoreNoMessage()
+    {
+        // Arrange
+        var recipeId = Guid.CreateVersion7();
+        var recipeRoute = $"{RecipesRoute}/{recipeId}";
+        var createResponse = await Client.PostAsJsonAsync(
+            RecipesRoute,
+            new CreateRecipeRequestDto(recipeId, "Burger"),
+            CancellationToken);
+
+        // Act
+        var hideResponse = await Client.DeleteAsync(recipeRoute, CancellationToken);
+        var repeatedHideResponse = await Client.DeleteAsync(recipeRoute, CancellationToken);
+
+        // Assert
+        createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+        hideResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        repeatedHideResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var messages = await GetOutboxMessagesAsync();
+        messages.Should().BeEmpty();
     }
 
     [Fact]
@@ -96,16 +121,27 @@ public class RecipeOutboxTests(HappymealApiFactory factory) : TestBase(factory)
     }
 
     [Fact]
-    public async Task CreateAsync_WhenMessagingIsNotConfigured_ShouldKeepTheMessagePendingWithoutUsingAttempts()
+    public async Task PublishAsync_WhenMessagingIsNotConfigured_ShouldKeepTheMessagePendingWithoutUsingAttempts()
     {
+        // Arrange
+        var recipeId = Guid.CreateVersion7();
+        var createResponse = await Client.PostAsJsonAsync(
+            RecipesRoute,
+            new CreateRecipeRequestDto(
+                recipeId,
+                "Burger",
+                Ingredients: [new IngredientParams("Beef", 200m, "g")],
+                Steps: ["Cook"]),
+            CancellationToken);
+
         // Act
-        var response = await Client.PostAsJsonAsync(
-            RecipesRoute, new CreateRecipeRequestDto(null, "Burger", null), CancellationToken);
+        var response = await Client.PostAsync($"{RecipesRoute}/{recipeId}/publish", null, CancellationToken);
         var message = await WaitForMessageAsync(m => m.Error is not null);
         var health = await Client.GetAsync("health", CancellationToken);
 
         // Assert
-        response.StatusCode.Should().Be(HttpStatusCode.Created);
+        createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
         health.StatusCode.Should().Be(HttpStatusCode.OK);
         message.Error.Should().Contain("Messaging is not configured.");
         message.Attempts.Should().Be(0);
@@ -117,11 +153,10 @@ public class RecipeOutboxTests(HappymealApiFactory factory) : TestBase(factory)
     public async Task Dispatch_WhenAMessageCanNeverBeSent_ShouldSetItAsideAndRecordWhy()
     {
         // Arrange: a body over the size limit of the broker.
-        var tooLarge = new RecipeChangedIntegrationEvent(
+        var tooLarge = new RecipePublishedIntegrationEvent(
             Guid.CreateVersion7(),
             Domain.Household.DefaultId,
             Version: 1,
-            RecipeChangedStatus.Draft,
             Name: new string('a', 16 * 1024 * 1024),
             Servings: null,
             Tags: [],

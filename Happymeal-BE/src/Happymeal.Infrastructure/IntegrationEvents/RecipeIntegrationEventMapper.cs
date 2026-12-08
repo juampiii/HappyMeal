@@ -3,21 +3,20 @@ using Happymeal.Domain;
 
 namespace Happymeal.Infrastructure.IntegrationEvents;
 
-internal static class RecipeChangedMapper
+internal static class RecipeIntegrationEventMapper
 {
-    public static RecipeChangedIntegrationEvent MapToIntegrationEvent(Recipe recipe)
+    public static RecipePublishedIntegrationEvent MapToPublished(Recipe recipe)
     {
-        return new RecipeChangedIntegrationEvent(
+        return new RecipePublishedIntegrationEvent(
             RecipeId: recipe.Id,
             HouseholdId: recipe.HouseholdId,
             Version: recipe.ChangeCounter,
-            Status: MapToStatus(recipe),
             Name: recipe.Name,
             Servings: recipe.Servings,
             Tags: [.. recipe.Tags.Select(tag => tag.Name)],
             Ingredients: [.. recipe.Ingredients
                 .OrderBy(ingredient => ingredient.Position)
-                .Select(ingredient => new RecipeChangedIngredient(
+                .Select(ingredient => new RecipePublishedIngredient(
                     Position: ingredient.Position,
                     Name: ingredient.Name,
                     Quantity: ingredient.Quantity,
@@ -25,13 +24,11 @@ internal static class RecipeChangedMapper
                     Remark: ingredient.Remark))]);
     }
 
-    private static string MapToStatus(Recipe recipe)
+    public static RecipeHiddenIntegrationEvent MapToHidden(Recipe recipe)
     {
-        if (recipe.IsHidden)
-        {
-            return RecipeChangedStatus.Hidden;
-        }
-
-        return recipe.IsPublished ? RecipeChangedStatus.Published : RecipeChangedStatus.Draft;
+        return new RecipeHiddenIntegrationEvent(
+            RecipeId: recipe.Id,
+            HouseholdId: recipe.HouseholdId,
+            Version: recipe.ChangeCounter);
     }
 }

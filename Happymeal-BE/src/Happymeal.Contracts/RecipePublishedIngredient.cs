@@ -1,7 +1,7 @@
 namespace Happymeal.Contracts;
 
 /// <param name="Unit">Code of the unit of measure.</param>
-public sealed record RecipeChangedIngredient(
+public sealed record RecipePublishedIngredient(
     int Position,
     string Name,
     decimal? Quantity,

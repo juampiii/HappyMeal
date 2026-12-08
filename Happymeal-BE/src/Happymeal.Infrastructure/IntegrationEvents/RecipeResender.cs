@@ -8,8 +8,9 @@ using Microsoft.Extensions.Logging;
 namespace Happymeal.Infrastructure.IntegrationEvents;
 
 /// <summary>
-/// Queues the state of every recipe of every household, hidden ones included, to be published again. It only
-/// adds outbox messages, so no recipe changes, and the dispatcher of a running API publishes them.
+/// Queues every published recipe of every household to be sent again: as published when it is visible and as
+/// hidden when it was hidden. Drafts are skipped. It only adds outbox messages, so no recipe changes, and the
+/// dispatcher of a running API publishes them.
 /// </summary>
 public sealed class RecipeResender(
     HappymealDbContext dbContext,
@@ -27,7 +28,14 @@ public sealed class RecipeResender(
         var occurredOn = timeProvider.GetUtcNow();
         foreach (var recipe in recipes)
         {
-            outbox.Add(RecipeChangedMapper.MapToIntegrationEvent(recipe), occurredOn);
+            if (recipe.IsHidden)
+            {
+                outbox.Add(RecipeIntegrationEventMapper.MapToHidden(recipe), occurredOn);
+            }
+            else
+            {
+                outbox.Add(RecipeIntegrationEventMapper.MapToPublished(recipe), occurredOn);
+            }
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -56,6 +64,7 @@ public sealed class RecipeResender(
                 return await dbContext.Recipes
                     .AsNoTracking()
                     .AsSplitQuery()
+                    .Where(recipe => recipe.IsPublished)
                     .ToListAsync(token);
             },
             cancellationToken);

@@ -28,8 +28,13 @@ public sealed class RecipeResendSnapshotTests(HappymealApiFactory factory) : Tes
         var recipeId = Guid.CreateVersion7();
         var createResponse = await Client.PostAsJsonAsync(
             "api/recipes",
-            new CreateRecipeRequestDto(recipeId, "Burger", Ingredients: [new IngredientParams("Beef", 150m, "g")]),
+            new CreateRecipeRequestDto(
+                recipeId,
+                "Burger",
+                Ingredients: [new IngredientParams("Beef", 150m, "g")],
+                Steps: ["Cook"]),
             CancellationToken);
+        var publishResponse = await Client.PostAsync($"api/recipes/{recipeId}/publish", null, CancellationToken);
         var created = await QueryAsync(db => db.OutboxMessages.SingleAsync(CancellationToken));
         var change = new ChangeBeforeSecondQuery(Factory.Services.GetRequiredService<IConfiguration>()
             .GetConnectionString(ServiceExtensions.ConnectionStringName)!);
@@ -44,11 +49,15 @@ public sealed class RecipeResendSnapshotTests(HappymealApiFactory factory) : Tes
 
         // Assert
         createResponse.StatusCode.Should().Be(HttpStatusCode.Created);
+        publishResponse.StatusCode.Should().Be(HttpStatusCode.NoContent);
         change.WasApplied.Should().BeTrue();
         var resent = await QueryAsync(db => db.OutboxMessages
             .SingleAsync(message => message.Id != created.Id, CancellationToken));
-        var body = JsonSerializer.Deserialize<RecipeChangedIntegrationEvent>(resent.Payload, JsonSerializerOptions.Web)!;
-        body.Version.Should().Be(1);
+        resent.Type.Should().Be("recipe.published");
+        var body = JsonSerializer.Deserialize<RecipePublishedIntegrationEvent>(
+            resent.Payload,
+            JsonSerializerOptions.Web)!;
+        body.Version.Should().Be(2);
         body.Name.Should().Be("Burger");
         body.Ingredients.Should().ContainSingle().Which.Name.Should().Be("Beef");
     }
@@ -72,7 +81,7 @@ public sealed class RecipeResendSnapshotTests(HappymealApiFactory factory) : Tes
                 await connection.OpenAsync(cancellationToken);
                 await using var change = new NpgsqlCommand(
                     """
-                    UPDATE "Happymeal"."Recipes" SET "Name" = 'Veggie', "ChangeCounter" = 2;
+                    UPDATE "Happymeal"."Recipes" SET "Name" = 'Veggie', "ChangeCounter" = 3;
                     UPDATE "Happymeal"."RecipeIngredients" SET "Name" = 'Tofu';
                     """,
                     connection);
