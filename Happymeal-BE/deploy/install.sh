@@ -14,6 +14,16 @@ sshd -t
 docker compose version
 [[ $(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project" }}' happymeal-postgres) == happymeal ]]
 [[ $(docker inspect -f '{{.State.Health.Status}}' happymeal-postgres) == healthy ]]
+# Checked before anything is written, in the file that is (or will become) runtime.env. The last
+# assignment wins, as in Compose. The value is never printed.
+env_file=/etc/happymeal/runtime.env
+[[ -e $env_file ]] || env_file=/home/juampi/happymeal/.env
+rabbitmq_password=$(sed -n 's/^RABBITMQ_PASSWORD=//p' "$env_file" | tail -n 1)
+[[ $rabbitmq_password =~ [^[:space:]\"\'] ]] || {
+  echo "Add a non-empty RABBITMQ_PASSWORD=... line to $env_file and run install.sh again. Nothing was installed or replaced." >&2
+  exit 1
+}
+unset rabbitmq_password
 # Match blocks in this drop-in are limited to the deployment account.
 temporary=$(mktemp -d)
 ssh_config=/etc/ssh/sshd_config.d/00-happymeal-deploy.conf

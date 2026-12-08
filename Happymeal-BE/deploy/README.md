@@ -80,6 +80,11 @@ ejecución programada. Instalación, fallos y restauración están en
 [backups.md](backups.md); las decisiones, en el
 [ADR 0001](../../docs/adr/0001-database-backups.md).
 
+**RabbitMQ (historia 48), pendiente en el servidor.** Antes de fusionar la historia en
+`develop` hay que añadir `RABBITMQ_PASSWORD` a `runtime.env` y reinstalar con `install.sh`.
+Ver [RabbitMQ](#rabbitmq). El panel, los mensajes fallidos, el outbox y el reenvío de
+recetas están en [messaging.md](messaging.md).
+
 Las secciones siguientes explican cómo reproducir y mantener la instalación.
 
 ## Qué hace cada pieza
@@ -88,9 +93,10 @@ Las secciones siguientes explican cómo reproducir y mantener la instalación.
 |---|---|---|
 | [Workflow de Actions](../../.github/workflows/testing.yml) | GitHub | Prueba las PR y, tras el merge, publica imágenes y solicita el despliegue. |
 | `publish-images.sh` | GitHub Actions | Publica API, migraciones, web y reconocedor en GHCR, sin sobrescribir las etiquetas de commit existentes. |
-| `happymeal-deploy` y `compose.testing.yml` | Homelab | Descargan imágenes, guardan una copia, aplican migraciones, actualizan la API y, ya verificada, los contenedores web y del reconocedor. |
+| `happymeal-deploy` y `compose.testing.yml` | Homelab | Descargan imágenes, guardan una copia, aplican migraciones, actualizan la API y, ya verificada, los contenedores web, del reconocedor y de RabbitMQ. |
 | Contenedor `recognizer` (`Happymeal-Recognizer`) | Homelab | Servicio en Rust que interpreta las líneas de ingredientes escritas como texto. Solo lo llama la API, por la red de Compose; no publica puertos. |
 | Contenedor `web` (`Happymeal-FE/docker`) | Homelab | Caddy sirve la aplicación Angular por HTTPS (certificado automático con un nombre real) en los puertos 80 y 443 y, en el mismo origen, solo reenvía `/api/*` a la API. `/health` de la API no es accesible desde fuera. |
+| Contenedor `rabbitmq` (imagen oficial con panel) | Homelab | Mensajería entre servicios. La API lo usa por la red de Compose; solo el panel se publica, en `127.0.0.1:15672` del servidor. Ver [RabbitMQ](#rabbitmq). |
 | `happymeal-ssh-dispatch` y `happymeal-deploy.sudoers` | Homelab | Limitan la clave de Actions a una orden de despliegue concreta. |
 | `install.sh` | Sesión de administrador del homelab | Instala la configuración una vez y permite actualizarla tras revisarla. |
 | `test-deploy.sh` y `test-install.sh` | Contenedores desechables | Comprueban fallos del despliegue y la instalación de permisos. |
@@ -129,6 +135,8 @@ del reconocedor se descarga al final y, si falta, la API y la web quedan despleg
 publicada y, si una publicación quedó a medias, publica solo la imagen que falta.
 Hay que proteger `develop` y los permisos de publicación de GHCR: las imágenes
 son código que el servidor acepta ejecutar.
+RabbitMQ no es una de ellas: usa la imagen pública de Docker Hub con la versión fijada en
+`compose.testing.yml`.
 
 El servidor procesa un despliegue cada vez y rechaza números de ejecución
 anteriores al último admitido. Hay que usar el contador de un único workflow;
@@ -158,9 +166,13 @@ El orden del despliegue es:
    180 segundos, arrancar el contenedor `recognizer` y esperar a que esté sano. Un
    fallo se trata como el de `web`. Ver
    [Recuperar un fallo del reconocedor](#recuperar-un-fallo-del-reconocedor).
+8. Hayan fallado o no los anteriores, descargar la imagen de RabbitMQ, también con un
+   límite de 180 segundos, arrancar el contenedor `rabbitmq` y esperar hasta unos 120
+   segundos a que esté sano. Un fallo se trata como el de `web`. Ver
+   [Recuperar un fallo de RabbitMQ](#recuperar-un-fallo-de-rabbitmq).
 
-El script termina con `Deployment healthy: <SHA>` solo si `web` y `recognizer` quedan
-sanos; si falla cualquiera de los dos, termina con estado 1 y el job `deploy` queda en
+El script termina con `Deployment healthy: <SHA>` solo si `web`, `recognizer` y `rabbitmq`
+quedan sanos; si falla cualquiera de ellos, termina con estado 1 y el job `deploy` queda en
 rojo.
 
 El script no recrea ni actualiza PostgreSQL y no gestiona otros proyectos.
@@ -231,7 +243,9 @@ el acceso del administrador.
 
 Si falla una comprobación, revisar el error antes de continuar. La instalación
 puede haber copiado algunos archivos antes del fallo. El instalador se puede
-repetir y conserva un `runtime.env` ya instalado. Si cambia la contraseña de la
+repetir y conserva un `runtime.env` ya instalado. Si `runtime.env` (o, en la primera
+instalación, el `.env` del que se copia) no tiene un `RABBITMQ_PASSWORD` no vacío, se
+detiene antes de escribir nada y lo indica. Si cambia la contraseña de la
 aplicación, actualizar ese archivo como administrador. No copiar su contenido
 ni el de una clave privada al chat o al repositorio.
 
@@ -344,6 +358,7 @@ Actions. No hace falta tocar la base de datos si la migración ya se aplicó.
 | `JWT_PRIVATE_KEY` | (Desde la historia 45; sustituye a `JWT_SIGNING_KEY`.) Clave privada EC P-256 con la que la API firma sus tokens: PKCS#8 DER, base64, una línea. Generar una con el comando de [Clave de firma de las sesiones](#clave-de-firma-de-las-sesiones). Cambiarla **no** cierra las sesiones: la web las renueva con el token de renovación, que no depende de la clave. |
 | `GOOGLE_CLIENT_ID` | Client id OAuth de la aplicación web de Google (Google Cloud Console > Credenciales). Los tokens de Google deben haberse emitido para él. |
 | `HOUSEHOLD_MEMBER_1`, `HOUSEHOLD_MEMBER_2` | Correos de Google de los dos miembros del hogar con acceso. Se sincronizan al arrancar. |
+| `RABBITMQ_PASSWORD` | (Historia 48.) Contraseña del usuario `happymeal` de RabbitMQ, que usan la API y el panel. `install.sh` la exige. Ver [Antes de fusionar la historia 48](#antes-de-fusionar-la-historia-48). |
 | `WEB_HOST` | (Historia 42, contenedor web.) Nombre público del sitio, por ejemplo `<dominio>`, sin `https://` ni puerto. Un nombre real activa el HTTPS automático de Caddy. No dejarlo vacío en el servidor: vacío solo sirve para pruebas y arranca HTTP en el puerto 80. El contenedor web reutiliza `GOOGLE_CLIENT_ID` y la API ya lo exige. |
 
 Para añadir `WEB_HOST`, como administrador, editar `/etc/happymeal/runtime.env`
@@ -769,9 +784,9 @@ variables ni secretos nuevos en `runtime.env` ni en GitHub. Ni `api` ni `web` de
   construcción o publicación, falla el job y no se despliega nada, como con las demás.
 - En el servidor, `happymeal-deploy` no toca el reconocedor hasta que la API está
   verificada y registrada en `state/current` y ha terminado el paso de `web`.
-- Solo la descarga de esta imagen tiene límite de tiempo (`timeout` de 180 segundos, y
-  10 más antes de forzar el cierre), porque entretanto se mantiene el bloqueo de
-  despliegues. Después arranca el contenedor y espera a que esté sano con 30 intentos
+- La descarga de esta imagen, como la de RabbitMQ, tiene límite de tiempo (`timeout` de
+  180 segundos, y 10 más antes de forzar el cierre), porque entretanto se mantiene el
+  bloqueo de despliegues. Después arranca el contenedor y espera a que esté sano con 30 intentos
   separados 2 segundos.
 - Un fallo **no bloquea** nada: la API y la web siguen desplegadas y no se crea
   `needs-recovery`. El script termina igualmente con estado 1, el job `deploy` queda en
@@ -955,6 +970,108 @@ por eso se comprueba también el nombre. Con `UPDATE 0`, no forzar el cambio: re
 receta. En un borrador editado, comparar además la cantidad y los nombres repetidos
 antes de ejecutar la orden. Salir con `\q`.
 
+## RabbitMQ
+
+Desde la historia 48, `compose.testing.yml` incluye el servicio `rabbitmq`: imagen
+`rabbitmq:4.4.1-management-alpine`, contenedor `happymeal-rabbitmq-1`, límite de memoria de
+512 MB, reinicio `unless-stopped`, nombre de host fijo y volumen
+`happymeal-rabbitmq-data` (en Docker, `happymeal_happymeal-rabbitmq-data`, con el prefijo del
+proyecto). El puerto de mensajería (5672) no se publica: la API lo usa por la
+red de Compose. Solo se publica el panel, en `127.0.0.1:15672` del servidor. Ni `api` ni
+`web` dependen de él: sin RabbitMQ la aplicación sigue funcionando y las publicaciones y
+ocultaciones quedan pendientes en el outbox.
+
+`happymeal-deploy` no lo toca hasta que la API está verificada. Un fallo no crea
+`needs-recovery` ni impide desplegar `web` o `recognizer`, pero el script termina con estado 1
+y el job `deploy` queda en rojo.
+
+### Antes de fusionar la historia 48
+
+Hacer estos pasos **antes de fusionar la historia en `develop`**. Sin reinstalar, el
+despliegue sigue usando el script y el Compose anteriores y no arranca RabbitMQ.
+
+1. Como root en el servidor, comprobar que el puerto del panel está libre (si aparece alguna
+   fila, parar y decidir antes de seguir). Después del primer despliegue lo ocupará el propio
+   RabbitMQ.
+
+   ```bash
+   ss -ltnp | grep -E ':15672\s' || echo 'libre'
+   ```
+
+2. Añadir la contraseña a `runtime.env` sin mostrarla en pantalla:
+
+   ```bash
+   (
+   set -euo pipefail
+   file=/etc/happymeal/runtime.env
+   if grep -q '^RABBITMQ_PASSWORD=' "$file"; then echo 'RABBITMQ_PASSWORD ya existe'; exit 1; fi
+   password=$(openssl rand -hex 24)
+   [ -n "$password" ]
+   printf '\nRABBITMQ_PASSWORD=%s\n' "$password" >> "$file"
+   )
+   grep -c '^RABBITMQ_PASSWORD=.' /etc/happymeal/runtime.env   # debe imprimir 1
+   ```
+
+   Si ya existe una línea vacía, borrarla antes con
+   `sed -i '/^RABBITMQ_PASSWORD=/d' /etc/happymeal/runtime.env`.
+
+3. Reinstalar desde la rama de la historia. Desde **PowerShell en el ordenador**:
+
+   ```powershell
+   git -C C:\Repos\HappyMeal fetch origin
+   git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-deploy-setup.tgz" "origin/feature/48-reliable-rabbitmq-messaging:Happymeal-BE" deploy
+   scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" <usuario>@<ip-lan>:/home/juampi/
+   ```
+
+   En el servidor, como root:
+
+   ```bash
+   install -d -m 700 /root/happymeal-deploy-setup
+   tar -xzf /home/juampi/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
+   bash /root/happymeal-deploy-setup/deploy/install.sh   # debe mostrar "Installed."
+   grep -c 'RABBITMQ_DEFAULT_PASS' /etc/happymeal/compose.testing.yml   # debe imprimir 1
+   grep -c '^deploy_optional rabbitmq' /usr/local/sbin/happymeal-deploy   # debe imprimir 1
+   ```
+
+   Reinstalar no despliega ni reinicia ningún contenedor.
+
+4. Fusionar en `develop`.
+
+RabbitMQ crea el usuario y la contraseña **solo con el volumen vacío**. Cambiar después
+`RABBITMQ_PASSWORD` en `runtime.env` no cambia la contraseña del broker.
+
+### Operar la mensajería
+
+Ver [messaging.md](messaging.md): [abrir el panel](messaging.md#abrir-el-panel) con un túnel
+SSH, [mensajes fallidos](messaging.md#mensajes-fallidos),
+[mensajes del outbox](messaging.md#mensajes-del-outbox),
+[reenviar las recetas](messaging.md#reenviar-las-recetas) y el
+[ensayo con colas de prueba](messaging.md#ensayo-mover-un-mensaje-desde-una-cola-de-fallidos).
+
+### Comprobar RabbitMQ
+
+En el servidor:
+
+```bash
+sudo docker inspect -f '{{.State.Health.Status}}' happymeal-rabbitmq-1   # healthy
+sudo docker port happymeal-rabbitmq-1   # solo 15672/tcp -> 127.0.0.1:15672
+```
+
+### Recuperar un fallo de RabbitMQ
+
+La salida del despliegue dice `API deployed and healthy; ... for <commit>; rerun the same
+commit to retry`, con una de estas causas:
+
+| Mensaje | Qué queda | Qué revisar |
+|---|---|---|
+| `rabbitmq image could not be pulled` | No se toca el contenedor: sigue el anterior, si lo había. | Red o Docker Hub (caídos, lentos o con límite de descargas), o Compose instalado sin el servicio `rabbitmq`. |
+| `rabbitmq failed to start` | El anterior, el nuevo parado o ninguno. | Puerto 15672 ocupado, la salida del job `deploy` y `docker ps -a --filter name=rabbitmq`. |
+| `rabbitmq did not become healthy` | El contenedor nuevo, sin estar sano. | `docker logs --tail 50 happymeal-rabbitmq-1` y `docker inspect -f '{{.State.OOMKilled}}' happymeal-rabbitmq-1` (límite de memoria). |
+
+Corregir la causa y usar **Re-run all jobs** de la misma ejecución. No hay `needs-recovery`
+que borrar. No borrar el volumen `happymeal_happymeal-rabbitmq-data`: contiene los mensajes
+pendientes.
+
 ## Estado, copias y recuperación
 
 | Ruta del servidor | Contenido |
@@ -1056,8 +1173,8 @@ imágenes. Las de integración crean su propio PostgreSQL temporal. También
 [comprueba el reconocedor](#qué-hacen-ci-y-el-despliegue).
 
 `test-deploy.sh` simula Docker y HTTP, pero ejecuta los scripts reales y comprueba
-retención, fallos (también los de `web` y `recognizer` y el límite de la descarga),
-orden de ejecuciones, publicación y gramática de órdenes SSH.
+retención, fallos (también los de `web`, `recognizer` y `rabbitmq` y el límite de las
+descargas), orden de ejecuciones, publicación y gramática de órdenes SSH.
 No monta el socket de Docker ni se conecta al homelab. Puede ejecutarse desde
 `Happymeal-BE`, con Docker activo:
 
@@ -1067,7 +1184,8 @@ docker run --rm --entrypoint sh -e HAPPYMEAL_DEPLOY_TEST=1 --mount "type=bind,so
 
 `test-install.sh`, también llamado por el workflow, usa un Debian desechable con
 SSH y sudo reales, y simula Docker y la recarga del servicio. Comprueba permisos,
-rechazo de órdenes arbitrarias y conservación de la configuración al reinstalar.
+rechazo de órdenes arbitrarias, conservación de la configuración al reinstalar y que sin
+`RABBITMQ_PASSWORD` no se instala ni sustituye nada.
 Las herramientas de prueba se instalan solo dentro de los contenedores temporales.
 
 El workflow también prueba las copias programadas. `backup/test-backup.sh` ejecuta el

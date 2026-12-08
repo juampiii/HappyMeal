@@ -1,0 +1,511 @@
+{
+  "story": {
+    "id": "48",
+    "title": "Deploy several services with reliable messaging over RabbitMQ"
+  },
+  "story_doc": "docs/stories/48/README.md",
+  "story_branch": "feature/48-reliable-rabbitmq-messaging",
+  "mode": "parallel",
+  "contract": "docs/stories/48/implementation/contract.md",
+  "operations": "docs/stories/48/implementation/operations.md",
+  "permissions": {
+    "commit": true,
+    "push_and_open_pr": true,
+    "cleanup": "local-auto"
+  },
+  "preflight": {
+    "tools": [
+      {
+        "name": "dotnet 10.0.404",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "Docker 29.9.3",
+        "status": "ok",
+        "decision": ""
+      }
+    ],
+    "external_data": []
+  },
+  "repos": [
+    {
+      "id": "be",
+      "role": "backend",
+      "path": "C:/Repos/HappyMeal",
+      "scope": [
+        "Happymeal-BE/src",
+        "Happymeal-BE/tests",
+        "Happymeal-BE/Dockerfile",
+        "Happymeal-BE/Happymeal.slnx",
+        "Happymeal-BE/.dockerignore"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "dotnet build Happymeal.slnx -c Release -p:EnforceCodeStyleInBuild=true",
+        "unit_tests": "dotnet test --project tests/Happymeal.UnitTests -c Release --no-build",
+        "style": "(part of build)",
+        "integration_tests": "dotnet test --project tests/Happymeal.IntegrationTests -c Release --no-build",
+        "e2e_tests": ""
+      },
+      "bootstrap": [
+        "dotnet tool restore",
+        "dotnet restore Happymeal.slnx"
+      ],
+      "integration_local": "allowed",
+      "plan_steps": [
+        "2",
+        "3",
+        "4"
+      ],
+      "branch": "feature/48-reliable-rabbitmq-messaging-be",
+      "worktree": "C:/Repos/HappyMeal-worktrees/48-be",
+      "substeps": [
+        {
+          "id": "be1",
+          "title": "Messaging library: publishing",
+          "outcome": "Happymeal.Messaging publishes confirmed persistent messages and tells temporary from permanent failures",
+          "acceptance_criteria": [
+            "New projects src/Happymeal.Messaging (and src/Happymeal.Contracts only if needed here) in Happymeal.slnx and in the Dockerfile; production package RabbitMQ.Client",
+            "Publishes persistent messages to the exchange and with the properties of the contract, waiting for the broker confirmation",
+            "A caller can tell a temporary failure (broker down or not configured) from a message that can never be sent (over the size limit)",
+            "No connection is needed at host start; publishing works again by itself after the broker returns",
+            "Integration tests with Testcontainers RabbitMQ: delivery with the expected properties, recovery after stopping and starting the broker, too large message rejected as permanent. No sagas, request-response or scheduled messages"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "17fb8b2",
+          "base_sha": "643965d",
+          "review": {
+            "verdict": "pass",
+            "report": "3 minor: serialization errors and over-long type not reported as permanent; dispose may overlap a publish; architecture project map not updated"
+          }
+        },
+        {
+          "id": "be2",
+          "title": "Messaging library: consuming, inbox, retries and failed-message queue",
+          "outcome": "A service that uses the library gets safe consumption without building it again",
+          "acceptance_criteria": [
+            "Durable queue per consumer, manual acknowledgement, topology of the contract",
+            "EF Core inbox: processed id and effect saved in the same transaction; a second delivery has no effect",
+            "Retries 5 times with growing waits (configurable so tests are fast), then moves to <queue>.failed; later messages are processed",
+            "A message moved back from the failed queue to its queue, keeping its headers, is processed again with fresh retries",
+            "The consumer reconnects by itself after a broker restart",
+            "Integration tests: delivery after the consumer was down, duplicate, always failing then moved back, broker restart. Library covers only what the plan lists"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "e58ad10",
+          "base_sha": "17fb8b2",
+          "review": {
+            "verdict": "pass",
+            "report": "2 minor: RetryBaseDelay not validated (fixed with be3); package references not recorded (recorded)"
+          }
+        },
+        {
+          "id": "be3",
+          "title": "Recipe message and change counter",
+          "outcome": "Recipes carry a change counter and the recipe message contract exists",
+          "acceptance_criteria": [
+            "Recipe message in src/Happymeal.Contracts matching contract.md exactly",
+            "New per-recipe counter, separate from Version: 1 on creation, grows on every update, publication and hiding that changes the recipe; no-op calls do not grow it",
+            "EF migration that keeps existing recipes and gives them a counter value; covered by a migration test",
+            "Unit tests for the counter. The HTTP API responses do not change"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "605fd73",
+          "base_sha": "e58ad10",
+          "review": {
+            "verdict": "pass",
+            "report": "1 minor: an identical update also grows the counter (accepted, an accepted update counts as a change)"
+          }
+        },
+        {
+          "id": "be4",
+          "title": "Publish recipe changes from the outbox",
+          "outcome": "Every creation, change, publication and hiding reaches subscribers, also after a broker outage",
+          "acceptance_criteria": [
+            "On dispatch of each of the four recipe events the current recipe state is read without the household filter and published per contract.md, with message_id and correlation_id of the outbox message",
+            "A broker outage or missing Messaging configuration does not use up outbox attempts: messages wait with no limit and do not starve or block other work; a message that can never be sent is set aside and recorded",
+            "The API starts and /health answers without a broker or Messaging configuration",
+            "Integration tests: a test consumer receives creation, change, publication and hiding; with the broker stopped longer than what used to exhaust attempts the recipe endpoints answer as usual and all changes arrive after it starts",
+            "Existing integration tests still pass"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "b494fdb",
+          "base_sha": "605fd73",
+          "review": {
+            "verdict": "pass",
+            "report": "2 minor: split query may read a mixed state; architecture guidance outdated (both fixed with be5)"
+          }
+        },
+        {
+          "id": "be5",
+          "title": "Resend command",
+          "outcome": "A consumer added later receives every recipe",
+          "acceptance_criteria": [
+            "The argument resend-recipes queues one outbox message per recipe, hidden ones included, and exits 0 without starting the web server or the background workers",
+            "The running API publishes them, one per message, without changing the change counter",
+            "Test: recipes created before the consumer exists all arrive after the command; running it twice changes nothing else in the consumer"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "736bb29",
+          "base_sha": "b494fdb",
+          "review": {
+            "verdict": "pass",
+            "report": "1 minor: delivery example in async-side-effects.md does not apply to recipe events"
+          }
+        },
+        {
+          "id": "be6",
+          "title": "Typed integration events",
+          "outcome": "Only integration events can be published and consumed",
+          "acceptance_criteria": [
+            "IIntegrationEvent in Happymeal.Common; RecipeChangedIntegrationEvent"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "f3239e3",
+          "base_sha": "736bb29",
+          "review": {
+            "verdict": "pass",
+            "report": "no findings"
+          }
+        },
+        {
+          "id": "be7",
+          "title": "Outbox in the library, domain events in the transaction",
+          "outcome": "The outbox is reusable and domain events never leave the transaction",
+          "acceptance_criteria": [
+            "decisions 22, 23 and 26"
+          ],
+          "status": "done",
+          "fix_rounds": 1,
+          "commit": "fe24845",
+          "base_sha": "f3239e3",
+          "review": {
+            "verdict": "pass",
+            "report": "1 major (missing Async suffix) fixed in fe24845, checked from the diff and left to the full-branch review; 2 minor open: skill wrapper descriptions under .claude and .agents are outdated"
+          }
+        },
+        {
+          "id": "be8",
+          "title": "Real correlation id",
+          "outcome": "One action can be followed across services",
+          "acceptance_criteria": [
+            "decision 25"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "dfb4c85",
+          "base_sha": "fe24845",
+          "review": {
+            "verdict": "pass",
+            "report": "Full branch review passed at dfb4c85; minors: README outbox and tests text (goes to iac4), dispatcher error log outside the correlation scope (open)"
+          }
+        },
+        {
+          "id": "be9",
+          "title": "Publish only publications and hidings",
+          "outcome": "recipe.published and recipe.hidden replace recipe.changed, as in the contract",
+          "acceptance_criteria": [
+            "See contract.md"
+          ],
+          "status": "done",
+          "fix_rounds": 2,
+          "base_sha": "1faa277",
+          "commit": "dd766d1",
+          "review": {
+            "verdict": "pass",
+            "report": "First review failed on a missing rollback test (fixed in 8aced8b); HandlerTimeout (ffa7f76) and test race fixes (dd766d1) reviewed and passed; gate 231 unit, 174 integration"
+          }
+        }
+      ],
+      "full_review": {
+        "verdict": null,
+        "report": null
+      },
+      "pr": "https://github.com/juampiii/HappyMeal/pull/70"
+    },
+    {
+      "id": "iac",
+      "role": "iac",
+      "path": "C:/Repos/HappyMeal",
+      "scope": [
+        "Happymeal-BE/deploy",
+        "Happymeal-BE/docker-compose.yml",
+        "Happymeal-BE/.env.example",
+        "Happymeal-BE/README.md",
+        "docs/adr",
+        "docs/stories/roadmap"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "docker compose config --quiet (with a throwaway env file)",
+        "unit_tests": "test-deploy.sh and test-install.sh in the containers of .github/workflows/testing.yml",
+        "style": "bash -n on the deployment scripts",
+        "integration_tests": "",
+        "e2e_tests": ""
+      },
+      "bootstrap": [],
+      "integration_local": "allowed",
+      "plan_steps": [
+        "1",
+        "5"
+      ],
+      "branch": "feature/48-reliable-rabbitmq-messaging-iac",
+      "worktree": "C:/Repos/HappyMeal-worktrees/48-iac",
+      "substeps": [
+        {
+          "id": "iac1",
+          "title": "RabbitMQ in the local and testing Compose files",
+          "outcome": "RabbitMQ runs locally and is declared for the server with a private panel",
+          "acceptance_criteria": [
+            "rabbitmq service in Happymeal-BE/docker-compose.yml and deploy/compose.testing.yml: pinned management image, named volume, fixed hostname, 512 MB memory limit, health check, restart unless-stopped",
+            "User happymeal with password from RABBITMQ_PASSWORD (required interpolation); shovel and shovel management plugins enabled",
+            "Panel port published on 127.0.0.1 only; 5672 not published on the server, locally on 127.0.0.1 only",
+            "The api service receives the Messaging variables of the contract and declares no dependency on rabbitmq",
+            ".env.example and Happymeal-BE/README.md document the new setting",
+            "Verified locally with a throwaway env file: a persistent message in a durable queue survives recreating the container; the panel answers on 127.0.0.1; no RabbitMQ port on other interfaces; idle memory measured and well within 512 MB"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "3137ab8",
+          "base_sha": "643965d",
+          "review": {
+            "verdict": "pass",
+            "report": "no findings"
+          }
+        },
+        {
+          "id": "iac2",
+          "title": "Deployment and installation scripts and their tests",
+          "outcome": "The deployment starts and checks RabbitMQ without blocking the API, and installation requires the password",
+          "acceptance_criteria": [
+            "happymeal-deploy starts and health-checks rabbitmq only after the API is verified; any failure (pull, start, unhealthy) is reported, leaves the API deployed with no recovery needed, does not stop web or recognizer from being deployed, and a stalled image download is time-limited",
+            "install.sh stops with a clear message, replacing nothing, when runtime.env has no non-empty RABBITMQ_PASSWORD",
+            "test-deploy.sh covers a healthy RabbitMQ and one that does not start; test-install.sh covers the missing password; both pass in their disposable containers",
+            "deploy/README.md says to add the password and reinstall before merging into develop, how to check port 15672 and how to open the panel through an SSH tunnel with the administrator account"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "4c8acb1",
+          "base_sha": "3137ab8",
+          "review": {
+            "verdict": "pass",
+            "report": "1 minor: deploy README names the volume without the project prefix (fixed in iac3)"
+          }
+        },
+        {
+          "id": "iac3",
+          "title": "Messaging guide, ADR and roadmap",
+          "outcome": "The owner can operate messaging by following the repository documents",
+          "acceptance_criteria": [
+            "Guide in Happymeal-BE/deploy/: open the panel through the tunnel, find a failed message and move it back to its queue, review messages set aside in the outbox, resend recipes after the consumer has started",
+            "ADR docs/adr/0003 for messaging, in English, following the existing ADR format, consistent with the code",
+            "docs/stories/roadmap updated with the chosen contract (message with trimmed recipe state, no internal endpoint)"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "d993985",
+          "base_sha": "4c8acb1",
+          "review": {
+            "verdict": "pass",
+            "report": "1 minor: after a resend the guide should also check that nothing was set aside"
+          }
+        },
+        {
+          "id": "iac4",
+          "title": "Update guide and ADR to the redesign",
+          "outcome": "Documents match the code",
+          "acceptance_criteria": [
+            "guide, ADR, roadmap"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "ffaca8f",
+          "base_sha": "d993985",
+          "review": {
+            "verdict": "pass",
+            "report": "Review passed at 2a3acbc; its minor (ADR reason) fixed in ffaca8f"
+          }
+        }
+      ],
+      "full_review": {
+        "verdict": null,
+        "report": null
+      },
+      "pr": "https://github.com/juampiii/HappyMeal/pull/69"
+    }
+  ],
+  "created": [
+    {
+      "kind": "worktree",
+      "name": "C:/Repos/HappyMeal-worktrees/48-refine",
+      "location": "C:/Repos/HappyMeal-worktrees",
+      "created_at": "2026-12-07",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "C:/Repos/HappyMeal-worktrees/48-plan",
+      "location": "C:/Repos/HappyMeal-worktrees",
+      "created_at": "2026-12-07",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "C:/Repos/HappyMeal-worktrees/48-story",
+      "location": "C:/Repos/HappyMeal-worktrees",
+      "created_at": "2026-12-07",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/48-reliable-rabbitmq-messaging-refine",
+      "location": "local",
+      "created_at": "2026-12-07",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/48-reliable-rabbitmq-messaging-plan",
+      "location": "local",
+      "created_at": "2026-12-07",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/48-reliable-rabbitmq-messaging",
+      "location": "local",
+      "created_at": "2026-12-07",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "feature/48-reliable-rabbitmq-messaging",
+      "location": "origin",
+      "created_at": "2026-12-07",
+      "how_to_remove": "git push origin --delete",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "C:/Repos/HappyMeal-worktrees/48-be",
+      "location": "C:/Repos/HappyMeal-worktrees",
+      "created_at": "2026-12-07",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/48-reliable-rabbitmq-messaging-be",
+      "location": "local",
+      "created_at": "2026-12-07",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "C:/Repos/HappyMeal-worktrees/48-iac",
+      "location": "C:/Repos/HappyMeal-worktrees",
+      "created_at": "2026-12-07",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/48-reliable-rabbitmq-messaging-iac",
+      "location": "local",
+      "created_at": "2026-12-07",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "rabbitmq:4-management-alpine",
+      "location": "local Docker",
+      "created_at": "2026-12-07",
+      "how_to_remove": "docker image rm",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "rabbitmq:4.4.1-management-alpine",
+      "location": "local Docker",
+      "created_at": "2026-12-07",
+      "how_to_remove": "docker image rm",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "debian:trixie-slim",
+      "location": "local Docker",
+      "created_at": "2026-12-07",
+      "how_to_remove": "docker image rm",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "folder",
+      "name": "C:/Users/jprod/AppData/Local/Temp/claude/s/349387977995/scratchpad/review",
+      "location": "review diffs",
+      "created_at": "2026-12-07",
+      "how_to_remove": "rm -r",
+      "cleanup": "auto",
+      "status": "removed"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "feature/48-reliable-rabbitmq-messaging-be",
+      "location": "origin",
+      "created_at": "2026-12-07",
+      "how_to_remove": "git push origin --delete",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "feature/48-reliable-rabbitmq-messaging-iac",
+      "location": "origin",
+      "created_at": "2026-12-07",
+      "how_to_remove": "git push origin --delete",
+      "cleanup": "ask",
+      "status": "active"
+    }
+  ],
+  "queue": [],
+  "wrap_up": {
+    "verify_release": null,
+    "document": null,
+    "docs": null,
+    "clean": null
+  },
+  "phase": "wrap-up",
+  "updated": "2026-12-07",
+  "end_to_end_after_merge": "Passed on merge commit 1777789: drafts and a hidden draft sent nothing; publishing sent recipe.published; hiding a published recipe sent recipe.hidden; resend sent one of each; no pending or failed outbox row; test containers, volumes and images removed"
+}

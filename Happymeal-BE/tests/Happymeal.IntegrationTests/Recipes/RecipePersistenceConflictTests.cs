@@ -25,7 +25,12 @@ public class RecipePersistenceConflictTests(HappymealApiFactory factory) : TestB
         var candidate = Recipe.Create(
             duplicateId ? original.Id : Guid.CreateVersion7(),
             Domain.Household.DefaultId,
-            new RecipeParams(duplicateId ? "Salad" : "SÓUP")).Value;
+            new RecipeParams(
+                Name: duplicateId ? "Salad" : "SÓUP",
+                Ingredients: [new("Water")],
+                Steps: ["Boil"])).Value;
+        // A publication queues a message, which has to be rolled back with the recipe.
+        candidate.Publish().IsSuccess.Should().BeTrue();
         using var scope = Factory.Services.CreateScope();
         var unitOfWork = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
         var dbContext = scope.ServiceProvider.GetRequiredService<HappymealDbContext>();

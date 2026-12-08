@@ -25,6 +25,23 @@ cat > /usr/local/bin/systemctl <<'MOCK'
 [ "$*" = 'reload ssh' ]
 MOCK
 chmod 755 /usr/local/bin/{docker,systemctl}
+expect_missing_password() {
+  if bash /source/install.sh >/tmp/install-log 2>&1; then
+    echo 'Expected installation to require RABBITMQ_PASSWORD' >&2; exit 1
+  fi
+  grep -Fq "Add a non-empty RABBITMQ_PASSWORD=... line to $1" /tmp/install-log
+}
+installed=(/etc/happymeal/compose.testing.yml /usr/local/sbin/happymeal-deploy
+  /usr/local/sbin/happymeal-ssh-dispatch /etc/sudoers.d/happymeal-deploy
+  /etc/ssh/sshd_config.d/00-happymeal-deploy.conf)
+# First installation: the password is absent, then empty.
+for line in '' 'RABBITMQ_PASSWORD=' 'RABBITMQ_PASSWORD=""'; do
+  printf 'POSTGRES_PASSWORD=test-only\n%s\n' "$line" > /home/juampi/happymeal/.env
+  expect_missing_password /home/juampi/happymeal/.env
+  for path in /etc/happymeal "${installed[@]}"; do [[ ! -e $path ]]; done
+done
+echo 'PASS: first installation without RabbitMQ password installs nothing'
+printf 'POSTGRES_PASSWORD=test-only\nHAPPYMEAL_TAG=old\nRABBITMQ_PASSWORD=test-only\n' > /home/juampi/happymeal/.env
 sshd -T -C user=juampi,host=localhost,addr=127.0.0.1 > /tmp/admin-before
 bash /source/install.sh >/tmp/install-log
 sshd -T -C user=juampi,host=localhost,addr=127.0.0.1 > /tmp/admin-after
@@ -53,3 +70,17 @@ printf 'POSTGRES_PASSWORD=changed-in-old-location\n' > /home/juampi/happymeal/.e
 bash /source/install.sh >/tmp/install-log
 cmp /tmp/runtime-before /etc/happymeal/runtime.env
 echo 'PASS: repeated installation preserves the protected runtime configuration'
+
+# Existing installation from before RabbitMQ: markers stand for the previously installed files. The
+# old .env has a password, which must not hide that runtime.env lacks it.
+for path in "${installed[@]}"; do echo '# previously installed' > "$path"; done
+sha256sum "${installed[@]}" > /tmp/installed-before
+printf 'RABBITMQ_PASSWORD=test-only\n' > /home/juampi/happymeal/.env
+for line in '' 'RABBITMQ_PASSWORD=' $'RABBITMQ_PASSWORD=test-only\nRABBITMQ_PASSWORD='; do
+  printf 'POSTGRES_PASSWORD=test-only\n%s\n' "$line" > /etc/happymeal/runtime.env
+  cp /etc/happymeal/runtime.env /tmp/runtime-before
+  expect_missing_password /etc/happymeal/runtime.env
+  sha256sum --check --quiet /tmp/installed-before
+  cmp /tmp/runtime-before /etc/happymeal/runtime.env
+done
+echo 'PASS: missing RabbitMQ password replaces nothing in an existing installation'
