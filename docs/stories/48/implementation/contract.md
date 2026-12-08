@@ -3,15 +3,25 @@
 Approved by the owner at intake (2026-12-07). Changing it needs a new approval.
 Fields are only added.
 
-## Message `recipe.changed`
+## Messages `recipe.published` and `recipe.hidden`
+
+Changed with the owner's approval (2026-12-08): they replace the single `recipe.changed`.
+A published recipe cannot be edited, so drafts are never sent.
+
+| Message | When | Meaning |
+| --- | --- | --- |
+| `recipe.published` | A recipe is published | The recipe is available, with its final content |
+| `recipe.hidden` | A **published** recipe is hidden | The recipe is no longer available |
+
+Creating or editing a draft, hiding a draft and publishing or hiding again send nothing.
 
 ### Topology
 
 | Element | Value |
 | --- | --- |
 | Exchange | `happymeal.events`, type `topic`, durable |
-| Routing key | `recipe.changed` |
-| Consumer queue | `<service>.recipe-changed`, durable, one per consumer |
+| Routing key | The message type |
+| Consumer queue | `<service>.recipe-published` and `<service>.recipe-hidden`, durable |
 | Failed-message queue | `<queue>.failed`, durable |
 
 ### Properties
@@ -19,7 +29,7 @@ Fields are only added.
 | AMQP property | Value |
 | --- | --- |
 | `message_id` | Id of the outbox message (the inbox deduplicates on it) |
-| `type` | `recipe.changed` |
+| `type` | `recipe.published` or `recipe.hidden` |
 | `correlation_id` | Correlation id of the outbox message |
 | `content_type` | `application/json` |
 | `delivery_mode` | Persistent |
@@ -27,23 +37,24 @@ Fields are only added.
 
 ### Body (JSON, camelCase)
 
-| Field | Type | Notes |
-| --- | --- | --- |
-| `recipeId` | uuid | |
-| `householdId` | uuid | |
-| `version` | integer | New per-recipe counter. Grows with every change. Not the existing `Recipe.Version`. |
-| `status` | string | `draft`, `published` or `hidden` |
-| `name` | string | |
-| `servings` | integer or null | |
-| `tags` | string[] | |
-| `ingredients` | object[] | `position` (integer), `name` (string), `quantity` (number or null), `unit` (string or null, unit code), `remark` (string or null) |
+| Field | Type | In | Notes |
+| --- | --- | --- | --- |
+| `recipeId` | uuid | Both | |
+| `householdId` | uuid | Both | |
+| `version` | integer | Both | Per-recipe counter that grows with every change. Not `Recipe.Version`. |
+| `name` | string | Published | |
+| `servings` | integer or null | Published | |
+| `tags` | string[] | Published | |
+| `ingredients` | object[] | Published | `position` (integer), `name` (string), `quantity` (number or null), `unit` (string or null, unit code), `remark` (string or null) |
 
 No steps and no description. One recipe per message, never truncated.
 
 ### Consumer rule
 
-Ignore only a message whose `version` is **strictly lower** than the one applied. Applying
-the same version again is harmless, so a resend also repairs damaged data.
+Order is not guaranteed and each type has its own queue, so `recipe.hidden` may arrive
+before `recipe.published`. For each recipe, keep the highest `version` applied across both
+messages and ignore only a message **strictly lower**. Remember a hidden recipe even when
+it was never seen. Applying the same version again is harmless.
 
 ## Configuration shared by the API and the deployment
 
@@ -54,7 +65,7 @@ the same version again is harmless, so a resend also repairs damaged data.
 | `Messaging:Username` | `Messaging__Username` | `happymeal` |
 | `Messaging:Password` | `Messaging__Password` | `${RABBITMQ_PASSWORD}` |
 
-Without `Messaging:Host` the API starts and answers as usual, and recipe changes stay
+Without `Messaging:Host` the API starts and answers as usual, and publications and hidings stay
 pending in the outbox.
 
 The Compose service is named `rabbitmq`. Locally, ports 5672 and 15672 are published on
@@ -64,6 +75,7 @@ The Compose service is named `rabbitmq`. Locally, ports 5672 and 15672 are publi
 
 The API image accepts the argument `resend-recipes`
 (`dotnet Happymeal.API.dll resend-recipes`, or
-`docker compose ... run --rm --no-deps api resend-recipes`). It queues one outbox message
-per recipe, hidden ones included, and exits with code 0. It does not start the web server;
-the running API publishes the messages.
+`docker compose ... run --rm --no-deps api resend-recipes`). For every published recipe it
+queues one message: `recipe.published` when it is visible, `recipe.hidden` when it was
+hidden. Drafts are skipped. It exits with code 0 without starting the web server; the
+running API publishes the messages.

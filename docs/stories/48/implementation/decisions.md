@@ -38,6 +38,7 @@ the escalation policy. Add a row before acting on the decision.
 | 31 | 2026-12-07 | ICorrelationContext is read only, with a new id per scope that only the consumer replaces; the API accepts and returns no correlation header; one Information log line per published or processed message | No HTTP contract change | Honour an incoming header | Add it in CorrelationLogScopeMiddleware | Orchestrator |
 | 32 | 2026-12-07 | Console logging includes scopes in the API, so every log line also shows the request data | Needed to see the correlation id | Put the id only in the message text | Remove IncludeScopes from appsettings.json | Orchestrator |
 | 33 | 2026-12-07 | The messaging guide gives a read-only query that finds the correlation id of a recipe change | The API does not return the id | Explain only the log search | Remove the query from deploy/messaging.md | Orchestrator |
+| 34 | 2026-12-08 | `recipe.published` and `recipe.hidden` replace `recipe.changed`; drafts are never sent, and hiding a draft sends nothing; the resend covers published recipes only | A published recipe cannot be edited, and the menu planner only offers published recipes | One `recipe.changed` sent only when publishing and hiding | Revert the commit before any consumer exists | User |
 
 ## Deviations from the plan
 
@@ -48,4 +49,5 @@ as deviations appear.
 | Plan step | Planned | Done | Reason |
 | --- | --- | --- | --- |
 | 3 | When dispatching an event, read the current recipe state and publish it | The message is built when the change is saved, in its transaction | Owner's redesign during review of the pull request |
+| 3, 4 | Every creation, change, publication and deletion is sent as `recipe.changed`, drafts included; the resend covers every recipe | Only `recipe.published` and `recipe.hidden` (of a published recipe) are sent; the resend covers published recipes | A published recipe cannot be edited and the menu planner only offers published ones; agreed with the owner |
 | 2, 3 | The library covers publishing, consuming and the inbox; the outbox stays in the recipe book | The outbox and its dispatcher are part of the library | Owner's redesign during review of the pull request |
