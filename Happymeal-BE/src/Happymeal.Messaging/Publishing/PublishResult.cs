@@ -1,4 +1,4 @@
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Publishing;
 
 public enum PublishStatus
 {

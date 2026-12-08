@@ -1,4 +1,5 @@
-using Happymeal.Messaging;
+using Happymeal.Messaging.Inbox;
+using Happymeal.Messaging.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Testcontainers.PostgreSql;
 

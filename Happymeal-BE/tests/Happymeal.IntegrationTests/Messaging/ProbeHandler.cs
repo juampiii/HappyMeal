@@ -1,7 +1,7 @@
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using Happymeal.Common.IntegrationEvents;
-using Happymeal.Messaging;
+using Happymeal.Messaging.Consuming;
 
 namespace Happymeal.IntegrationTests.Messaging;
 

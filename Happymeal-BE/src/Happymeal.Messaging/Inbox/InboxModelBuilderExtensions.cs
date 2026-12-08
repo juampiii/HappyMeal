@@ -1,6 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Inbox;
 
 public static class InboxModelBuilderExtensions
 {

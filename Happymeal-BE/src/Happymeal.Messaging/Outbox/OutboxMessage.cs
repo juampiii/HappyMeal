@@ -1,4 +1,4 @@
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Outbox;
 
 /// <summary>
 /// An integration event waiting to be published, or the record of what happened to it. The id is the id of

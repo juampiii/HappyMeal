@@ -1,9 +1,11 @@
 using System.Text.Json;
 using Happymeal.Common.IntegrationEvents;
+using Happymeal.Messaging.Configuration;
+using Happymeal.Messaging.RabbitMq;
 using Microsoft.Extensions.Options;
 using RabbitMQ.Client;
 
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Publishing;
 
 /// <summary>
 /// Connects on the first publish and drops the connection after any failure, so the next publish connects

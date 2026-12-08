@@ -1,10 +1,11 @@
 using System.Text.Json;
 using Happymeal.Common.IntegrationEvents;
+using Happymeal.Messaging.Correlation;
 using Microsoft.EntityFrameworkCore;
 
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Outbox;
 
-internal sealed class Outbox<TDbContext>(
+internal sealed class EfOutbox<TDbContext>(
     TDbContext context,
     ICorrelationContext correlationContext) : IOutbox<TDbContext>
     where TDbContext : DbContext

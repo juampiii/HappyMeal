@@ -1,7 +1,8 @@
 using System.Data;
 using Happymeal.Domain;
 using Happymeal.Infrastructure.Database;
-using Happymeal.Messaging;
+using Happymeal.Messaging.Correlation;
+using Happymeal.Messaging.Outbox;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 

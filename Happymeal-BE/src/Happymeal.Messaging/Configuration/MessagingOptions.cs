@@ -1,4 +1,4 @@
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Configuration;
 
 public sealed class MessagingOptions
 {

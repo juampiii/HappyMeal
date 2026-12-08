@@ -1,6 +1,6 @@
 using Happymeal.Common.IntegrationEvents;
 
-namespace Happymeal.Messaging;
+namespace Happymeal.Messaging.Publishing;
 
 public interface IMessagePublisher
 {
