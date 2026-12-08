@@ -5,6 +5,11 @@ on:
     branches: [develop, feature/34-manage-recipes]
   push:
     branches: [develop]
+    # Documentation alone builds no images and deploys nothing. Pull requests are not
+    # filtered, because `develop` requires their `test` check.
+    paths-ignore:
+      - 'docs/**'
+      - '**/*.md'
   workflow_dispatch:
     inputs:
       deploy:
