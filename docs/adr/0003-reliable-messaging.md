@@ -1,7 +1,7 @@
 # ADR 0003 · Reliable messaging over RabbitMQ
 
 - **Date:** 2026-12-07
-- **Status:** Accepted. Implemented in the repository; not yet verified in `testing`.
+- **Status:** Accepted. Deployed to `testing` and verified on 2026-12-08.
 - **Story:** [48](../stories/48/README.md)
 - **Operating guide (Spanish):** [Happymeal-BE/deploy/messaging.md](../../Happymeal-BE/deploy/messaging.md)
 

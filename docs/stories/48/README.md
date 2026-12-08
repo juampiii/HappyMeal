@@ -5,8 +5,8 @@
 **Story:** [Azure DevOps #48](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/48) · refined story: [story.en.md](story.en.md)
 **Plan date:** 2026-12-07
 **Plan status:** Agreed (2026-12-07)
-**Story status:** Not started
-**Last review:** 2026-12-07
+**Story status:** Closed (2026-12-08); server checks left are listed in section 6
+**Last review:** 2026-12-08
 **Origin:** Plan made before the work
 
 ## 1. Objective
@@ -248,11 +248,81 @@ Guide in `Happymeal-BE/deploy/`, ADR in `docs/adr/` and updated roadmap.
 
 ## 6. Story closing
 
-To be completed at the end. The original plan stays in the sections above.
+### Final result
+
+Delivered and deployed to the homelab on **2026-12-08** (merge `88904e4`, one deployment
+attempt). RabbitMQ runs next to the recipe book, which sends `recipe.published` and
+`recipe.hidden`. No consumer is deployed yet. Pull requests:
+[#69](https://github.com/juampiii/HappyMeal/pull/69),
+[#70](https://github.com/juampiii/HappyMeal/pull/70),
+[#71](https://github.com/juampiii/HappyMeal/pull/71) and
+[#72](https://github.com/juampiii/HappyMeal/pull/72).
+
+### Changes from the plan
+
+| Step | Planned | Done | Reason |
+| --- | --- | --- | --- |
+| 3, 4 | Send every creation, change, publication and deletion as one recipe message, drafts included; resend every recipe | `recipe.published` on publication and `recipe.hidden` when a published recipe is hidden; drafts send nothing; the resend covers published recipes | A published recipe cannot be edited and the menu planner only offers published ones. This also narrows the story criterion about receiving every creation and change |
+| 3 | Read the current recipe when the event is dispatched | The message is built when the change is saved, in its transaction | The outbox is for what leaves the service, as it was at the time |
+| 3 | Domain events go through the outbox | Domain events are handled inside the transaction of the change; only integration events use the outbox | Same reason |
+| 2, 3 | The outbox stays in the recipe book | The outbox and its dispatcher are part of `Happymeal.Messaging` | Every service gets the failure behaviour without building it again |
+| 2 | No limit on how long a consumer works on a message | Each attempt has a limit, 30 s by default | A stuck handler must not hold its queue |
+| 2 | One correlation header | The id follows one action across services and appears in the logs | Tracing |
+
+### Validation
+
+Verified:
+
+- On the last code head: Release build with code style without errors, 231 unit and 174
+  integration tests. CI ran on the final pull request branch and the `develop` deployment
+  run succeeded.
+- Deployment tests (`test-deploy.sh`, `test-install.sh`) in disposable containers.
+- Locally, with the Docker images: drafts sent nothing, publishing and hiding sent their
+  messages, and the resend sent one of each.
+- After the deployment: the web answers `200`, `/api/recipes` answers `401`, and ports
+  5672 and 15672 do not answer on the server address or the public name, checked from the
+  home network.
+
+Reported by the owner (2026-12-08): the `rabbitmq` container is healthy; publishing and
+hiding a test recipe left both outbox rows processed without error; the panel opens
+through the SSH tunnel and `happymeal.events` received both messages.
+
+Not verified:
+
+- The ports from outside the home network.
+- Moving a message from a failed-message queue back to its queue on the server: no
+  consumer is deployed, so there is no such queue. Integration tests cover it.
+- That the recipes saved before the deployment are intact was not reported.
+- A large outbox backlog not holding back new messages (no automated test).
+
+### Pending work and limits
+
+- With [work item 38](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/38), the
+  first consumer: keep the highest `version` across both queues, remember a hidden recipe
+  never seen, run `resend-recipes` once its queues exist, and rehearse the failed-message
+  procedure on the server.
+- Old outbox and inbox rows are never purged.
+- Accepted limits: publication order is not preserved; a failing message holds its
+  consumer queue while it is retried; the time limit is cooperative; RabbitMQ is not
+  backed up.
+- Minor: the publisher does not report a serialization error or an over-long type as
+  permanent; disposing it may overlap a publish; if the dispatcher fails after publishing,
+  that error line lacks the correlation id.
 
 ## 7. Final technical reference
 
-Pending.
+| What | Where |
+| --- | --- |
+| Library | `Happymeal-BE/src/Happymeal.Messaging` |
+| Message contracts | `Happymeal-BE/src/Happymeal.Contracts`; [contract](implementation/contract.md) |
+| Publishing and resend | `Happymeal-BE/src/Happymeal.Infrastructure/IntegrationEvents` |
+| Tables | `Happymeal.OutboxMessages`; each consumer adds `InboxMessages` |
+| Settings | `Messaging:Host`, `Port`, `Username`, `Password`, `HandlerTimeout`, `RetryBaseDelay` |
+| Secret | `RABBITMQ_PASSWORD`: password of the broker user `happymeal` (`/etc/happymeal/runtime.env`, local `.env`) |
+| Deployment | [deploy guide](../../../Happymeal-BE/deploy/README.md) |
+| Operation | [messaging guide](../../../Happymeal-BE/deploy/messaging.md) (Spanish) |
+| Decision | [ADR 0003](../../adr/0003-reliable-messaging.md) |
+| Run records | [decisions](implementation/decisions.md), [operations](implementation/operations.md) |
 
 ## 8. Keywords
 

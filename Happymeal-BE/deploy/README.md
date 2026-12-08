@@ -80,10 +80,9 @@ ejecución programada. Instalación, fallos y restauración están en
 [backups.md](backups.md); las decisiones, en el
 [ADR 0001](../../docs/adr/0001-database-backups.md).
 
-**RabbitMQ (historia 48), pendiente en el servidor.** Antes de fusionar la historia en
-`develop` hay que añadir `RABBITMQ_PASSWORD` a `runtime.env` y reinstalar con `install.sh`.
-Ver [RabbitMQ](#rabbitmq). El panel, los mensajes fallidos, el outbox y el reenvío de
-recetas están en [messaging.md](messaging.md).
+**RabbitMQ (historia 48).** Desplegado el **8 de diciembre de 2026**; el panel abre por
+túnel SSH. Ver [RabbitMQ](#rabbitmq). El panel, los mensajes fallidos, el outbox y el
+reenvío de recetas están en [messaging.md](messaging.md).
 
 Las secciones siguientes explican cómo reproducir y mantener la instalación.
 
