@@ -14,6 +14,16 @@
     <Project Path="RecipeBook/tests/Integration/Happymeal.IntegrationTests.csproj" />
     <Project Path="RecipeBook/tests/Unit/Happymeal.UnitTests.csproj" />
   </Folder>
+  <Folder Name="/MenuPlanning/src/">
+    <Project Path="MenuPlanning/src/API/Happymeal.MenuPlanning.API.csproj" />
+    <Project Path="MenuPlanning/src/Application/Happymeal.MenuPlanning.Application.csproj" />
+    <Project Path="MenuPlanning/src/Domain/Happymeal.MenuPlanning.Domain.csproj" />
+    <Project Path="MenuPlanning/src/Infrastructure/Happymeal.MenuPlanning.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/MenuPlanning/tests/">
+    <Project Path="MenuPlanning/tests/Integration/Happymeal.MenuPlanning.IntegrationTests.csproj" />
+    <Project Path="MenuPlanning/tests/Unit/Happymeal.MenuPlanning.UnitTests.csproj" />
+  </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />
     <File Path="docker-compose.yml" />

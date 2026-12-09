@@ -1,6 +1,6 @@
 # Happymeal-BE
 
-.NET 10 backend with a pragmatic Clean Architecture. Solution: `Happymeal.slnx`. Shared projects are in `Shared/`; the recipe book service is in `RecipeBook/{src,tests}` with its `Dockerfile`.
+.NET 10 backend with a pragmatic Clean Architecture. Solution: `Happymeal.slnx`. Shared projects are in `Shared/`; the recipe book service is in `RecipeBook/{src,tests}` and the menu planning service in `MenuPlanning/{src,tests}` (assemblies `Happymeal.MenuPlanning.*`), each with its `Dockerfile`. `MenuPlanning` references `Shared` and never `RecipeBook`.
 
 ## Skills
 
@@ -16,9 +16,13 @@ docker compose up -d
 dotnet build Happymeal.slnx -c Release -p:EnforceCodeStyleInBuild=true
 dotnet test --project RecipeBook/tests/Unit
 dotnet test --project RecipeBook/tests/Integration
+dotnet test --project MenuPlanning/tests/Unit
+dotnet test --project MenuPlanning/tests/Integration
 dotnet run --project RecipeBook/src/API
+dotnet run --project MenuPlanning/src/API
 dotnet tool restore
 dotnet ef migrations add <Name> --project RecipeBook/src/Infrastructure --startup-project RecipeBook/src/Infrastructure --output-dir Database/Migrations
+dotnet ef migrations add <Name> --project MenuPlanning/src/Infrastructure --startup-project MenuPlanning/src/Infrastructure --output-dir Database/Migrations
 ```
 
 Integration tests need Docker and are slow. Run them only after asking.
