@@ -87,11 +87,21 @@ scaling ingredient quantities are out of scope.
 
 All the decisions above were agreed with the owner on 2026-12-09, one by one.
 
-### Pending doubts
+### Checks made while planning
 
-| Doubt | How it will be resolved | Step that depends on it |
-| --- | --- | --- |
-| How does session validation behave when the API address cannot be read at start? | Start the service without the API and check that it starts, answers its own health check and answers `401` until the API is back. | 3 |
+No doubt is left open. Two behaviors that the plan relies on were tried on 2026-12-09 with
+throwaway probes, outside the repository:
+
+- **Proxy without the menu service.** With Caddy 2.11.4, the version of the `web` image, and
+  the upstream `menuplanning` missing, Caddy starts, serves the application and `/healthz`
+  and answers `502` only on `/api/menus*`. The route `/api/menus*` is placed before
+  `/api/*`.
+- **Session validation without the API.** A service that validates sessions with the standard
+  `JwtBearer` and only the address of the API, with default settings, starts with the API down
+  and answers its own `/health` with `200`. While the API is down it answers `401` to
+  sessions, and answers `200` from the first request after the API is back, with no waiting.
+  Once it has read the keys, it keeps accepting valid sessions while the API is down. So the
+  service needs no special refresh settings. While the API is down nobody can sign in either.
 
 ## 4. Steps overview
 
@@ -225,8 +235,9 @@ works.
 - The deployment tests pass in the three cases above, and the web serves the recipe book with
   `menuplanning` stopped.
 - With Compose locally, `/health` of the service answers and its database has the migration.
-- The service starts without the API reachable (pending doubt above) and answers `401` to
-  requests with no valid session.
+- The service starts without the API reachable and answers its health check; it answers
+  `401` to requests with no valid session, and to valid ones only while it has not yet read
+  the keys. After the API is back, valid sessions are accepted at once.
 
 **If something fails**
 
