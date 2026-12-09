@@ -5,6 +5,7 @@ using Happymeal.Messaging.Configuration;
 using Happymeal.Messaging.Consuming;
 using Happymeal.Messaging.Outbox;
 using Happymeal.Messaging.Publishing;
+using Happymeal.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;

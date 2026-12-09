@@ -1,4 +1,5 @@
 using Happymeal.IntegrationTests.Infrastructure;
+using Happymeal.Testing;
 
 namespace Happymeal.IntegrationTests.Messaging;
 

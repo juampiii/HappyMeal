@@ -9,9 +9,13 @@ namespace Happymeal.MenuPlanning.IntegrationTests.Infrastructure;
 
 /// <summary>
 /// The service against a real database and a network that carries its requests to <see cref="FakeApi"/>. Each instance
-/// is a new host: it has read no key yet, as a service that has just started.
+/// is a new host: it has read no key yet, as a service that has just started. It consumes messages only when
+/// <c>messaging</c> holds the settings of a broker.
 /// </summary>
-internal sealed class MenuPlanningService(string connectionString, ApiNetwork network)
+internal sealed class MenuPlanningService(
+    string connectionString,
+    ApiNetwork network,
+    IReadOnlyDictionary<string, string?>? messaging = null)
     : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -19,6 +23,11 @@ internal sealed class MenuPlanningService(string connectionString, ApiNetwork ne
         builder.UseEnvironment("Testing");
         builder.UseSetting($"ConnectionStrings:{ServiceExtensions.ConnectionStringName}", connectionString);
         builder.UseSetting("Authentication:ApiAddress", ApiNetwork.ApiAddress.ToString());
+        foreach (var (key, value) in messaging ?? new Dictionary<string, string?>())
+        {
+            builder.UseSetting(key, value);
+        }
+
         builder.ConfigureServices(services =>
         {
             services.AddControllers().AddApplicationPart(typeof(SessionProbeController).Assembly);

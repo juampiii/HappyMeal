@@ -4,6 +4,7 @@ using Happymeal.Messaging.Configuration;
 using Happymeal.Messaging.Correlation;
 using Happymeal.Messaging.Outbox;
 using Happymeal.Messaging.RabbitMq;
+using Happymeal.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;

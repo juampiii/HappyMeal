@@ -7,7 +7,7 @@ using Microsoft.Extensions.DependencyInjection;
 using RabbitMQ.Client;
 using Testcontainers.RabbitMq;
 
-namespace Happymeal.IntegrationTests.Messaging;
+namespace Happymeal.Testing;
 
 public sealed class RabbitMqFixture : IAsyncLifetime
 {

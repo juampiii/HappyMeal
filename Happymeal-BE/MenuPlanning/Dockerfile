@@ -4,6 +4,8 @@ WORKDIR /src
 # Project files first, so the restore layer stays cached while the code changes
 COPY global.json ./
 COPY Shared/Common/Happymeal.Common.csproj Shared/Common/
+COPY Shared/Contracts/Happymeal.Contracts.csproj Shared/Contracts/
+COPY Shared/Messaging/Happymeal.Messaging.csproj Shared/Messaging/
 COPY MenuPlanning/src/API/Happymeal.MenuPlanning.API.csproj MenuPlanning/src/API/
 COPY MenuPlanning/src/Application/Happymeal.MenuPlanning.Application.csproj MenuPlanning/src/Application/
 COPY MenuPlanning/src/Domain/Happymeal.MenuPlanning.Domain.csproj MenuPlanning/src/Domain/

@@ -1,6 +1,6 @@
 # Happymeal-BE
 
-.NET 10 backend with a pragmatic Clean Architecture. Solution: `Happymeal.slnx`. Shared projects are in `Shared/`; the recipe book service is in `RecipeBook/{src,tests}` and the menu planning service in `MenuPlanning/{src,tests}` (assemblies `Happymeal.MenuPlanning.*`), each with its `Dockerfile`. `MenuPlanning` references `Shared` and never `RecipeBook`.
+.NET 10 backend with a pragmatic Clean Architecture. Solution: `Happymeal.slnx`. Shared projects are in `Shared/` (`Common`, `Contracts`, `Messaging`, and `Testing`, the test support of both services' integration tests, such as the RabbitMQ container fixture); the recipe book service is in `RecipeBook/{src,tests}` and the menu planning service in `MenuPlanning/{src,tests}` (assemblies `Happymeal.MenuPlanning.*`), each with its `Dockerfile`. `MenuPlanning` references `Shared` and never `RecipeBook`.
 
 ## Skills
 
