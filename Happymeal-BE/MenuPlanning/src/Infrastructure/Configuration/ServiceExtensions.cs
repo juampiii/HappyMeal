@@ -35,6 +35,8 @@ public static class ServiceExtensions
 
             services.AddSingleton(TimeProvider.System);
             services.AddScoped<IRecipeRepository, RecipeRepository>();
+            services.AddScoped<IWeeklyMenuRepository, WeeklyMenuRepository>();
+            services.AddScoped<IUnitOfWork, UnitOfWork>();
 
             // Without Messaging:Host the service starts and answers as usual, and the messages wait in the broker.
             services

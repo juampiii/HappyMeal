@@ -10,6 +10,8 @@ public class MenuPlanningDbContext : DbContext
 
     public DbSet<Recipe> Recipes { get; set; } = null!;
 
+    public DbSet<WeeklyMenu> WeeklyMenus { get; set; } = null!;
+
     public MenuPlanningDbContext(DbContextOptions<MenuPlanningDbContext> options) : base(options)
     {
     }

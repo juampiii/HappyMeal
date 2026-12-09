@@ -23,6 +23,55 @@ namespace Happymeal.MenuPlanning.Infrastructure.Database.Migrations
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
 
+            modelBuilder.Entity("Happymeal.MenuPlanning.Domain.Meal", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Day")
+                        .HasColumnType("integer");
+
+                    b.Property<string>("MealType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
+                    b.Property<Guid>("WeeklyMenuId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("WeeklyMenuId", "Day", "MealType")
+                        .IsUnique();
+
+                    b.ToTable("Meals", "MenuPlanning");
+                });
+
+            modelBuilder.Entity("Happymeal.MenuPlanning.Domain.PlannedRecipe", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MealId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Position")
+                        .HasColumnType("integer");
+
+                    b.Property<Guid>("RecipeId")
+                        .HasColumnType("uuid");
+
+                    b.Property<int>("Servings")
+                        .HasColumnType("integer");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("MealId", "RecipeId")
+                        .IsUnique();
+
+                    b.ToTable("PlannedRecipes", "MenuPlanning");
+                });
+
             modelBuilder.Entity("Happymeal.MenuPlanning.Domain.Recipe", b =>
                 {
                     b.Property<Guid>("Id")
@@ -58,6 +107,25 @@ namespace Happymeal.MenuPlanning.Infrastructure.Database.Migrations
                     b.ToTable("Recipes", "MenuPlanning");
                 });
 
+            modelBuilder.Entity("Happymeal.MenuPlanning.Domain.WeeklyMenu", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("HouseholdId")
+                        .HasColumnType("uuid");
+
+                    b.Property<DateOnly>("WeekStart")
+                        .HasColumnType("date");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("HouseholdId", "WeekStart")
+                        .IsUnique();
+
+                    b.ToTable("WeeklyMenus", "MenuPlanning");
+                });
+
             modelBuilder.Entity("Happymeal.Messaging.Inbox.InboxMessage", b =>
                 {
                     b.Property<Guid>("MessageId")
@@ -73,6 +141,34 @@ namespace Happymeal.MenuPlanning.Infrastructure.Database.Migrations
                     b.HasKey("MessageId", "Queue");
 
                     b.ToTable("InboxMessages", "MenuPlanning");
+                });
+
+            modelBuilder.Entity("Happymeal.MenuPlanning.Domain.Meal", b =>
+                {
+                    b.HasOne("Happymeal.MenuPlanning.Domain.WeeklyMenu", null)
+                        .WithMany("Meals")
+                        .HasForeignKey("WeeklyMenuId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Happymeal.MenuPlanning.Domain.PlannedRecipe", b =>
+                {
+                    b.HasOne("Happymeal.MenuPlanning.Domain.Meal", null)
+                        .WithMany("PlannedRecipes")
+                        .HasForeignKey("MealId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Happymeal.MenuPlanning.Domain.Meal", b =>
+                {
+                    b.Navigation("PlannedRecipes");
+                });
+
+            modelBuilder.Entity("Happymeal.MenuPlanning.Domain.WeeklyMenu", b =>
+                {
+                    b.Navigation("Meals");
                 });
 #pragma warning restore 612, 618
         }
