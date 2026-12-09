@@ -865,7 +865,10 @@ anterior: descargarlos con el [método B](#b-descargar-desde-la-web-de-drive).
 
 ## Añadir una base de datos
 
-La historia que cree una base con datos del hogar debe incluirla. Solo sirve para
+La historia que cree una base con datos del hogar debe incluirla. La lista instalada
+contiene `happymeal` y, desde la historia 38, `menuplanning` (`menuplanning
+happymeal-postgres menuplanning menuplanning`), que el despliegue crea si falta; en un
+servidor ya instalado la línea se añade a mano, porque el instalador no sustituye la lista. Solo sirve para
 PostgreSQL en un contenedor Docker del servidor, con `pg_isready`, `pg_dump` y
 `pg_restore` dentro y un usuario que pueda conectar desde dentro sin contraseña.
 

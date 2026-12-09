@@ -18,12 +18,17 @@ docker compose version
 # assignment wins, as in Compose. The value is never printed.
 env_file=/etc/happymeal/runtime.env
 [[ -e $env_file ]] || env_file=/home/juampi/happymeal/.env
-rabbitmq_password=$(sed -n 's/^RABBITMQ_PASSWORD=//p' "$env_file" | tail -n 1)
-[[ $rabbitmq_password =~ [^[:space:]\"\'] ]] || {
-  echo "Add a non-empty RABBITMQ_PASSWORD=... line to $env_file and run install.sh again. Nothing was installed or replaced." >&2
-  exit 1
+require_password() {
+  local value
+  value=$(sed -n "s/^$1=//p" "$env_file" | tail -n 1)
+  [[ $value =~ [^[:space:]\"\'] ]] || {
+    echo "Add a non-empty $1=... line to $env_file and run install.sh again. Nothing was installed or replaced." >&2
+    exit 1
+  }
 }
-unset rabbitmq_password
+require_password RABBITMQ_PASSWORD
+# The menu service: its database user's password, used by the deployment to create the user and database.
+require_password MENUPLANNING_DB_PASSWORD
 # Match blocks in this drop-in are limited to the deployment account.
 temporary=$(mktemp -d)
 ssh_config=/etc/ssh/sshd_config.d/00-happymeal-deploy.conf

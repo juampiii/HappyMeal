@@ -20,6 +20,9 @@ ocultar un borrador y repetir una publicación u ocultación no envían nada.
    alta aplicada de los dos mensajes e ignora solo uno estrictamente inferior.
 3. Cada servicio consumidor tiene una cola por mensaje, `<servicio>.recipe-published` y
    `<servicio>.recipe-hidden`, cada una con su cola de fallidos, terminada en `.failed`.
+   El consumidor de las recetas es el servicio `menuplanning`, opcional en el despliegue
+   (ver [README](README.md#servicio-de-menús-menuplanning)): sin él las recetas se publican
+   igual y sus colas, que nacen en su primer arranque, simplemente no existen aún.
 
 Una cola existe desde la primera vez que arranca su consumidor. **Lo publicado antes se
 descarta**, y la fila del outbox figura como enviada: para eso está
