@@ -1,0 +1,11 @@
+{
+  "checks": [
+    { "path": "/api/menus/recipes", "status": 401 }
+  ],
+  "manual": [
+    "On the server, the menuplanning container is running and healthy.",
+    "After resend-recipes, GET /api/menus/recipes lists the published recipes of the household.",
+    "Two members sign in on a phone and see the same weekly menu; a change by one appears for the other.",
+    "Following the messaging guide, move a test message from a menuplanning failed-message queue back to its queue."
+  ]
+}
