@@ -10,6 +10,7 @@ using Microsoft.IdentityModel.JsonWebTokens;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Security.Claims;
 using System.Text.Json;
 
 namespace Happymeal.IntegrationTests.Auth;
@@ -124,7 +125,7 @@ public class AuthEndpointsTests(HappymealApiFactory factory) : TestBase(factory)
         newRefresh.StatusCode.Should().Be(HttpStatusCode.OK);
     }
 
-    private async Task AssertSessionTokenAsync(SessionDto session)
+    private async Task AssertSessionTokenAsync(SessionDto session, int expectedHouseholdSize = 1)
     {
         var member = await QueryAsync(db => db.HouseholdMembers.SingleAsync(CancellationToken));
         var signingKey = Factory.Services.GetRequiredService<JwtSigningKey>();
@@ -134,6 +135,40 @@ public class AuthEndpointsTests(HappymealApiFactory factory) : TestBase(factory)
         jwt.GetClaim("sub").Value.Should().Be(member.Id.ToString());
         jwt.GetClaim("email").Value.Should().Be(member.Email);
         jwt.GetClaim("household_id").Value.Should().Be(Domain.Household.DefaultId.ToString());
+        jwt.GetPayloadValue<int>("household_size").Should().Be(expectedHouseholdSize);
+        jwt.GetClaim("household_size").ValueType.Should().Be(ClaimValueTypes.Integer32);
+    }
+
+    [Fact]
+    public async Task ExchangeGoogleTokenAsync_WhenHouseholdHasSeveralMembers_ShouldPutTheirCountInTheToken()
+    {
+        // Arrange
+        await SeedMemberAsync("ben@example.com");
+        await SeedMemberAsync("cleo@example.com");
+
+        // Act
+        var session = await SignInAsync();
+
+        // Assert
+        var jwt = new JsonWebToken(session.AccessToken);
+        jwt.GetPayloadValue<int>("household_size").Should().Be(3);
+        jwt.GetClaim("household_size").ValueType.Should().Be(ClaimValueTypes.Integer32);
+    }
+
+    [Fact]
+    public async Task RefreshAsync_WhenHouseholdHasSeveralMembers_ShouldPutTheirCountInTheToken()
+    {
+        // Arrange
+        var session = await SignInAsync();
+        await SeedMemberAsync("ben@example.com");
+
+        // Act
+        var refresh = await Client.PostAsJsonAsync(RefreshRoute, new RefreshSessionRequestDto(session.RefreshToken), CancellationToken);
+
+        // Assert
+        refresh.StatusCode.Should().Be(HttpStatusCode.OK);
+        var renewed = (await refresh.Content.ReadFromJsonAsync<SessionDto>(CancellationToken))!;
+        new JsonWebToken(renewed.AccessToken).GetPayloadValue<int>("household_size").Should().Be(2);
     }
 
     [Fact]

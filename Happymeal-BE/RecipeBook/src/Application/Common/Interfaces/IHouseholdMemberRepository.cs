@@ -12,4 +12,7 @@ public interface IHouseholdMemberRepository
 
     /// <summary>Finds the member with this id, or null when there is none.</summary>
     Task<HouseholdMember?> GetByIdAsync(Guid id, CancellationToken cancellationToken = default);
+
+    /// <summary>Counts the members of a household.</summary>
+    Task<int> CountByHouseholdAsync(Guid householdId, CancellationToken cancellationToken = default);
 }

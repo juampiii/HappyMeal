@@ -58,7 +58,7 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
     public string CreateAccessToken(string email, Guid? memberId = null)
     {
         var issuer = Services.GetRequiredService<IAccessTokenIssuer>();
-        return issuer.Issue(memberId ?? Guid.CreateVersion7(), email, Domain.Household.DefaultId).Value;
+        return issuer.Issue(memberId ?? Guid.CreateVersion7(), email, Domain.Household.DefaultId, 1).Value;
     }
 
     public async Task ResetDatabaseAsync()
