@@ -565,3 +565,17 @@ app-field-error:empty {
     flex-grow: 1;
   }
 }
+header nav {
+  display: flex;
+  gap: 16px;
+}
+header nav a {
+  text-decoration: none;
+  padding: 4px 2px;
+  border-bottom: 2px solid transparent;
+}
+header nav a.active {
+  color: var(--green);
+  font-weight: 700;
+  border-bottom-color: var(--green);
+}

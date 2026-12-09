@@ -36,7 +36,7 @@ fail() { echo "FAIL: $*" >&2; exit 1; }
 # fetch <container> <path>: sets STATUS, HEADERS and BODY (wget runs inside the container).
 fetch() {
   local out
-  out=$(docker exec "$1" sh -c "wget -q -S -O /tmp/body 'http://127.0.0.1:80$2' 2>/tmp/headers; cat /tmp/headers; echo '--BODY--'; cat /tmp/body") || true
+  out=$(docker exec "$1" sh -c "rm -f /tmp/body; wget -q -S -O /tmp/body 'http://127.0.0.1:80$2' 2>/tmp/headers; cat /tmp/headers; echo '--BODY--'; cat /tmp/body") || true
   HEADERS="${out%%--BODY--*}"
   BODY="${out#*--BODY--}"
   STATUS=$(printf '%s\n' "$HEADERS" | sed -n 's/^ *HTTP\/[0-9.]* \([0-9]*\).*/\1/p' | tail -n 1)
@@ -80,6 +80,18 @@ expect_page /recipes/abc
 fetch "$web" /api/recipes
 [ "$STATUS" = "200" ] || fail "/api/recipes returned status '${STATUS:-none}', expected 200"
 case "$BODY" in *STUB-API-RECIPES*) echo "ok: /api/recipes reaches the API";; *) fail "/api/recipes did not return the stub API body";; esac
+
+# No container answers to the name menuplanning here: the service is optional, so Caddy must
+# have started anyway and answer 502 only on its paths.
+for path in /api/menus /api/menus/recipes; do
+  fetch "$web" "$path"
+  [ "$STATUS" = "502" ] || fail "$path returned status '${STATUS:-none}', expected 502 with menuplanning missing"
+  case "$BODY" in *STUB-API-RECIPES*) fail "$path reached the API; it must go to menuplanning";; esac
+  echo "ok: $path answers 502 with menuplanning missing"
+done
+fetch "$web" /healthz
+[ "$STATUS" = "200" ] || fail "/healthz returned status '${STATUS:-none}' with menuplanning missing, expected 200"
+echo "ok: /healthz answers with menuplanning missing"
 
 fetch "$web" /health
 case "$BODY" in *STUB-API-HEALTH*) fail "/health reached the API health endpoint; it must not be proxied";; esac

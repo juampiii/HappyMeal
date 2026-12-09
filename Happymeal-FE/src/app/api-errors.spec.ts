@@ -138,3 +138,57 @@ describe('Localized API errors', () => {
     expect(errors.message(failure(401, 'auth.unauthenticated'))).toContain('Sign in');
   });
 });
+
+describe('Menu API codes', () => {
+  beforeEach(() => localStorage.clear());
+  afterEach(() => localStorage.clear());
+  const cases: [number, string, string, string][] = [
+    [
+      409,
+      'menu.weekReadOnly',
+      'Esta semana ya ha pasado y no se puede modificar.',
+      'This week has passed and cannot be changed.',
+    ],
+    [
+      409,
+      'menu.recipeAlreadyInMeal',
+      'Esa receta ya está en esta comida.',
+      'That recipe is already in this meal.',
+    ],
+    [
+      404,
+      'menu.recipeNotAvailable',
+      'Esa receta ya no está disponible para el menú.',
+      'That recipe is no longer available for the menu.',
+    ],
+    [
+      404,
+      'menu.plannedRecipeNotFound',
+      'Esa receta ya no está en esta comida.',
+      'That recipe is no longer in this meal.',
+    ],
+  ];
+  for (const [status, code, es, en] of cases) {
+    it(`translates ${code} in both languages ignoring server prose`, () => {
+      const errors = TestBed.inject(ApiErrors);
+      const error = new HttpErrorResponse({ status, error: { code, detail: 'SERVER PROSE' } });
+      expect(errors.message(error)).toBe(es);
+      TestBed.inject(I18n).setLanguage('en');
+      expect(errors.message(error)).toBe(en);
+    });
+  }
+
+  it('translates the servings validation code from the code and field', () => {
+    const errors = TestBed.inject(ApiErrors);
+    const error = new HttpErrorResponse({
+      status: 400,
+      error: {
+        code: 'validation.failed',
+        validationErrors: { servings: [{ code: 'validation.positive', message: 'PROSE' }] },
+      },
+    });
+    expect(errors.message(error)).toBe('«Raciones» debe ser mayor que cero.');
+    TestBed.inject(I18n).setLanguage('en');
+    expect(errors.message(error)).toBe('Servings must be greater than zero.');
+  });
+});
