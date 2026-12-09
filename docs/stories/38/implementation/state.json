@@ -202,7 +202,7 @@
         "verdict": "pass",
         "report": "round 1 fail (major: operations.md incomplete, fixed by the orchestrator in 9a9c0fa; messaging.md stale, fixed in e6032e3); second pass pass at e6032e3; open minor: CI does not run on pull requests into the story branch"
       },
-      "pr": null,
+      "pr": "https://github.com/juampiii/HappyMeal/pull/78",
       "fix_rounds_full": 1
     },
     {
@@ -344,7 +344,7 @@
         "verdict": "pass",
         "report": "round 1 fail (2 major accessibility: focus, servings error association; fixed in 4da5e74); second pass pass; open minor: a servings field error would not show in the replace and remove panels (no known path)"
       },
-      "pr": null,
+      "pr": "https://github.com/juampiii/HappyMeal/pull/79",
       "fix_rounds_full": 1
     }
   ],
@@ -465,6 +465,6 @@
     "docs": null,
     "clean": null
   },
-  "phase": "integrate",
+  "phase": "deliver",
   "updated": "2026-12-09"
 }
