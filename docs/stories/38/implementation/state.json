@@ -169,13 +169,14 @@
             "Migration applies on top of the empty first one",
             "Domain unit tests for the invariants"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "496532b",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "minors: undefined DayOfWeek/MealType values pass the domain guards; be5b must validate inputs and map DbUpdateException from the unique indexes"
+          },
+          "base_sha": "7c6adf1"
         },
         {
           "id": "be5b",
