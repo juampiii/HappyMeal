@@ -72,7 +72,7 @@ $env:Household__Members__1 = 'second.member@example.com'
 $env:Messaging__Host = 'localhost'
 $env:Messaging__Username = 'happymeal'
 $env:Messaging__Password = Read-Host 'RABBITMQ_PASSWORD from .env'
-dotnet run --project src/Happymeal.API
+dotnet run --project RecipeBook/src/API
 ```
 
 In Bash use `export Authentication__Jwt__PrivateKey=...` and the same names. The project has no user-secrets store; use environment variables as shown.
@@ -142,8 +142,8 @@ to RabbitMQ by a background dispatcher. See [ADR 0003](../docs/adr/0003-reliable
 ## Tests
 
 ```bash
-dotnet test --project tests/Happymeal.UnitTests
-dotnet test --project tests/Happymeal.IntegrationTests
+dotnet test --project RecipeBook/tests/Unit
+dotnet test --project RecipeBook/tests/Integration
 ```
 
 Integration tests start PostgreSQL and RabbitMQ containers, so Docker must be running.

@@ -20,8 +20,8 @@
     <PackageReference Include="xunit.v3" Version="4.0.2" />
   </ItemGroup>
   <ItemGroup>
-    <ProjectReference Include="..\..\src\Happymeal.API\Happymeal.API.csproj" />
-    <ProjectReference Include="..\..\src\Happymeal.Messaging\Happymeal.Messaging.csproj" />
+    <ProjectReference Include="..\..\src\API\Happymeal.API.csproj" />
+    <ProjectReference Include="..\..\..\Shared\Messaging\Happymeal.Messaging.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

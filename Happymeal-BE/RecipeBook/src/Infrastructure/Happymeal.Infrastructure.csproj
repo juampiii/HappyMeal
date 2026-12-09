@@ -23,11 +23,11 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Happymeal.Application\Happymeal.Application.csproj" />
-    <ProjectReference Include="..\Happymeal.Common\Happymeal.Common.csproj" />
-    <ProjectReference Include="..\Happymeal.Contracts\Happymeal.Contracts.csproj" />
-    <ProjectReference Include="..\Happymeal.Domain\Happymeal.Domain.csproj" />
-    <ProjectReference Include="..\Happymeal.Messaging\Happymeal.Messaging.csproj" />
+    <ProjectReference Include="..\Application\Happymeal.Application.csproj" />
+    <ProjectReference Include="..\..\..\Shared\Common\Happymeal.Common.csproj" />
+    <ProjectReference Include="..\..\..\Shared\Contracts\Happymeal.Contracts.csproj" />
+    <ProjectReference Include="..\Domain\Happymeal.Domain.csproj" />
+    <ProjectReference Include="..\..\..\Shared\Messaging\Happymeal.Messaging.csproj" />
   </ItemGroup>
 
   <ItemGroup>
