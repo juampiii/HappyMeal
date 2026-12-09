@@ -256,7 +256,8 @@ el acceso del administrador.
 Si falla una comprobación, revisar el error antes de continuar. La instalación
 puede haber copiado algunos archivos antes del fallo. El instalador se puede
 repetir y conserva un `runtime.env` ya instalado. Si `runtime.env` (o, en la primera
-instalación, el `.env` del que se copia) no tiene un `RABBITMQ_PASSWORD` no vacío, se
+instalación, el `.env` del que se copia) no tiene un `RABBITMQ_PASSWORD` no vacío o no tiene un `MENUPLANNING_DB_PASSWORD` válido
+(no vacío, solo con `A-Za-z0-9._~+/=-`), se
 detiene antes de escribir nada y lo indica. Si cambia la contraseña de la
 aplicación, actualizar ese archivo como administrador. No copiar su contenido
 ni el de una clave privada al chat o al repositorio.
@@ -370,6 +371,7 @@ Actions. No hace falta tocar la base de datos si la migración ya se aplicó.
 | `JWT_PRIVATE_KEY` | (Desde la historia 45; sustituye a `JWT_SIGNING_KEY`.) Clave privada EC P-256 con la que la API firma sus tokens: PKCS#8 DER, base64, una línea. Generar una con el comando de [Clave de firma de las sesiones](#clave-de-firma-de-las-sesiones). Cambiarla **no** cierra las sesiones: la web las renueva con el token de renovación, que no depende de la clave. |
 | `GOOGLE_CLIENT_ID` | Client id OAuth de la aplicación web de Google (Google Cloud Console > Credenciales). Los tokens de Google deben haberse emitido para él. |
 | `HOUSEHOLD_MEMBER_1`, `HOUSEHOLD_MEMBER_2` | Correos de Google de los dos miembros del hogar con acceso. Se sincronizan al arrancar. |
+| `MENUPLANNING_DB_PASSWORD` | (Historia 38.) Contraseña del usuario `menuplanning`, propietario de la base `menuplanning`. Solo admite `A-Za-z0-9._~+/=-`. `install.sh` la exige y el despliegue la aplica al usuario en cada ejecución. Ver [Antes de fusionar la historia 38](#antes-de-fusionar-la-historia-38). |
 | `RABBITMQ_PASSWORD` | (Historia 48.) Contraseña del usuario `happymeal` de RabbitMQ, que usan la API y el panel. `install.sh` la exige. Ver [Antes de fusionar la historia 48](#antes-de-fusionar-la-historia-48). |
 | `WEB_HOST` | (Historia 42, contenedor web.) Nombre público del sitio, por ejemplo `<dominio>`, sin `https://` ni puerto. Un nombre real activa el HTTPS automático de Caddy. No dejarlo vacío en el servidor: vacío solo sirve para pruebas y arranca HTTP en el puerto 80. El contenedor web reutiliza `GOOGLE_CLIENT_ID` y la API ya lo exige. |
 
@@ -1105,6 +1107,10 @@ basta para cambiarla). La contraseña llega a `psql` por la entrada estándar, n
 argumento, y solo admite letras, dígitos y `. _ ~ + / = -`. La migración se guarda en
 `/var/lib/happymeal-deploy/state/menuplanning-migration.log`, legible solo por `root`.
 
+Ajuste opcional de `menuplanning`: `MenuPlanning__TimeZone` (por defecto `Europe/Madrid`; un
+identificador desconocido detiene el servicio). No está en `compose.testing.yml`: solo se
+cambiaría con una revisión del Compose.
+
 ### Antes de fusionar la historia 38
 
 Hacer estos pasos **antes de fusionar en `develop`**. Sin reinstalar, el despliegue sigue con el
@@ -1115,10 +1121,21 @@ script y el Compose anteriores y no arranca el servicio.
    mientras falte.
 2. Ejecutar `sudo bash deploy/install.sh` desde la rama de la historia: instala el Compose y
    `happymeal-deploy` nuevos.
-3. Añadir a `/etc/happymeal/backup/databases.conf` la línea
+3. Tras la primera ejecución de publicación en `develop` (que fallará en `deploy` si los
+   paquetes siguen privados), en GitHub > perfil > Packages cambiar a **Public** los dos
+   paquetes nuevos, `happymeal-menuplanning` y `happymeal-menuplanning-migrate` (los paquetes
+   nuevos de GHCR son privados por defecto; ver
+   [la nota de los paquetes](#2-configurar-github-y-publicar-las-primeras-imágenes)), comprobar
+   la descarga anónima con
+   `docker manifest inspect ghcr.io/juampiii/happymeal-menuplanning:sha-<sha>` (y lo mismo
+   con `-migrate`) y volver a ejecutar el despliegue (**Re-run all jobs**).
+4. Después del **primer despliegue correcto** de `menuplanning` (antes no existe la base),
+   añadir a `/etc/happymeal/backup/databases.conf` la línea
    `menuplanning happymeal-postgres menuplanning menuplanning`: `backup/install.sh` no sustituye
-   la lista ya instalada. Ver [backups.md](backups.md#añadir-una-base-de-datos).
-4. Después del primer arranque, el propietario reenvía las recetas ya publicadas (ver
+   la lista ya instalada. Si se añade antes, la copia programada espera hasta 5 minutos a la
+   base, termina fallida y envía el aviso de fallo. Ver
+   [backups.md](backups.md#añadir-una-base-de-datos).
+5. Después del primer arranque, el propietario reenvía las recetas ya publicadas (ver
    [messaging.md](messaging.md#reenviar-las-recetas)) para que el servicio las reciba.
 
 ### Comprobar el servicio de menús

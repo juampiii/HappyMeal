@@ -29,6 +29,18 @@ require_password() {
 require_password RABBITMQ_PASSWORD
 # The menu service: its database user's password, used by the deployment to create the user and database.
 require_password MENUPLANNING_DB_PASSWORD
+# happymeal-deploy accepts only these characters (after one pair of quotes, as Compose does): refuse the same
+# values here, before anything is installed. The value is never printed.
+menuplanning_password=$(sed -n 's/^MENUPLANNING_DB_PASSWORD=//p' "$env_file" | tail -n 1)
+double='^"(.*)"$' single="^'(.*)'\$"
+if [[ $menuplanning_password =~ $double || $menuplanning_password =~ $single ]]; then
+  menuplanning_password=${BASH_REMATCH[1]}
+fi
+[[ $menuplanning_password =~ ^[A-Za-z0-9._~+/=-]+$ ]] || {
+  echo "MENUPLANNING_DB_PASSWORD in $env_file must use only letters, digits and . _ ~ + / = - Nothing was installed or replaced." >&2
+  exit 1
+}
+unset menuplanning_password double single
 # Match blocks in this drop-in are limited to the deployment account.
 temporary=$(mktemp -d)
 ssh_config=/etc/ssh/sshd_config.d/00-happymeal-deploy.conf

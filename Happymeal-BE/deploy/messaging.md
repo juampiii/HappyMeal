@@ -26,8 +26,9 @@ ocultar un borrador y repetir una publicación u ocultación no envían nada.
 
 Una cola existe desde la primera vez que arranca su consumidor. **Lo publicado antes se
 descarta**, y la fila del outbox figura como enviada: para eso está
-[el reenvío](#reenviar-las-recetas). La historia 48 no despliega ningún consumidor, así
-que en el servidor todavía no hay colas.
+[el reenvío](#reenviar-las-recetas). Las colas `menuplanning.recipe-published` y
+`menuplanning.recipe-hidden` (con sus colas `.failed`) nacen cuando `menuplanning` arranca por
+primera vez; después de ese primer arranque hay que ejecutar `resend-recipes`.
 
 ## Abrir el panel
 
@@ -271,8 +272,8 @@ lo ejecutó; su publicación sí queda en los de la API.
 
 ## Ensayo: mover un mensaje desde una cola de fallidos
 
-Todavía no hay consumidores, así que el ensayo usa dos colas de prueba creadas a mano. No
-se enlazan al exchange: no reciben mensajes de recetas reales.
+El ensayo usa dos colas de prueba creadas a mano para no tocar las colas reales de
+`menuplanning`. No se enlazan al exchange: no reciben mensajes de recetas reales.
 
 1. [Abrir el panel](#abrir-el-panel), pestaña **Queues and Streams**, y desplegar
    **Add a new queue**.
