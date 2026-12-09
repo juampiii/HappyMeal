@@ -26,6 +26,7 @@ container holds the database `happymeal`. See `Happymeal-BE/deploy/README.md`.
 | 9 | The database of `MenuPlanning` is added to the backup (`databases.conf`) | Homelab | Administrator | Before merge into `develop` | The next backup contains it |
 | 10 | Every local `Happymeal-BE/.env` needs `MENUPLANNING_DB_PASSWORD`, or `docker compose` fails | Developer machines | User | After pulling the change | `docker compose config --quiet` |
 | 11 | Sessions issued before the deployment lack the claim `household_size` for up to 15 minutes; `/api/menus*` answers `401` to them and the frontend refreshes and retries once | Users | User | After merge | A session from before the deployment still reaches the menu after one refresh |
+| 12 | `MenuPlanning` container settings: `ConnectionStrings__MenuPlanning` (database and user `menuplanning`, password from `MENUPLANNING_DB_PASSWORD`) and `Authentication__ApiAddress=http://api:8080`; the service refuses to start without a valid address. The user `menuplanning` must own its database | Homelab | CI (deployment), through the Compose file | On merge | `docker compose config` on the server shows both; the service starts |
 
 ## Impact on the current deployment
 
