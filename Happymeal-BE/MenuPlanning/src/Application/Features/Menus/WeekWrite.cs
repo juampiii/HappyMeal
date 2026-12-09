@@ -4,7 +4,7 @@ namespace Happymeal.MenuPlanning.Application.Features.Menus;
 
 internal static class WeekWrite
 {
-    private const int Attempts = 2;
+    private const int Attempts = 5;
 
     /// <summary>
     /// Runs a change that loads a week, applies the change and saves. When the save finds that another request wrote
