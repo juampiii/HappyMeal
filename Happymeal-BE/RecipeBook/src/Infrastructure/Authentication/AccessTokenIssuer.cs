@@ -6,11 +6,12 @@ using Microsoft.IdentityModel.Tokens;
 namespace Happymeal.Infrastructure.Authentication;
 
 /// <summary>
-/// Issues ES256 JWT access tokens with the claims <c>sub</c> (member id), <c>email</c> and <c>household_id</c>.
+/// Issues ES256 JWT access tokens with the claims <c>sub</c> (member id), <c>email</c> <c>household_id</c> and <c>household_size</c> (integer).
 /// </summary>
 internal sealed class AccessTokenIssuer : IAccessTokenIssuer
 {
     private const string HouseholdIdClaimName = "household_id";
+    private const string HouseholdSizeClaimName = "household_size";
 
     private readonly JwtOptions _options;
     private readonly TimeProvider _timeProvider;
@@ -30,7 +31,8 @@ internal sealed class AccessTokenIssuer : IAccessTokenIssuer
     public AccessToken Issue(
         Guid memberId,
         string email,
-        Guid householdId)
+        Guid householdId,
+        int householdSize)
     {
         var now = _timeProvider.GetUtcNow();
         var expiresAt = now.AddMinutes(_options.AccessTokenMinutes);
@@ -46,7 +48,8 @@ internal sealed class AccessTokenIssuer : IAccessTokenIssuer
             {
                 [JwtRegisteredClaimNames.Sub] = memberId.ToString(),
                 [JwtRegisteredClaimNames.Email] = email,
-                [HouseholdIdClaimName] = householdId.ToString()
+                [HouseholdIdClaimName] = householdId.ToString(),
+                [HouseholdSizeClaimName] = householdSize
             },
             SigningCredentials = _signingCredentials
         };

@@ -1,5 +1,6 @@
 using Happymeal.Infrastructure.Authentication;
 using Microsoft.Extensions.Options;
+using System.Security.Claims;
 using Microsoft.IdentityModel.JsonWebTokens;
 using Microsoft.IdentityModel.Tokens;
 
@@ -26,7 +27,7 @@ public class AccessTokenIssuerTests
         var sut = new AccessTokenIssuer(options, new FixedTimeProvider(Now), signingKey);
 
         // Act
-        var token = sut.Issue(memberId, "ana@example.com", householdId);
+        var token = sut.Issue(memberId, "ana@example.com", householdId, 3);
 
         // Assert
         token.ExpiresAt.Should().Be(Now.AddMinutes(15));
@@ -45,6 +46,8 @@ public class AccessTokenIssuerTests
         jwt.GetClaim("sub").Value.Should().Be(memberId.ToString());
         jwt.GetClaim("email").Value.Should().Be("ana@example.com");
         jwt.GetClaim("household_id").Value.Should().Be(householdId.ToString());
+        jwt.GetClaim("household_size").ValueType.Should().Be(ClaimValueTypes.Integer32);
+        jwt.GetPayloadValue<int>("household_size").Should().Be(3);
         jwt.IssuedAt.Should().Be(Now.UtcDateTime);
         jwt.ValidFrom.Should().Be(Now.UtcDateTime);
         jwt.ValidTo.Should().Be(Now.AddMinutes(15).UtcDateTime);

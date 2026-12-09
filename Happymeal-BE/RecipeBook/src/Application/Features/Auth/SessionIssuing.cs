@@ -9,16 +9,19 @@ internal static class SessionIssuing
     /// Creates a session for a member: an access token and a new refresh token whose hash is added to the
     /// repository. The caller saves the unit of work.
     /// </summary>
-    public static SessionDto Issue(
+    public static async Task<SessionDto> IssueAsync(
+        IHouseholdMemberRepository memberRepository,
         IUnitOfWork unitOfWork,
         IAccessTokenIssuer accessTokenIssuer,
         IRefreshTokenSettings refreshTokenSettings,
         TimeProvider timeProvider,
         HouseholdMember member,
-        string? displayName)
+        string? displayName,
+        CancellationToken cancellationToken)
     {
         var now = timeProvider.GetUtcNow();
-        var accessToken = accessTokenIssuer.Issue(member.Id, member.Email, member.HouseholdId);
+        var householdSize = await memberRepository.CountByHouseholdAsync(member.HouseholdId, cancellationToken);
+        var accessToken = accessTokenIssuer.Issue(member.Id, member.Email, member.HouseholdId, householdSize);
 
         var rawRefreshToken = RefreshTokenSecret.Generate();
         var refreshTokenExpiresAt = now.Add(refreshTokenSettings.Lifetime);

@@ -23,4 +23,9 @@ internal sealed class HouseholdMemberRepository(HappymealDbContext dbContext) : 
     {
         return dbContext.HouseholdMembers.FirstOrDefaultAsync(member => member.Id == id, cancellationToken);
     }
+
+    public Task<int> CountByHouseholdAsync(Guid householdId, CancellationToken cancellationToken = default)
+    {
+        return dbContext.HouseholdMembers.CountAsync(member => member.HouseholdId == householdId, cancellationToken);
+    }
 }

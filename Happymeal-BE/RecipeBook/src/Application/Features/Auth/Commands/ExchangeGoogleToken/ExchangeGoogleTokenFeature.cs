@@ -39,13 +39,15 @@ public static class ExchangeGoogleTokenFeature
                 return Error.Forbidden("The account is not a member of the household.", AuthErrorCodes.NotMember);
             }
 
-            var session = SessionIssuing.Issue(
+            var session = await SessionIssuing.IssueAsync(
+                memberRepository,
                 unitOfWork,
                 accessTokenIssuer,
                 refreshTokenSettings,
                 timeProvider,
                 member,
-                identity.Value.DisplayName);
+                identity.Value.DisplayName,
+                cancellationToken);
 
             var saved = await unitOfWork.TrySaveEntitiesAsync(cancellationToken);
             if (saved.IsFailure)

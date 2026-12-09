@@ -6,7 +6,8 @@ public interface IAccessTokenIssuer
     AccessToken Issue(
         Guid memberId,
         string email,
-        Guid householdId);
+        Guid householdId,
+        int householdSize);
 }
 
 /// <param name="Value">The signed token. Never log it.</param>

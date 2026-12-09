@@ -48,13 +48,15 @@ public static class RefreshSessionFeature
             }
 
             refreshToken.MarkUsed(now);
-            var session = SessionIssuing.Issue(
+            var session = await SessionIssuing.IssueAsync(
+                memberRepository,
                 unitOfWork,
                 accessTokenIssuer,
                 refreshTokenSettings,
                 timeProvider,
                 member,
-                refreshToken.DisplayName);
+                refreshToken.DisplayName,
+                cancellationToken);
 
             var saved = await unitOfWork.TrySaveEntitiesAsync(cancellationToken);
             if (saved.IsFailure)
