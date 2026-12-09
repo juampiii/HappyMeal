@@ -15,18 +15,19 @@ container holds the database `happymeal`. See `Happymeal-BE/deploy/README.md`.
 
 | # | Requirement | Applies to | Who | When | How to check |
 | --- | --- | --- | --- | --- | --- |
-| 1 | New secret `MENUPLANNING_DB_PASSWORD` (password of the database user of `MenuPlanning`) in `/etc/happymeal/runtime.env` | Homelab | Administrator | Before merge into `develop` | The line exists once; `install.sh` passes |
-| 2 | Reinstall `compose.testing.yml`, `happymeal-deploy` and `databases.conf` with `install.sh` from the story branch, after the role pull requests are merged into it | Homelab | Administrator | Before merge into `develop` | `install.sh` ends with `Installed.` |
+| 1 | New secret `MENUPLANNING_DB_PASSWORD` (password of the database user of `MenuPlanning`; only letters, digits and `. _ ~ + / = -`) in `/etc/happymeal/runtime.env` | Homelab | Administrator | Before merge into `develop` | The line exists once; `install.sh` passes |
+| 2 | Reinstall `compose.testing.yml` and `happymeal-deploy` with `install.sh` from the story branch, after the role pull requests are merged into it (`install.sh` stops if `MENUPLANNING_DB_PASSWORD` is missing or empty) | Homelab | Administrator | Before merge into `develop` | `install.sh` ends with `Installed.` |
 | 3 | New database and user for `MenuPlanning` inside the existing PostgreSQL container, created by the deployment and safe to repeat | Database | CI (deployment) | On merge | The deployment log says it created or found them |
 | 4 | Migration of the `MenuPlanning` database (its own migration image) | Database | CI (deployment) | On merge | `menuplanning` healthy; the migration is listed in its history table |
 | 5 | New containers `menuplanning` (and its `migrate` image) running and healthy; optional: a failure does not stop the API or the web | Homelab | CI (deployment) | After merge | `docker compose ps` on the server |
 | 6 | The server can pull the new images of `MenuPlanning` | Homelab | CI (deployment) | On merge | Container running |
 | 7 | The `web` image has the route `/api/menus*` to `menuplanning`; the recipe book keeps working with the service stopped (`502` only on `/api/menus*`) | Homelab | CI (deployment) | On merge | `/` answers `200` and `/api/menus/recipes` answers `401` |
 | 8 | After `menuplanning` has started once, run `resend-recipes` so it receives the already published recipes (its queues are born at its first start) | Homelab | User | After the first start | `GET /api/menus/recipes` lists the published recipes |
-| 9 | The database of `MenuPlanning` is added to the backup (`databases.conf`) | Homelab | Administrator | Before merge into `develop` | The next backup contains it |
+| 9 | Add the line `menuplanning happymeal-postgres menuplanning menuplanning` to `/etc/happymeal/backup/databases.conf` by hand: `install.sh` does not install that file and the backup installer never replaces an installed list, so forgetting it leaves the database without backups | Homelab | Administrator | Before merge into `develop` | The next backup contains a dump of `menuplanning` |
 | 10 | Every local `Happymeal-BE/.env` needs `MENUPLANNING_DB_PASSWORD`, or `docker compose` fails | Developer machines | User | After pulling the change | `docker compose config --quiet` |
 | 11 | Sessions issued before the deployment lack the claim `household_size` for up to 15 minutes; `/api/menus*` answers `401` to them and the frontend refreshes and retries once | Users | User | After merge | A session from before the deployment still reaches the menu after one refresh |
 | 12 | `MenuPlanning` container settings: `ConnectionStrings__MenuPlanning` (database and user `menuplanning`, password from `MENUPLANNING_DB_PASSWORD`) and `Authentication__ApiAddress=http://api:8080`; the service refuses to start without a valid address. The user `menuplanning` must own its database | Homelab | CI (deployment), through the Compose file | On merge | `docker compose config` on the server shows both; the service starts |
+| 13 | The service publishes `127.0.0.1:8093` on the server (loopback, for the deployment health check); the port must be free. Its migration log is `menuplanning-migration.log` in the deployment state folder. Failure messages: `menuplanning image could not be pulled`, `database could not be created`, `migration failed`, `failed to start`, `did not become healthy` | Homelab | Administrator | Before merge into `develop` | `ss -ltn` shows nothing on 8093 |
 
 ## Impact on the current deployment
 
@@ -34,7 +35,7 @@ container holds the database `happymeal`. See `Happymeal-BE/deploy/README.md`.
 | --- | --- | --- |
 | The new Compose file requires `MENUPLANNING_DB_PASSWORD` | `install.sh` stops without replacing anything when it is missing | Requirement 1 first |
 | Merge without reinstalling | The API and the web deploy as before; the menu service is not started and `/api/menus*` answers `502` | Reinstall and rerun the deployment |
-| `menuplanning` fails to start or to migrate | The API and the web stay deployed; the deployment job reports the failure | Check the container logs and rerun the same commit |
+| `menuplanning` fails to start or to migrate | The API and the web stay deployed; the deployment job reports the failure. A missing `MENUPLANNING_DB_PASSWORD` aborts the whole deployment before anything is stopped, so `install.sh` checks it | Check the container logs and rerun the same commit |
 | The proxy gains a route | The recipe book must not depend on it | Tested in step 3 with the service stopped |
 
 ## Recovery
