@@ -1,13 +1,21 @@
 import { Component, inject } from '@angular/core';
-import { RouterLink, RouterOutlet } from '@angular/router';
+import { RouterLink, RouterLinkActive, RouterOutlet } from '@angular/router';
 import { I18n } from './i18n/i18n';
 import { AuthSession } from './auth/auth-session';
 import { createSignOut } from './auth/sign-out';
 @Component({
   selector: 'app-root',
-  imports: [RouterLink, RouterOutlet],
+  imports: [RouterLink, RouterLinkActive, RouterOutlet],
   template: ` <header>
       <a routerLink="/" class="brand"><span class="brand-icon">H</span> HappyMeal</a>
+      @if (auth.isSignedIn()) {
+        <nav [attr.aria-label]="i18n.t('nav.label')">
+          <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">{{
+            i18n.t('nav.recipes')
+          }}</a>
+          <a routerLink="/menu" routerLinkActive="active">{{ i18n.t('nav.menu') }}</a>
+        </nav>
+      }
       <div class="header-tools">
         <span class="household">{{ i18n.t('app.recipeBook') }}</span>
         <label class="language-picker"
