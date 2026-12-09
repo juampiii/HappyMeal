@@ -18,12 +18,29 @@ docker compose version
 # assignment wins, as in Compose. The value is never printed.
 env_file=/etc/happymeal/runtime.env
 [[ -e $env_file ]] || env_file=/home/juampi/happymeal/.env
-rabbitmq_password=$(sed -n 's/^RABBITMQ_PASSWORD=//p' "$env_file" | tail -n 1)
-[[ $rabbitmq_password =~ [^[:space:]\"\'] ]] || {
-  echo "Add a non-empty RABBITMQ_PASSWORD=... line to $env_file and run install.sh again. Nothing was installed or replaced." >&2
+require_password() {
+  local value
+  value=$(sed -n "s/^$1=//p" "$env_file" | tail -n 1)
+  [[ $value =~ [^[:space:]\"\'] ]] || {
+    echo "Add a non-empty $1=... line to $env_file and run install.sh again. Nothing was installed or replaced." >&2
+    exit 1
+  }
+}
+require_password RABBITMQ_PASSWORD
+# The menu service: its database user's password, used by the deployment to create the user and database.
+require_password MENUPLANNING_DB_PASSWORD
+# happymeal-deploy accepts only these characters (after one pair of quotes, as Compose does): refuse the same
+# values here, before anything is installed. The value is never printed.
+menuplanning_password=$(sed -n 's/^MENUPLANNING_DB_PASSWORD=//p' "$env_file" | tail -n 1)
+double='^"(.*)"$' single="^'(.*)'\$"
+if [[ $menuplanning_password =~ $double || $menuplanning_password =~ $single ]]; then
+  menuplanning_password=${BASH_REMATCH[1]}
+fi
+[[ $menuplanning_password =~ ^[A-Za-z0-9._~+/=-]+$ ]] || {
+  echo "MENUPLANNING_DB_PASSWORD in $env_file must use only letters, digits and . _ ~ + / = - Nothing was installed or replaced." >&2
   exit 1
 }
-unset rabbitmq_password
+unset menuplanning_password double single
 # Match blocks in this drop-in are limited to the deployment account.
 temporary=$(mktemp -d)
 ssh_config=/etc/ssh/sshd_config.d/00-happymeal-deploy.conf

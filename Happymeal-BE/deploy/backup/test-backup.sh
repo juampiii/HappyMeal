@@ -222,7 +222,10 @@ reset_case() {
   echo 0 > /unready-checks
   echo success > /scenario
   echo happymeal-postgres > /scenario-container
-  install -m 600 /source/databases.conf "$config"
+  # One database, whatever the shipped list holds: the cases below count its files.
+  printf 'happymeal happymeal-postgres happymeal happymeal
+' > "$config"
+  chmod 600 "$config"
 }
 add_other() { echo 'other other-postgres happymeal other' >> "$config"; }
 # secret_unseen <output file>...: the ping address was not printed or shown by a process.
@@ -281,8 +284,9 @@ kept() {
 
 bash -n "$script"
 reset_case
-[[ $(grep -vc '^#' /source/databases.conf) == 1 ]]
+[[ $(grep -vc '^#' /source/databases.conf) == 2 ]]
 grep -qx 'happymeal happymeal-postgres happymeal happymeal' /source/databases.conf
+grep -qx 'menuplanning happymeal-postgres menuplanning menuplanning' /source/databases.conf
 (umask 022; run_backup)
 [[ $(files) == 1 && $(dumps happymeal) == 1 ]]
 [[ $(basename "$scheduled"/happymeal/*.dump) =~ ^[0-9]{8}T[0-9]{15}\.dump$ ]]
