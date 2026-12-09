@@ -12,7 +12,8 @@ Before this story the recipe book stored its domain events in an outbox and deli
 handlers inside the API, so nothing left it. The services need a way to exchange information
 that survives outages and failures without putting the recipe book or its data at risk.
 
-It runs in the homelab (2 cores, 8 GB RAM). No consumer is deployed yet.
+It runs in the homelab (2 cores, 8 GB RAM). No consumer was deployed with this story; the first one,
+`MenuPlanning`, came with [story 38](../stories/38/README.md) ([ADR 0004](0004-menu-planning-service.md)).
 
 ## Options considered
 
@@ -171,6 +172,7 @@ consumer applies this rule in its handler; the library does not.
 - Old outbox and inbox rows are not purged.
 - Losing the RabbitMQ volume loses its queues, failed messages included. A resend rebuilds the
   current state of the published recipes.
-- No consumer is deployed: reception is shown by integration tests.
+- No consumer was deployed with this story: reception was shown by integration tests. Since story 38
+  `MenuPlanning` consumes both messages on the server.
 - The manual `docker-compose.prod.yml` does not include RabbitMQ: changes stay in the outbox in
   a deployment made with it.

@@ -3,7 +3,7 @@
 **Story:** [Azure DevOps #38](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/38) · refined story: [story.en.md](story.en.md)
 **Plan date:** 2026-12-09
 **Plan status:** Agreed (2026-12-09)
-**Story status:** Not started
+**Story status:** Closed (2026-12-09); server checks left are listed in section 6
 **Last review:** 2026-12-09
 **Origin:** Plan made before the work
 
@@ -385,19 +385,68 @@ Guide in `Happymeal-BE/deploy/`, ADR in `docs/adr/` and the wiki, and the roadma
 
 ## 6. Story closing
 
-Pending. To be completed when the story ends. The original plan is kept in the sections above.
-
 ### Final result
+
+Delivered and deployed to the homelab on **2026-12-09** (merge `d0e1dab`, fourth deployment attempt). The household plans the weekly menu from the web application: Monday to Friday, lunch and dinner, several recipes per meal, servings per planned recipe, past weeks read only, last change wins, hidden recipes kept with a warning, Spanish and English. `MenuPlanning` runs as an optional service with its own database and is the first consumer of the messages of story 48. Pull requests: [#78](https://github.com/juampiii/HappyMeal/pull/78) (backend), [#79](https://github.com/juampiii/HappyMeal/pull/79) (frontend), [#81](https://github.com/juampiii/HappyMeal/pull/81) (retry of colliding week writes) and [#80](https://github.com/juampiii/HappyMeal/pull/80) (final, into `develop`).
 
 ### Changes from the plan
 
+| Step | Planned | Done | Reason |
+| --- | --- | --- | --- |
+| 7 | 2026-12-09 | `smoke-test.sh` removes `/tmp/body` before each fetch | `wget` writes no body on 502, so a stale body made the 502 checks wrong | Skip body checks on 502 | Remove the `rm -f` prefix | Orchestrator (from fe1) |
+
+| 7 | The owner reinstalls with `install.sh` before the merge | Done after the merge, with a stale package at first. The Compose file and the deployment script installed on the server were the old ones, so deployment attempts 1 to 3 did not start `menuplanning`; attempt 4 did | The deployment still ended healthy each time because the service is optional |
+
+| 7 | Rehearse the failed-message procedure on the server | Not done | Left to task [#53](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/53) |
+
+| 7 | Both members sign in and see the same menu | Reported by the owner for one member (published recipes listed, a new recipe searched and assigned); the two-member check on phones was not done | Left to task #53 |
+
+| 7 | Update of the roadmap | Not done | The roadmap is not in `develop` (it is on the branch `docs/roadmap-plan`); the epic and the wiki page `Architecture and services` were updated instead |
+
+Other decisions taken during the implementation are in [decisions.md](implementation/decisions.md).
+
 ### Validation
+
+Verified:
+
+- On the last code head: Release build with code style without errors; `MenuPlanning` 95 unit and 118 integration tests, recipe book 231 unit and 176 integration tests; frontend format, 165 unit tests, production build and 6 Playwright tests of the menu (desktop and mobile widths, API mocked).
+- CI of the final pull request (#80) passed after the retry fix (#81 and commit `16828f7`).
+- Deployment tests (`test-deploy.sh`, `test-install.sh`, `test-backup.sh`) in disposable containers: reported by the implementers, not run again by the orchestrator.
+- After the deployment (run 102, attempt 4): `/` answers `200`, `/api/recipes` and `/api/menus/recipes` answer `401` (release checks, commit `d0e1dab`).
+
+Reported by the owner (2026-12-09): the `menuplanning` container is running; after `resend-recipes` the published recipes appear in the planner; a recipe published by hand appeared at once and could be searched and assigned; the packages of `MenuPlanning` were already public when checked.
+
+Not verified:
+
+- The failed-message procedure on the server with a `menuplanning.*.failed` queue.
+- The two-member check on phones (a change by one appears for the other).
+- The frontend end to end against the real backend as an automated test (Playwright ran with the API mocked).
+- What the menu screens show with the service stopped: by reading the code, an error message with a retry button, with the generic wording "changes could not be saved".
+
+The deployment needed four attempts. Attempts 1 to 3 ended healthy without starting `menuplanning` because the Compose file and the deployment script installed on the server were the old ones; a stale package had been reinstalled. Lesson: check with `grep -c menuplanning /usr/local/sbin/happymeal-deploy /etc/happymeal/compose.testing.yml` after reinstalling (requirement 2 of [operations.md](implementation/operations.md)).
 
 ### Pending work and limits
 
+- Task [#53](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/53): rehearse the failed-message procedure on the server, check with two members on phones, run the frontend tests against the real backend, and the minor items below.
+- Minor: a `recipeId` that is not a uuid answers `request.invalid`; after five collisions in a row every write answers `menu.recipeAlreadyInMeal`; a servings error would not show in the replace and remove panels (no known path); a failed load of the menu shows the generic "changes could not be saved" text.
+- Accepted limits: last change wins; past weeks are read only; drafts cannot be planned; a recipe hidden after being planned stays with a warning; failed messages are handled by hand; old messages are not purged; sessions issued before the deployment lack `household_size` for up to 15 minutes; the CI does not run on pull requests into the story branch (it runs on the final pull request).
+- The roadmap is not in `develop`; it was not updated.
+
 ## 7. Final technical reference
 
-Pending until the story ends.
+| What | Where |
+| --- | --- |
+| Services | `Happymeal-BE/MenuPlanning` (API, Application, Domain, Infrastructure, tests); shared code in `Happymeal-BE/Shared` |
+| Public contract | [contract](implementation/contract.md): `/api/menus` |
+| Frontend | `Happymeal-FE/src/app/menu` |
+| Tables | Schema `MenuPlanning` of database `menuplanning`: `Recipes`, `InboxMessages`, `WeeklyMenus`, `Meals`, `PlannedRecipes` |
+| Settings | `ConnectionStrings__MenuPlanning`, `Authentication__ApiAddress`, `Messaging__*`, `MenuPlanning__TimeZone` (default `Europe/Madrid`) |
+| Secret | `MENUPLANNING_DB_PASSWORD`: password of the database user `menuplanning` (`/etc/happymeal/runtime.env`, local `.env`) |
+| Deployment | [deploy guide](../../../Happymeal-BE/deploy/README.md); images `happymeal-menuplanning` and `happymeal-menuplanning-migrate`; loopback port `8093`; backup line in `databases.conf` |
+| Operation | [messaging guide](../../../Happymeal-BE/deploy/messaging.md) (Spanish) for failed messages |
+| Decision | [ADR 0004](../../adr/0004-menu-planning-service.md) |
+| Wiki | `Functional/Weekly-menu`, `Technical-decisions/0004-menu-planning-service` |
+| Run records | [decisions](implementation/decisions.md), [operations](implementation/operations.md) |
 
 ## 8. Keywords
 

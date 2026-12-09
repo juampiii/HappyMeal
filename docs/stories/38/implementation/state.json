@@ -356,7 +356,7 @@
       "created_at": "2026-12-09",
       "how_to_remove": "git branch -d after the final PR is merged",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -365,7 +365,7 @@
       "created_at": "2026-12-09",
       "how_to_remove": "merged PRs #76 and #77; git branch -d, git push origin --delete",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -374,7 +374,7 @@
       "created_at": "2026-12-09",
       "how_to_remove": "git worktree remove",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -383,7 +383,8 @@
       "created_at": "2026-12-09",
       "how_to_remove": "git worktree remove ../HappyMeal-worktrees/38-story",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed",
+      "note": "git worktree removed; the empty folder C:/Repos/HappyMeal-worktrees/38-story could not be deleted (in use) and can be deleted by hand"
     },
     {
       "kind": "branch",
@@ -392,7 +393,7 @@
       "created_at": "2026-12-09",
       "how_to_remove": "git branch -d feature/38-plan-weekly-menu-be (and git push origin --delete after its PR is merged)",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
@@ -401,7 +402,7 @@
       "created_at": "2026-12-09",
       "how_to_remove": "git branch -d feature/38-plan-weekly-menu-fe (and git push origin --delete after its PR is merged)",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -410,7 +411,7 @@
       "created_at": "2026-12-09",
       "how_to_remove": "git worktree remove ../HappyMeal-worktrees/38-be",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "worktree",
@@ -419,7 +420,7 @@
       "created_at": "2026-12-09",
       "how_to_remove": "git worktree remove ../HappyMeal-worktrees/38-fe",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "image",
@@ -428,7 +429,7 @@
       "created_at": "2026-12-09",
       "how_to_remove": "docker rmi happymeal-web:smoke",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "folder",
@@ -437,7 +438,7 @@
       "created_at": "2026-12-09",
       "how_to_remove": "delete the folder (git-ignored)",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "folder",
@@ -446,7 +447,7 @@
       "created_at": "2026-12-09",
       "how_to_remove": "delete the folder (git-ignored build output)",
       "cleanup": "auto",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "image",
@@ -455,16 +456,118 @@
       "created_at": "2026-12-09",
       "how_to_remove": "docker rmi debian:trixie-slim postgres:18-trixie; docker builder prune",
       "cleanup": "ask",
-      "status": "active"
+      "status": "removed"
+    },
+    {
+      "kind": "branch",
+      "name": "fix/38-week-write-retries (PR #81)",
+      "location": "local and origin",
+      "created_at": "2026-12-09",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "removed"
+    },
+    {
+      "kind": "image",
+      "name": "rust:1.100.1-slim-trixie and Docker build cache",
+      "location": "local Docker",
+      "created_at": "before the run",
+      "how_to_remove": "docker rmi; docker builder prune",
+      "cleanup": "ask",
+      "status": "removed",
+      "note": "not created by the run; removed because the owner asked"
+    },
+    {
+      "kind": "worktree",
+      "name": "docs-only-push, documentation-settings, work-item-tracker, workflow-settings and their merged local branches",
+      "location": "C:/Repos/HappyMeal-worktrees/",
+      "created_at": "before the run",
+      "how_to_remove": "git worktree remove; git branch -d",
+      "cleanup": "ask",
+      "status": "removed",
+      "note": "other tasks, merged pull requests #75, #66, #67, #64; removed because the owner asked"
+    },
+    {
+      "kind": "worktree",
+      "name": "38-docs (branch docs/38-close-story)",
+      "location": "C:/Repos/HappyMeal-worktrees/38-docs",
+      "created_at": "2026-12-09",
+      "how_to_remove": "git worktree remove after the push; git branch -d after its pull request is merged",
+      "cleanup": "auto",
+      "status": "kept",
+      "note": "holds the closing documents until their pull request"
     }
   ],
   "queue": [],
   "wrap_up": {
-    "verify_release": null,
-    "document": null,
-    "docs": null,
-    "clean": null
+    "verify_release": {
+      "status": "verified",
+      "commit": "d0e1dab0a603885235d5c35d8b3bc3bfbec05d56",
+      "attempts": 4,
+      "run": "https://github.com/juampiii/HappyMeal/actions/runs/48313855209",
+      "checks": [
+        {
+          "path": "/",
+          "status": 200
+        },
+        {
+          "path": "/api/recipes",
+          "status": 401
+        },
+        {
+          "path": "/api/menus/recipes",
+          "status": 401
+        }
+      ],
+      "manual_recovery": [
+        "Deployment attempts 1 to 3 did not start menuplanning: the compose.testing.yml and happymeal-deploy installed on the server were the old versions (requirement 2, reinstall with install.sh, had not been applied with the new files, and the first reinstall used a stale happymeal-deploy-setup.tgz from 2026-12-08). The deployment still ended healthy because the service is optional. After a fresh package and install.sh, attempt 4 started it.",
+        "MENUPLANNING_DB_PASSWORD generated on the server and added to runtime.env; databases.conf line added; resend-recipes run: the user confirmed the published recipes appear in the planner and a newly published recipe can be searched and assigned."
+      ],
+      "yours_to_check_done": [
+        "menuplanning container running (docker ps: Up)",
+        "recipes listed after resend-recipes (confirmed by the user in the app)"
+      ]
+    },
+    "document": {
+      "files": [
+        "docs/stories/38/README.md (closing)",
+        "docs/stories/38/implementation/decisions.md",
+        "docs/stories/38/implementation/state.json",
+        "docs/adr/0003-reliable-messaging.md",
+        "docs/adr/0004-menu-planning-service.md"
+      ],
+      "pull_request": "see the pull request of branch docs/38-close-story",
+      "tracker": [
+        "comment and state Closed on #38",
+        "comment on #33",
+        "comment on #39",
+        "task #53"
+      ]
+    },
+    "docs": {
+      "candidates": [
+        "ADR 0004",
+        "Functional page Weekly menu",
+        "ADR 0003 update",
+        "Architecture and services update"
+      ],
+      "published": [
+        "docs/adr/0004-menu-planning-service.md (in the documents pull request)",
+        "wiki: Technical-decisions/0004-menu-planning-service, Technical-decisions/0003-reliable-messaging, Technical-decisions, Functional, Functional/Weekly-menu, Architecture-and-services (2026-12-09)"
+      ],
+      "no_page": "Operational page: the guide is in Happymeal-BE/deploy/README.md"
+    },
+    "clean": {
+      "date": "2026-12-09",
+      "removed": "worktrees, local and remote branches of the story, Docker images and build cache",
+      "kept": [
+        "38-docs worktree and branch until the documents pull request is merged"
+      ],
+      "failed": [
+        "empty folder 38-story could not be deleted (in use)"
+      ]
+    }
   },
-  "phase": "deliver",
+  "phase": "closed",
   "updated": "2026-12-09"
 }
