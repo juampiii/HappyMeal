@@ -5,7 +5,7 @@ sha=$1
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 error_file=$(mktemp)
 trap 'rm -f -- "$error_file"' EXIT
-for component in api migrate web recognizer; do
+for component in api migrate web recognizer menuplanning menuplanning-migrate; do
   image="ghcr.io/juampiii/happymeal-$component:sha-$sha"
   if docker manifest inspect "$image" >/dev/null 2>"$error_file"; then
     echo "Already published, preserving $image"
@@ -18,19 +18,27 @@ for component in api migrate web recognizer; do
     cat "$error_file" >&2
     exit 1
   fi
-  # api and migrate are stages of the backend Dockerfile; web and recognizer are the
-  # default (final) stage of their own Dockerfile.
+  # api and migrate are stages of the recipe book Dockerfile (RecipeBook/Dockerfile) and menuplanning and
+  # menuplanning-migrate of MenuPlanning/Dockerfile; web and recognizer are the default (final) stage of their
+  # own Dockerfile.
   context=$root/Happymeal-BE
+  dockerfile=(--file "$context/RecipeBook/Dockerfile")
   target=(--target final)
   [[ $component != migrate ]] || target=(--target migrate)
+  if [[ $component == menuplanning || $component == menuplanning-migrate ]]; then
+    dockerfile=(--file "$context/MenuPlanning/Dockerfile")
+    [[ $component == menuplanning ]] || target=(--target migrate)
+  fi
   if [[ $component == web ]]; then
     context=$root/Happymeal-FE
+    dockerfile=()
     target=()
   elif [[ $component == recognizer ]]; then
     context=$root/Happymeal-Recognizer
+    dockerfile=()
     target=()
   fi
-  docker buildx build --platform linux/amd64 "${target[@]}" \
+  docker buildx build --platform linux/amd64 "${dockerfile[@]}" "${target[@]}" \
     --label "org.opencontainers.image.source=https://github.com/juampiii/HappyMeal" \
     --label "org.opencontainers.image.revision=$sha" \
     --tag "$image" --push "$context"

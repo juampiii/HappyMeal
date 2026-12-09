@@ -5,7 +5,7 @@ description: Consult for the UnitTests folder layout, packages, global usings an
 
 ## Project
 
-`tests/Happymeal.UnitTests/Happymeal.UnitTests.csproj` references `Happymeal.Domain`, `Happymeal.Application` and `Happymeal.Infrastructure`.
+`RecipeBook/tests/Unit/Happymeal.UnitTests.csproj` references `Happymeal.Domain`, `Happymeal.Application` and `Happymeal.Infrastructure`.
 
 | Package | Purpose |
 |---------|---------|
@@ -22,7 +22,7 @@ Global usings (in the csproj): `Xunit`, `AwesomeAssertions`, `NSubstitute`. Do n
 Mirror the production project and folder of the class under test:
 
 ```text
-Happymeal.UnitTests/
+RecipeBook/tests/Unit/        (project Happymeal.UnitTests)
 ├── Domain/
 │   ├── RecipeTests.cs
 │   └── Params/RecipeParamsTests.cs
@@ -40,5 +40,5 @@ Namespace = `Happymeal.UnitTests.` + folder path. One test class per production 
 ## Running
 
 ```bash
-dotnet test --project tests/Happymeal.UnitTests
+dotnet test --project RecipeBook/tests/Unit
 ```
