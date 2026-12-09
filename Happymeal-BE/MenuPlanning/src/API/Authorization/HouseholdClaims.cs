@@ -16,7 +16,7 @@ internal static class HouseholdClaims
     public static bool TryRead(ClaimsPrincipal user, out Guid householdId, out int householdSize)
     {
         householdSize = 0;
-        if (!Guid.TryParse(user.FindFirstValue(HouseholdId), out householdId))
+        if (!Guid.TryParse(user.FindFirstValue(HouseholdId), out householdId) || householdId == Guid.Empty)
         {
             return false;
         }
