@@ -188,13 +188,14 @@
             "Hidden recipe after planning stays with recipeHidden; exceedsHouseholdSize; replace keeps servings; same recipe in two meals independent; two members, last change wins",
             "New codes in docs/api-error-codes.md"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "aa0f81e",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "minors: a recipeId that is not a uuid answers request.invalid instead of validation.failed; after two collisions every write answers menu.recipeAlreadyInMeal"
+          },
+          "base_sha": "496532b"
         }
       ],
       "full_review": {
