@@ -194,22 +194,22 @@
       "manual_recovery": "none",
       "checks": [
         {
-          "request": "GET https://homepilab-juampi.duckdns.org/",
+          "request": "GET https://<dominio>/",
           "status": 200,
           "note": "valid TLS, app served"
         },
         {
-          "request": "GET http://homepilab-juampi.duckdns.org/",
+          "request": "GET http://<dominio>/",
           "status": 308,
           "note": "redirects to https"
         },
         {
-          "request": "GET https://homepilab-juampi.duckdns.org/api/recipes (no token)",
+          "request": "GET https://<dominio>/api/recipes (no token)",
           "status": 401,
           "note": "API protected, reached through Caddy"
         },
         {
-          "request": "GET https://homepilab-juampi.duckdns.org/health",
+          "request": "GET https://<dominio>/health",
           "status": 200,
           "note": "text/html: the app page, not the API, as expected"
         }

@@ -33,10 +33,10 @@ check that decides whether #36 is reactivated.
   and `migrate` images to GHCR and asks the server, over a restricted SSH command, to run
   `happymeal-deploy`. That script and `compose.testing.yml` are copies installed by `root`
   with `install.sh`; the pipeline cannot change them.
-- The homelab has no reverse proxy or certificates yet. Its router forwards only TCP 2222 to
+- The homelab has no reverse proxy or certificates yet. Its router forwards only TCP <puerto-ssh> to
   SSH, and a custom firewall needs explicit rules for every public port (SSH needed two
   systemd drop-ins). Docker, the wiki and the DuckDNS updater are the only fixed services
-  reported; the name `homepilab-juampi.duckdns.org` already points at the public address.
+  reported; the name `<dominio>` already points at the public address.
 - The API publishes port 8091 on the whole local network; `happymeal-deploy` checks
   `http://127.0.0.1:8091/health` from the server itself.
 
@@ -54,7 +54,7 @@ check that decides whether #36 is reactivated.
 - **Public exposure.** Ports 80 and 443 become reachable from the Internet. The proxy
   forwards only `/api/*`; `/health` and other API paths stay internal. Sign-in rules from
   #35 are the access control. Step 4 covers the router and firewall.
-- **Existing SSH deployment.** The name, port 2222 and the restricted deploy command do not
+- **Existing SSH deployment.** The name, port <puerto-ssh> and the restricted deploy command do not
   change.
 - **Registry.** The new `happymeal-web` package in GHCR is private by default and must be
   made public by the owner, as the other two were (step 2).
@@ -64,7 +64,7 @@ check that decides whether #36 is reactivated.
 | Decision | Reason | Alternative considered |
 | --- | --- | --- |
 | One container based on Caddy serves the Angular build, forwards `/api` to the API and obtains and renews the HTTPS certificate by itself | Fewest pieces; keeps the same origin the app needs; no certificate scripting | nginx plus a separate TLS proxy container: more flexibility for later services, more to maintain now. Cloudflare Tunnel: avoids open ports but needs an own domain, and the story asked for a free address |
-| Reuse `homepilab-juampi.duckdns.org` for the web (confirmed 2026-11-30) | The server already keeps it updated; HTTPS on 443 and SSH on 2222 can share the name | A new DuckDNS name only for HappyMeal: needs registration and a change to the updater timer |
+| Reuse `<dominio>` for the web (confirmed 2026-11-30) | The server already keeps it updated; HTTPS on 443 and SSH on <puerto-ssh> can share the name | A new DuckDNS name only for HappyMeal: needs registration and a change to the updater timer |
 | Ports 80 and 443 are free and will be published (confirmed 2026-11-30) | The certificate is obtained by Caddy over those ports | Other ports or a shared proxy: only if step 4 finds something already listening |
 | The API listens only on the server (`127.0.0.1:8091`) once the proxy exists (confirmed 2026-11-30) | Single public path, with only `/api/*` forwarded | Keep it open on the local network: wider exposure for no need |
 | The Google client id is injected into the container at start from the existing `GOOGLE_CLIENT_ID` setting | Same value the API already uses; no rebuild per environment | Bake it into the build: ties the image to one client |
@@ -76,7 +76,7 @@ check that decides whether #36 is reactivated.
 
 | Doubt | How it will be resolved | Step that depends on it |
 | --- | --- | --- |
-| Does Google accept `homepilab-juampi.duckdns.org` as an authorized JavaScript origin? Research found it likely, not confirmed | Add the origin in the Google Cloud console; it rejects immediately if not. If rejected, the story pauses and the owner decides (see the story) | 4, 5 |
+| Does Google accept `<dominio>` as an authorized JavaScript origin? Research found it likely, not confirmed | Add the origin in the Google Cloud console; it rejects immediately if not. If rejected, the story pauses and the owner decides (see the story) | 4, 5 |
 | Does the server firewall keep the new 80/443 rules after Docker restarts, as happened with SSH? | Compare with the SSH drop-ins, apply the same pattern, check after restarting Docker | 4 |
 | Is a household member missing from the Google consent screen test users? | Check the consent screen settings when registering the origin | 4, 5 |
 | Does the router allow reaching the public name from inside the home? | Not needed: the check uses mobile data outside the home | 5 |
@@ -253,7 +253,7 @@ the owner because it touches the router, the server firewall and the Google cons
 - Forward TCP 80 and 443 in the router to the homelab address that is already reserved.
 - Open 80 and 443 in the server firewall using the same persistent pattern as the SSH
   drop-ins, so Docker restarts do not drop the rules.
-- Add `https://homepilab-juampi.duckdns.org` as an authorized JavaScript origin of the
+- Add `https://<dominio>` as an authorized JavaScript origin of the
   Google OAuth client and review the consent screen test users.
 - Provide the exact commands and the order in the deploy guide.
 
@@ -334,7 +334,7 @@ The original plan stays in the sections above.
 Closed on 2026-11-30. The owner reports that Google sign-in, use of the app from a phone and the follow-up checks of task #46 all passed.
 
 The recipe book frontend runs in a Caddy container on the homelab, served at
-`https://homepilab-juampi.duckdns.org` with an automatic certificate. The API is reachable
+`https://<dominio>` with an automatic certificate. The API is reachable
 only through `/api/*` on that address. Pull request [#37](https://github.com/juampiii/HappyMeal/pull/37)
 (merge commit `b98fd53`) deployed on its first run: the `test`, `publish` and `deploy` jobs
 of run 46468887887 succeeded, with no manual recovery.

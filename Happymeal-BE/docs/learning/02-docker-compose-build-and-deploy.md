@@ -340,8 +340,8 @@ Keep the local `.env` value as the base version; put the full release tag in the
 From Windows PowerShell, replacing `user` with your SSH account:
 
 ```powershell
-ssh user@192.168.1.142 'mkdir -p ~/happymeal'
-scp docker-compose.prod.yml .env.example user@192.168.1.142:happymeal/
+ssh user@<ip-lan> 'mkdir -p ~/happymeal'
+scp docker-compose.prod.yml .env.example user@<ip-lan>:happymeal/
 ```
 
 On Debian:
@@ -364,8 +364,8 @@ nano .env
    $releaseTag = $env:HAPPYMEAL_TAG
    docker save -o "$env:TEMP/happymeal-$releaseTag.tar" "happymeal-api:$releaseTag" "happymeal-migrate:$releaseTag"
    if ($LASTEXITCODE -ne 0) { throw 'Docker image export failed' }
-   scp "$env:TEMP/happymeal-$releaseTag.tar" user@192.168.1.142:happymeal/
-   scp docker-compose.prod.yml user@192.168.1.142:happymeal/
+   scp "$env:TEMP/happymeal-$releaseTag.tar" user@<ip-lan>:happymeal/
+   scp docker-compose.prod.yml user@<ip-lan>:happymeal/
    ```
    The archive contains both image tags. Saving to a file avoids piping binary data between commands in PowerShell. The archive is outside the source tree.
 3. **Load the images** over SSH. In Bash on Debian:
@@ -395,7 +395,7 @@ nano .env
    curl --fail-with-body -i http://localhost:8091/health
    curl -i http://localhost:8091/api/recipes
    ```
-   Expect healthy PostgreSQL, `migrate` exited with code 0, a running API, `/health` returning `200 Healthy`, and `/api/recipes` returning `401` with the problem code `auth.unauthenticated`, because every recipe route now requires a signed-in household member (story #35). The `401` also proves that the access settings are loaded; the API does not start without them. A `200` with a JSON array would mean an old image without authentication. To check the schema, sign in through the frontend or send a valid session token as a bearer header. From the LAN the URLs are `http://192.168.1.142:8091/health` and `http://192.168.1.142:8091/api/recipes`. The root URL `/` returns 404 because no root endpoint is mapped. Scalar and OpenAPI are Development-only.
+   Expect healthy PostgreSQL, `migrate` exited with code 0, a running API, `/health` returning `200 Healthy`, and `/api/recipes` returning `401` with the problem code `auth.unauthenticated`, because every recipe route now requires a signed-in household member (story #35). The `401` also proves that the access settings are loaded; the API does not start without them. A `200` with a JSON array would mean an old image without authentication. To check the schema, sign in through the frontend or send a valid session token as a bearer header. From the LAN the URLs are `http://<ip-lan>:8091/health` and `http://<ip-lan>:8091/api/recipes`. The root URL `/` returns 404 because no root endpoint is mapped. Scalar and OpenAPI are Development-only.
 
 The Compose files do not define an API healthcheck. Verify the HTTP endpoints from the host or LAN; a running container alone does not prove that requests succeed.
 

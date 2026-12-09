@@ -4,6 +4,24 @@ El objetivo es que una PR fusionada en `develop` actualice automáticamente el
 entorno `testing` del homelab. Se admite una interrupción breve de la API.
 Guardar estos archivos en el repositorio no los instala ni activa el despliegue.
 
+## Marcadores y variables locales
+
+Esta guía no publica los datos concretos del servidor. Los valores reales viven fuera
+del repositorio, en el gestor de contraseñas del propietario y en las variables del
+entorno `testing` de GitHub.
+
+| Marcador | Significado |
+|---|---|
+| `<dominio>` | Nombre público del servidor y de la web. |
+| `<ip-lan>` | Dirección reservada en DHCP del homelab dentro de la red local. |
+| `<puerto-ssh>` | Puerto TCP externo del router que redirige al 22 del servidor. |
+| `<usuario>` | Cuenta personal de administración del servidor. |
+
+Los comandos de **PowerShell en el ordenador** leen estas variables de entorno; definirlas
+una vez en el perfil local (`$PROFILE`), nunca en el repositorio: `HOMELAB_USER`,
+`HOMELAB_LAN_IP` y `HOMELAB_HOST` (el `<dominio>`). Los comandos que se ejecutan en el
+servidor llevan el marcador `<usuario>` y hay que sustituirlo a mano.
+
 ## Configuración realizada y estado actual
 
 **Primer despliegue automático completado el 22 de noviembre de 2026** en la
@@ -30,18 +48,18 @@ con los comandos de la sección de activación.
 | Dónde | Configuración realizada | Para qué sirve |
 |---|---|---|
 | GitHub → Settings → Environments → `testing` | Selected branches and tags: solo la rama `develop`, sin etiquetas; sin revisores obligatorios ni espera | El job `deploy` solo puede usar este entorno desde `develop`, sin intervención manual en cada despliegue. |
-| Router | Reserva DHCP de `192.168.1.142` y TCP `2222` externo → `192.168.1.142:22` | Mantiene estable el destino local y lleva las conexiones externas al SSH del homelab. |
-| Duck DNS | `homepilab-juampi.duckdns.org`; actualización con `homepilab-ddns.timer` | Mantiene el nombre apuntando a la IPv4 pública cuando cambia. El token permanece en el servidor. |
+| Router | Reserva DHCP de `<ip-lan>` y TCP `<puerto-ssh>` externo → `<ip-lan>:22` | Mantiene estable el destino local y lleva las conexiones externas al SSH del homelab. |
+| Duck DNS | `<dominio>`; actualización con `homepilab-ddns.timer` | Mantiene el nombre apuntando a la IPv4 pública cuando cambia. El token permanece en el servidor. |
 | Homelab | Compose y `runtime.env` en `/etc/happymeal`, propiedad de root | Configuración del despliegue y contraseña de PostgreSQL fuera de GitHub y del repositorio. |
 | Homelab | Scripts en `/usr/local/sbin`, permiso sudo limitado y cuenta `happymeal-deploy` restringida | Actions puede solicitar un despliegue, pero no obtener consola ni modificar scripts o Compose. |
-| Homelab → systemd | `/etc/systemd/system/homepilab-firewall.service.d/20-public-ssh.conf` | Permite conexiones IPv4 TCP nuevas al puerto **22 interno**, en `wlp4s0` y `enp5s0f1`. El router ya transforma el puerto externo 2222 en 22. |
+| Homelab → systemd | `/etc/systemd/system/homepilab-firewall.service.d/20-public-ssh.conf` | Permite conexiones IPv4 TCP nuevas al puerto **22 interno**, en `wlp4s0` y `enp5s0f1`. El router ya transforma el puerto externo <puerto-ssh> en 22. |
 | Homelab → systemd | `/etc/systemd/system/docker.service.d/41-public-ssh.conf` | Reinserta las mismas dos reglas tras el `apply.py` que `docker.service.d/40-homepilab-firewall.conf` ejecuta en cada arranque de Docker. Sin él, ese `apply.py` reconstruye `HPL_INPUT` sin el ajuste `20` y el SSH público deja de responder (timeout) hasta el siguiente reinicio del firewall. Las líneas llevan `-` para que un fallo aquí no impida arrancar Docker. |
 | Homelab → sshd | `/etc/ssh/sshd_config.d/50-global-key-only.conf` | `PasswordAuthentication no` y `KbdInteractiveAuthentication no` para todos los usuarios: con el puerto 22 expuesto a internet solo se admiten claves. |
 | Homelab → copias | `/var/backups/happymeal`, retención de tres copias completadas | Permite recuperar datos anteriores a una migración; estas copias se generan durante los despliegues. Las diarias de la historia 49 son aparte (ver abajo). |
-| Router (historia 42) | TCP `80` y `443` externos → `192.168.1.142`, la misma dirección reservada que usa SSH. Hecho el 30 de noviembre de 2026 | Lleva al servidor las conexiones web; Caddy necesita el 80 para demostrar el control del nombre al pedir el certificado. |
+| Router (historia 42) | TCP `80` y `443` externos → `<ip-lan>`, la misma dirección reservada que usa SSH. Hecho el 30 de noviembre de 2026 | Lleva al servidor las conexiones web; Caddy necesita el 80 para demostrar el control del nombre al pedir el certificado. |
 | Homelab → systemd (historia 42) | `/etc/systemd/system/homepilab-firewall.service.d/21-public-web.conf` y `/etc/systemd/system/docker.service.d/42-public-web.conf`, con el mismo patrón que los drop-ins SSH `20` y `41`. Hecho el 30 de noviembre de 2026 | Abren los puertos 80 y 443 de forma persistente, también tras reiniciar Docker. |
-| Google Cloud (historia 42) | `https://homepilab-juampi.duckdns.org` como origen autorizado de JavaScript del cliente OAuth; pantalla de consentimiento en modo de prueba con los dos miembros del hogar como usuarios de prueba. Hecho el 30 de noviembre de 2026 | Permite el inicio de sesión de Google desde la aplicación web. En modo de prueba Google puede mostrar el aviso de «aplicación no verificada» y las autorizaciones caducan a los 7 días: hay que volver a iniciar sesión cada semana. |
-| Duck DNS (historia 42) | El 30 de noviembre de 2026 `homepilab-juampi.duckdns.org` resolvía a la IPv4 pública actual del router y no tenía registro AAAA (IPv6) | El router y el firewall solo cubren IPv4. Si más adelante apareciera un AAAA, la validación del certificado podría fallar por IPv6. |
+| Google Cloud (historia 42) | `https://<dominio>` como origen autorizado de JavaScript del cliente OAuth; pantalla de consentimiento en modo de prueba con los dos miembros del hogar como usuarios de prueba. Hecho el 30 de noviembre de 2026 | Permite el inicio de sesión de Google desde la aplicación web. En modo de prueba Google puede mostrar el aviso de «aplicación no verificada» y las autorizaciones caducan a los 7 días: hay que volver a iniciar sesión cada semana. |
+| Duck DNS (historia 42) | El 30 de noviembre de 2026 `<dominio>` resolvía a la IPv4 pública actual del router y no tenía registro AAAA (IPv6) | El router y el firewall solo cubren IPv4. Si más adelante apareciera un AAAA, la validación del certificado podría fallar por IPv6. |
 
 Para reaplicar la configuración persistente del firewall, usar como administrador
 `systemctl restart homepilab-firewall.service`. No ejecutar directamente el
@@ -197,7 +215,7 @@ Antes de instalar, revisar los archivos y confirmar:
 
 - Proyecto Compose existente: `happymeal`.
 - Contenedor de PostgreSQL: `happymeal-postgres`, saludable, con su volumen actual.
-- Carpeta manual existente: `/home/juampi/happymeal`, con su `.env` del servidor.
+- Carpeta manual existente: `/home/<usuario>/happymeal`, con su `.env` del servidor.
 - Usuario `happymeal-deploy` y su clave pública restringida ya creados.
 - Herramientas: Bash, Docker Compose, curl, flock, sudo y GNU find/coreutils.
 
@@ -209,21 +227,21 @@ responden `Permission denied (publickey)`. Para abrir la sesión del servidor (y
 `sudo -i` para ser root):
 
 ```powershell
-ssh -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" juampi@192.168.1.142
+ssh -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}"
 ```
 
 Desde **PowerShell en el ordenador**, empaquetar y transferir los archivos:
 
 ```powershell
 tar -czf "$env:TEMP\happymeal-deploy-setup.tgz" -C C:\Repos\HappyMeal\Happymeal-BE deploy
-scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" juampi@192.168.1.142:/home/juampi/
+scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}:/home/${env:HOMELAB_USER}/"
 ```
 
 Desde la **sesión SSH del servidor como root**:
 
 ```bash
 install -d -m 700 /root/happymeal-deploy-setup
-tar -xzf /home/juampi/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
+tar -xzf /home/<usuario>/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
 bash /root/happymeal-deploy-setup/deploy/install.sh
 ```
 
@@ -265,7 +283,7 @@ ni el de una clave privada al chat o al repositorio.
 Comprobar la conexión desde **PowerShell**:
 
 ```powershell
-ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\happymeal-actions-testing" happymeal-deploy@192.168.1.142
+ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\happymeal-actions-testing" "happymeal-deploy@${env:HOMELAB_LAN_IP}"
 ```
 
 Debe rechazar la conexión sin orden con `Only deploy ... is accepted` y código
@@ -309,8 +327,8 @@ Sobre `happymeal-recognizer`, ver
 
 ## 3. Configurar acceso externo y secretos
 
-Reservar en DHCP la dirección `192.168.1.142` para el homelab. Después de probar
-la clave en la LAN, configurar una redirección **TCP 2222 externo → 22 del
+Reservar en DHCP la dirección `<ip-lan>` para el homelab. Después de probar
+la clave en la LAN, configurar una redirección **TCP <puerto-ssh> externo → 22 del
 homelab**. Es el puerto propuesto; si ya se usa, elegir otro. Esta acción hace
 accesible SSH desde Internet y se configura explícitamente en el router.
 No abrir PostgreSQL ni la administración del router.
@@ -322,8 +340,8 @@ están guardados en ese entorno y los consume el job `deploy` de `testing.yml`:
 
 | Tipo | Nombre | Valor o contenido | Cómo lo utiliza el workflow |
 |---|---|---|---|
-| Variable del entorno | `HOMELAB_HOST` | `homepilab-juampi.duckdns.org` | Destino de la conexión SSH. |
-| Variable del entorno | `HOMELAB_SSH_PORT` | `2222` | Puerto externo de la conexión SSH. |
+| Variable del entorno | `HOMELAB_HOST` | `<dominio>` | Destino de la conexión SSH. |
+| Variable del entorno | `HOMELAB_SSH_PORT` | `<puerto-ssh>` | Puerto externo de la conexión SSH. |
 | Secreto del entorno | `HOMELAB_SSH_KEY` | Clave privada exclusiva de Actions, guardada por el usuario; no se documenta su valor | Autentica al **cliente**, GitHub Actions, como `happymeal-deploy`. |
 | Secreto del entorno | `HOMELAB_KNOWN_HOSTS` | Clave pública ED25519 del servidor asociada al nombre y puerto | Verifica la identidad del **servidor**, evitando conectar con otro equipo. |
 
@@ -336,7 +354,7 @@ El instalador muestra la clave **pública** ED25519 del servidor. Usarla para
 construir una línea como:
 
 ```text
-[homepilab-juampi.duckdns.org]:2222 ssh-ed25519 AAAA...clave-publica-real...
+[<dominio>]:<puerto-ssh> ssh-ed25519 AAAA...clave-publica-real...
 ```
 
 No usar `StrictHostKeyChecking=no` ni confiar en un `ssh-keyscan` sin comparar con
@@ -373,7 +391,7 @@ Actions. No hace falta tocar la base de datos si la migración ya se aplicó.
 | `HOUSEHOLD_MEMBER_1`, `HOUSEHOLD_MEMBER_2` | Correos de Google de los dos miembros del hogar con acceso. Se sincronizan al arrancar. |
 | `MENUPLANNING_DB_PASSWORD` | (Historia 38.) Contraseña del usuario `menuplanning`, propietario de la base `menuplanning`. Solo admite `A-Za-z0-9._~+/=-`. `install.sh` la exige y el despliegue la aplica al usuario en cada ejecución. Ver [Antes de fusionar la historia 38](#antes-de-fusionar-la-historia-38). |
 | `RABBITMQ_PASSWORD` | (Historia 48.) Contraseña del usuario `happymeal` de RabbitMQ, que usan la API y el panel. `install.sh` la exige. Ver [Antes de fusionar la historia 48](#antes-de-fusionar-la-historia-48). |
-| `WEB_HOST` | (Historia 42, contenedor web.) Nombre público del sitio, por ejemplo `homepilab-juampi.duckdns.org`, sin `https://` ni puerto. Un nombre real activa el HTTPS automático de Caddy. No dejarlo vacío en el servidor: vacío solo sirve para pruebas y arranca HTTP en el puerto 80. El contenedor web reutiliza `GOOGLE_CLIENT_ID` y la API ya lo exige. |
+| `WEB_HOST` | (Historia 42, contenedor web.) Nombre público del sitio, por ejemplo `<dominio>`, sin `https://` ni puerto. Un nombre real activa el HTTPS automático de Caddy. No dejarlo vacío en el servidor: vacío solo sirve para pruebas y arranca HTTP en el puerto 80. El contenedor web reutiliza `GOOGLE_CLIENT_ID` y la API ya lo exige. |
 
 Para añadir `WEB_HOST`, como administrador, editar `/etc/happymeal/runtime.env`
 (sin copiar su contenido a ningún sitio) y añadir una línea `WEB_HOST=<nombre>`.
@@ -393,7 +411,7 @@ antes de detener nada. Si falta `WEB_HOST`, `install.sh` y `compose config` fall
 el mensaje `Set WEB_HOST to the public host name of the web container`; añadirlo y
 reintentar. En todos esos casos el servicio de la API no se ha interrumpido.
 
-El `.env` original de `/home/juampi/happymeal` y su copia protegida
+El `.env` original de `/home/<usuario>/happymeal` y su copia protegida
 `/etc/happymeal/runtime.env` pertenecen al servidor. Compose lee esta última para
 configurar PostgreSQL y la API; el workflow no necesita conocer esa contraseña.
 El instalador conserva `runtime.env` al reinstalar, por lo que los cambios de
@@ -509,14 +527,14 @@ sesión en la aplicación web y dejar esa sesión abierta para comprobarla al fi
    ```powershell
    git -C C:\Repos\HappyMeal fetch origin
    git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-deploy-setup.tgz" "origin/feature/45-multi-service-household-auth:Happymeal-BE" deploy
-   scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" juampi@192.168.1.142:/home/juampi/
+   scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}:/home/${env:HOMELAB_USER}/"
    ```
 
    En el servidor, como root:
 
    ```bash
    install -d -m 700 /root/happymeal-deploy-setup
-   tar -xzf /home/juampi/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
+   tar -xzf /home/<usuario>/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
    bash /root/happymeal-deploy-setup/deploy/install.sh   # debe terminar con "Installed."
    grep -c JWT_PRIVATE_KEY /etc/happymeal/compose.testing.yml   # no debe ser 0
    ```
@@ -535,7 +553,7 @@ sesión en la aplicación web y dejar esa sesión abierta para comprobarla al fi
 
    El JWKS debe contener una clave `EC` `P-256` con su `kid` y ningún campo `d`.
    Desde fuera (por ejemplo, con datos móviles),
-   `https://homepilab-juampi.duckdns.org/.well-known/jwks.json` debe devolver la
+   `https://<dominio>/.well-known/jwks.json` debe devolver la
    página de la aplicación, no la clave. En la sesión que estaba abierta se debe
    poder seguir trabajando **sin volver a iniciar sesión** y ver las recetas que ya
    existían. El token anterior (HS256) deja de aceptarse: la primera petición recibe
@@ -694,7 +712,7 @@ firewall y los ejecuta el propietario o administrador, no Actions.
 2. Tener `WEB_HOST` en `runtime.env` y reinstalados `compose.testing.yml` y
    `happymeal-deploy` (orden seguro de la sección 3).
 3. **Hecho el 30 de noviembre de 2026.** En el router, redirigir **TCP 80 y TCP 443
-   externos → `192.168.1.142`**, la misma dirección reservada en DHCP que usa SSH
+   externos → `<ip-lan>`**, la misma dirección reservada en DHCP que usa SSH
    (mismos puertos 80 y 443 internos). Caddy necesita el 80 para demostrar el control
    del nombre al pedir el certificado.
 4. **Hecho el 30 de noviembre de 2026** (`21-public-web.conf` y `42-public-web.conf`,
@@ -724,7 +742,7 @@ firewall y los ejecuta el propietario o administrador, no Actions.
    modo de prueba Google puede mostrar el aviso de «aplicación no verificada» y las
    autorizaciones caducan a los 7 días (volver a iniciar sesión cada semana). En
    Google Cloud Console > Credenciales > cliente OAuth web, añadir
-   `https://homepilab-juampi.duckdns.org` a **Orígenes autorizados de JavaScript** y,
+   `https://<dominio>` a **Orígenes autorizados de JavaScript** y,
    en la pantalla de consentimiento, revisar que los dos miembros del hogar figuran
    como usuarios de prueba. Si Google rechaza el origen, **parar**: no seguir; la
    decisión la toma el propietario según la historia.
@@ -743,9 +761,9 @@ Tras el despliegue, desde el servidor (el nombre es el valor de `WEB_HOST`):
 ```bash
 sudo docker inspect -f '{{.State.Health.Status}}' happymeal-web-1
 sudo docker ps --filter name=happymeal-web-1
-curl --silent --head https://homepilab-juampi.duckdns.org/ | head -n 1
-curl --silent --output /dev/null --write-out "%{http_code}\n" https://homepilab-juampi.duckdns.org/api/recipes
-curl --silent --output /dev/null --write-out "%{http_code}\n" https://homepilab-juampi.duckdns.org/health
+curl --silent --head https://$env:HOMELAB_HOST/ | head -n 1
+curl --silent --output /dev/null --write-out "%{http_code}\n" https://$env:HOMELAB_HOST/api/recipes
+curl --silent --output /dev/null --write-out "%{http_code}\n" https://$env:HOMELAB_HOST/health
 ```
 
 El contenedor `web` debe estar `healthy`; la tercera orden debe responder `HTTP/2 200` con
@@ -817,14 +835,14 @@ Desde **PowerShell en el ordenador**:
 ```powershell
 git -C C:\Repos\HappyMeal fetch origin
 git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-deploy-setup.tgz" "origin/develop:Happymeal-BE" deploy
-scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" juampi@192.168.1.142:/home/juampi/
+scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}:/home/${env:HOMELAB_USER}/"
 ```
 
 En el servidor, como root:
 
 ```bash
 install -d -m 700 /root/happymeal-deploy-setup
-tar -xzf /home/juampi/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
+tar -xzf /home/<usuario>/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
 bash /root/happymeal-deploy-setup/deploy/install.sh   # debe mostrar "Installed."
 grep -c 'happymeal-recognizer:' /etc/happymeal/compose.testing.yml   # debe imprimir 1
 grep -c 'pull recognizer' /usr/local/sbin/happymeal-deploy   # debe imprimir 1
@@ -1034,14 +1052,14 @@ despliegue sigue usando el script y el Compose anteriores y no arranca RabbitMQ.
    ```powershell
    git -C C:\Repos\HappyMeal fetch origin
    git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-deploy-setup.tgz" "origin/feature/48-reliable-rabbitmq-messaging:Happymeal-BE" deploy
-   scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" juampi@192.168.1.142:/home/juampi/
+   scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}:/home/${env:HOMELAB_USER}/"
    ```
 
    En el servidor, como root:
 
    ```bash
    install -d -m 700 /root/happymeal-deploy-setup
-   tar -xzf /home/juampi/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
+   tar -xzf /home/<usuario>/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
    bash /root/happymeal-deploy-setup/deploy/install.sh   # debe mostrar "Installed."
    grep -c 'RABBITMQ_DEFAULT_PASS' /etc/happymeal/compose.testing.yml   # debe imprimir 1
    grep -c '^deploy_optional rabbitmq' /usr/local/sbin/happymeal-deploy   # debe imprimir 1
