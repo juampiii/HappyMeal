@@ -60,7 +60,14 @@ const weekDays: WeekDay[] = ['monday', 'tuesday', 'wednesday', 'thursday', 'frid
       @if (day(); as planned) {
         <section class="menu-day">
           @for (meal of planned.meals; track meal.mealType) {
-            <app-menu-meal [meal]="meal" [isPast]="menu.isPast" />
+            <app-menu-meal
+              [meal]="meal"
+              [isPast]="menu.isPast"
+              [weekStart]="menu.weekStart"
+              [day]="planned.day"
+              [householdSize]="menu.householdSize"
+              (changed)="refresh()"
+            />
           }
         </section>
       }
@@ -140,6 +147,17 @@ export class MenuDayPage {
       if (requestId === this.requestId) this.failure.set(error);
     } finally {
       if (requestId === this.requestId) this.loading.set(false);
+    }
+  }
+
+  /** Shows the server's current week after a change, without clearing the view. */
+  async refresh() {
+    const requestId = ++this.requestId;
+    try {
+      const week = await this.menus.week(this.weekStart());
+      if (requestId === this.requestId) this.week.set(week);
+    } catch (error) {
+      if (requestId === this.requestId) this.failure.set(error);
     }
   }
 
