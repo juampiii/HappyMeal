@@ -48,7 +48,7 @@ internal RecipeStep(
 ## Mapping across layers
 
 - Put request DTO to Application command mappings in a static `<Entity>Mapper`
-  class under `Happymeal.API/Mappers`, such as `RecipeMapper`.
+  class under `RecipeBook/src/API/Mappers`, such as `RecipeMapper`.
 - Use `MapToCommand` overloads for distinct request types. Receive the request
   first, followed by route identifiers or other information needed to build the
   command. An update identifier comes explicitly from the route.
@@ -61,7 +61,7 @@ internal RecipeStep(
   mapper when there is no request DTO to map.
 
 - Map Application commands to domain params through a feature-local static
-  `<Entity>Mapper` under `Happymeal.Application/Features/<Feature>/Mappers`.
+  `<Entity>Mapper` under `RecipeBook/src/Application/Features/<Feature>/Mappers`.
   Use `MapToParams` overloads for each command type, with named constructor
   arguments on separate lines. Handlers keep the resulting `parameters` in a
   local variable before calling the domain factory or mutator.

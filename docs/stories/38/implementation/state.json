@@ -76,13 +76,14 @@
             "api, migrate and web images build with the same names; dotnet ef migrations bundle works from the new path",
             "Solution, Dockerfile (RecipeBook/Dockerfile, context Happymeal-BE), publish-images.sh, testing.yml, AGENTS.md, README.md, build.ps1, skills and docs/learning use the new paths"
           ],
-          "status": "pending",
-          "fix_rounds": 0,
-          "commit": null,
+          "status": "done",
+          "fix_rounds": 1,
+          "commit": "0d7490e",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "round 1 fail (major: stale path in Happymeal-FE/README.md); fixed in 0d7490e and checked by the orchestrator on the diff and a grep, not re-reviewed"
+          },
+          "base_sha": "476039b"
         },
         {
           "id": "be2",
@@ -93,13 +94,14 @@
             "A token without the claim is still accepted by the recipe book; existing session and recipe tests pass unchanged",
             "Unit tests on the issuer and an integration test on real sign-in and refresh"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "d173ca7",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "minors: a missing comma in a doc comment; a using out of order in a test"
+          },
+          "base_sha": "0d7490e"
         },
         {
           "id": "be3a",
@@ -111,13 +113,14 @@
             "Starts with the API unreachable and answers /health 200; 401 without a valid session; valid sessions accepted from the first request once the API is back",
             "Integration test of start and migration"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "6cabbc2",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "minors: settings names missing in operations.md (added by the orchestrator); Dockerfile copies only Shared/Common csproj, be4 must add Contracts and Messaging when it references them"
+          },
+          "base_sha": "d173ca7"
         },
         {
           "id": "be3b",
@@ -129,13 +132,14 @@
             "Locally with Compose /health of the service answers and its database has the migration",
             "operations.md matches the diff"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "2839d94",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "minors: a missing password aborts the whole deployment through compose config (same as RABBITMQ_PASSWORD; README row imprecise); README variable table and install.sh description omit MENUPLANNING_DB_PASSWORD; no automatic check of the manual databases.conf line"
+          },
+          "base_sha": "6cabbc2"
         },
         {
           "id": "be4",
@@ -147,13 +151,14 @@
             "GET /api/menus/recipes per the contract, filter by name",
             "RabbitMqFixture moves to Shared/Testing (Happymeal.Testing) and is used by both services' integration tests"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "7c6adf1",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "minor: operations.md requirement 12 lacked the Messaging settings (fixed by the orchestrator)"
+          },
+          "base_sha": "2839d94"
         },
         {
           "id": "be5a",
@@ -164,13 +169,14 @@
             "Migration applies on top of the empty first one",
             "Domain unit tests for the invariants"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "496532b",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "minors: undefined DayOfWeek/MealType values pass the domain guards; be5b must validate inputs and map DbUpdateException from the unique indexes"
+          },
+          "base_sha": "7c6adf1"
         },
         {
           "id": "be5b",
@@ -182,20 +188,22 @@
             "Hidden recipe after planning stays with recipeHidden; exceedsHouseholdSize; replace keeps servings; same recipe in two meals independent; two members, last change wins",
             "New codes in docs/api-error-codes.md"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "aa0f81e",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "minors: a recipeId that is not a uuid answers request.invalid instead of validation.failed; after two collisions every write answers menu.recipeAlreadyInMeal"
+          },
+          "base_sha": "496532b"
         }
       ],
       "full_review": {
-        "verdict": null,
-        "report": null
+        "verdict": "pass",
+        "report": "round 1 fail (major: operations.md incomplete, fixed by the orchestrator in 9a9c0fa; messaging.md stale, fixed in e6032e3); second pass pass at e6032e3; open minor: CI does not run on pull requests into the story branch"
       },
-      "pr": null
+      "pr": "https://github.com/juampiii/HappyMeal/pull/78",
+      "fix_rounds_full": 1
     },
     {
       "id": "fe",
@@ -232,13 +240,14 @@
             "With the upstream missing, Caddy starts, serves the app and /healthz and answers 502 only on /api/menus*",
             "The smoke test covers it; /api/* still reaches the API"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "04ecfd7",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "minor: /api/menus* is a prefix match (as the plan says); logged only"
+          },
+          "base_sha": "476039b"
         },
         {
           "id": "fe2",
@@ -249,13 +258,14 @@
             "Menu route and a menu entry; home stays the recipe list",
             "Unit tests"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "264b7fd",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "no findings"
+          },
+          "base_sha": "04ecfd7"
         },
         {
           "id": "fe3",
@@ -266,13 +276,14 @@
             "Navigation between weeks; past weeks have no editing controls",
             "Unit tests; checked at phone width"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "18a2ebc",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "no findings"
+          },
+          "base_sha": "264b7fd"
         },
         {
           "id": "fe4",
@@ -283,13 +294,14 @@
             "Reachable from the weekly view, weekly stays the default",
             "Unit tests"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "86461dc",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "minor: a spec title says it checks the past-week note but only checks loading; logged"
+          },
+          "base_sha": "18a2ebc"
         },
         {
           "id": "fe5",
@@ -301,13 +313,14 @@
             "Unsaved input kept across failures; errors translated from codes",
             "Unit tests"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "297bf2a",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "minors: servings error not linked with aria-describedby and no focus move; closing the picker does not cancel an in-flight search (late error, empty text beside an error)"
+          },
+          "base_sha": "86461dc"
         },
         {
           "id": "fe6",
@@ -317,20 +330,22 @@
             "Plans a week, changes and replaces a recipe, sees servings and hidden warnings, finds a past week read only",
             "npm run format:check, npm test -- --watch=false, npm run build and the Playwright flow pass"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "84b7130",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "minor: the API mock has no 400 validation paths"
+          },
+          "base_sha": "297bf2a"
         }
       ],
       "full_review": {
-        "verdict": null,
-        "report": null
+        "verdict": "pass",
+        "report": "round 1 fail (2 major accessibility: focus, servings error association; fixed in 4da5e74); second pass pass; open minor: a servings field error would not show in the replace and remove panels (no known path)"
       },
-      "pr": null
+      "pr": "https://github.com/juampiii/HappyMeal/pull/79",
+      "fix_rounds_full": 1
     }
   ],
   "created": [
@@ -369,6 +384,78 @@
       "how_to_remove": "git worktree remove ../HappyMeal-worktrees/38-story",
       "cleanup": "auto",
       "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/38-plan-weekly-menu-be",
+      "location": "local (remote after push)",
+      "created_at": "2026-12-09",
+      "how_to_remove": "git branch -d feature/38-plan-weekly-menu-be (and git push origin --delete after its PR is merged)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/38-plan-weekly-menu-fe",
+      "location": "local (remote after push)",
+      "created_at": "2026-12-09",
+      "how_to_remove": "git branch -d feature/38-plan-weekly-menu-fe (and git push origin --delete after its PR is merged)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "38-be",
+      "location": "C:/Repos/HappyMeal-worktrees/38-be",
+      "created_at": "2026-12-09",
+      "how_to_remove": "git worktree remove ../HappyMeal-worktrees/38-be",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "38-fe",
+      "location": "C:/Repos/HappyMeal-worktrees/38-fe",
+      "created_at": "2026-12-09",
+      "how_to_remove": "git worktree remove ../HappyMeal-worktrees/38-fe",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "happymeal-web:smoke",
+      "location": "local Docker",
+      "created_at": "2026-12-09",
+      "how_to_remove": "docker rmi happymeal-web:smoke",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "folder",
+      "name": "test-results",
+      "location": "C:/Repos/HappyMeal-worktrees/38-fe/Happymeal-FE/test-results",
+      "created_at": "2026-12-09",
+      "how_to_remove": "delete the folder (git-ignored)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "folder",
+      "name": "dist",
+      "location": "C:/Repos/HappyMeal-worktrees/38-fe/Happymeal-FE/dist",
+      "created_at": "2026-12-09",
+      "how_to_remove": "delete the folder (git-ignored build output)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "debian:trixie-slim, postgres:18-trixie (pulled for tests) and Docker build cache",
+      "location": "local Docker",
+      "created_at": "2026-12-09",
+      "how_to_remove": "docker rmi debian:trixie-slim postgres:18-trixie; docker builder prune",
+      "cleanup": "ask",
+      "status": "active"
     }
   ],
   "queue": [],
@@ -378,6 +465,6 @@
     "docs": null,
     "clean": null
   },
-  "phase": "execute",
+  "phase": "deliver",
   "updated": "2026-12-09"
 }

@@ -6,23 +6,26 @@ Happymeal-BE is a .NET 10 (C# 14) solution with a pragmatic Clean Architecture.
 
 ```text
 Happymeal.slnx
-├── src/
-│   ├── Happymeal.Common          shared building blocks
-│   ├── Happymeal.Contracts       messages shared between services
-│   ├── Happymeal.Messaging       reliable messaging over RabbitMQ
-│   ├── Happymeal.Domain
-│   ├── Happymeal.Application
-│   ├── Happymeal.Infrastructure
-│   └── Happymeal.API
-├── tests/
-│   ├── Happymeal.UnitTests
-│   └── Happymeal.IntegrationTests
+├── Shared/
+│   ├── Common                    Happymeal.Common: shared building blocks
+│   ├── Contracts                 Happymeal.Contracts: messages shared between services
+│   └── Messaging                 Happymeal.Messaging: reliable messaging over RabbitMQ
+├── RecipeBook/
+│   ├── Dockerfile                api and migrate images (build context: Happymeal-BE)
+│   ├── src/
+│   │   ├── Domain                Happymeal.Domain
+│   │   ├── Application           Happymeal.Application
+│   │   ├── Infrastructure        Happymeal.Infrastructure
+│   │   └── API                   Happymeal.API
+│   └── tests/
+│       ├── Unit                  Happymeal.UnitTests
+│       └── Integration           Happymeal.IntegrationTests
 ├── docker-compose.yml            local PostgreSQL
 ├── global.json                   SDK 10.0.400+, Microsoft.Testing.Platform runner
 └── .config/dotnet-tools.json     dotnet-ef
 ```
 
-Folders, project files, namespaces and assembly names use the `Happymeal.*` convention.
+Project files, namespaces and assembly names use the `Happymeal.*` convention; folders are short because `Shared/` and the service folder give the context.
 
 ## Project Responsibilities
 
