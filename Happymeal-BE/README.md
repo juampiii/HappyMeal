@@ -10,6 +10,8 @@ Run commands from `Happymeal-BE/`. Copy `.env.example` to `.env` (`Copy-Item .en
 
 `RABBITMQ_PASSWORD` is the password of the RabbitMQ user `happymeal`. Compose requires it, also in an existing `.env`. RabbitMQ creates the user only when its volume is empty, so changing the value later does not change the password.
 
+`MENUPLANNING_DB_PASSWORD` is the password of the PostgreSQL user `menuplanning`, owner of the database `menuplanning` used by the menu service (`MenuPlanning`). Compose requires it, also in an existing `.env`; the default of `.env.example`, `menuplanning_local_dev`, matches `appsettings.Development.json`. Compose creates the user and the database if missing (service `menuplanning-db`), migrates them (`menuplanning-migrate`) and starts `menuplanning`, which answers `http://127.0.0.1:8093/health`.
+
 Compose passes these settings to the API:
 
 | Configuration key | Environment variable | Value in Compose |

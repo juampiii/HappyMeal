@@ -25,23 +25,31 @@ cat > /usr/local/bin/systemctl <<'MOCK'
 [ "$*" = 'reload ssh' ]
 MOCK
 chmod 755 /usr/local/bin/{docker,systemctl}
+# expect_missing_password FILE [NAME]: the installation stops because NAME (default RABBITMQ_PASSWORD) is unusable.
 expect_missing_password() {
   if bash /source/install.sh >/tmp/install-log 2>&1; then
-    echo 'Expected installation to require RABBITMQ_PASSWORD' >&2; exit 1
+    echo "Expected installation to require ${2:-RABBITMQ_PASSWORD}" >&2; exit 1
   fi
-  grep -Fq "Add a non-empty RABBITMQ_PASSWORD=... line to $1" /tmp/install-log
+  grep -Fq "Add a non-empty ${2:-RABBITMQ_PASSWORD}=... line to $1" /tmp/install-log
 }
 installed=(/etc/happymeal/compose.testing.yml /usr/local/sbin/happymeal-deploy
   /usr/local/sbin/happymeal-ssh-dispatch /etc/sudoers.d/happymeal-deploy
   /etc/ssh/sshd_config.d/00-happymeal-deploy.conf)
 # First installation: the password is absent, then empty.
 for line in '' 'RABBITMQ_PASSWORD=' 'RABBITMQ_PASSWORD=""'; do
-  printf 'POSTGRES_PASSWORD=test-only\n%s\n' "$line" > /home/juampi/happymeal/.env
+  printf 'POSTGRES_PASSWORD=test-only\nMENUPLANNING_DB_PASSWORD=test-only\n%s\n' "$line" > /home/juampi/happymeal/.env
   expect_missing_password /home/juampi/happymeal/.env
   for path in /etc/happymeal "${installed[@]}"; do [[ ! -e $path ]]; done
 done
 echo 'PASS: first installation without RabbitMQ password installs nothing'
-printf 'POSTGRES_PASSWORD=test-only\nHAPPYMEAL_TAG=old\nRABBITMQ_PASSWORD=test-only\n' > /home/juampi/happymeal/.env
+# The menu service password is required in the same way.
+for line in '' 'MENUPLANNING_DB_PASSWORD=' "MENUPLANNING_DB_PASSWORD=''"; do
+  printf 'POSTGRES_PASSWORD=test-only\nRABBITMQ_PASSWORD=test-only\n%s\n' "$line" > /home/juampi/happymeal/.env
+  expect_missing_password /home/juampi/happymeal/.env MENUPLANNING_DB_PASSWORD
+  for path in /etc/happymeal "${installed[@]}"; do [[ ! -e $path ]]; done
+done
+echo 'PASS: first installation without the menu service password installs nothing'
+printf 'POSTGRES_PASSWORD=test-only\nHAPPYMEAL_TAG=old\nRABBITMQ_PASSWORD=test-only\nMENUPLANNING_DB_PASSWORD=test-only\n' > /home/juampi/happymeal/.env
 sshd -T -C user=juampi,host=localhost,addr=127.0.0.1 > /tmp/admin-before
 bash /source/install.sh >/tmp/install-log
 sshd -T -C user=juampi,host=localhost,addr=127.0.0.1 > /tmp/admin-after
@@ -75,12 +83,21 @@ echo 'PASS: repeated installation preserves the protected runtime configuration'
 # old .env has a password, which must not hide that runtime.env lacks it.
 for path in "${installed[@]}"; do echo '# previously installed' > "$path"; done
 sha256sum "${installed[@]}" > /tmp/installed-before
-printf 'RABBITMQ_PASSWORD=test-only\n' > /home/juampi/happymeal/.env
+printf 'RABBITMQ_PASSWORD=test-only\nMENUPLANNING_DB_PASSWORD=test-only\n' > /home/juampi/happymeal/.env
 for line in '' 'RABBITMQ_PASSWORD=' $'RABBITMQ_PASSWORD=test-only\nRABBITMQ_PASSWORD='; do
-  printf 'POSTGRES_PASSWORD=test-only\n%s\n' "$line" > /etc/happymeal/runtime.env
+  printf 'POSTGRES_PASSWORD=test-only\nMENUPLANNING_DB_PASSWORD=test-only\n%s\n' "$line" > /etc/happymeal/runtime.env
   cp /etc/happymeal/runtime.env /tmp/runtime-before
   expect_missing_password /etc/happymeal/runtime.env
   sha256sum --check --quiet /tmp/installed-before
   cmp /tmp/runtime-before /etc/happymeal/runtime.env
 done
 echo 'PASS: missing RabbitMQ password replaces nothing in an existing installation'
+# An installation from before the menu service: runtime.env has the RabbitMQ password but not the new one.
+for line in '' 'MENUPLANNING_DB_PASSWORD=' $'MENUPLANNING_DB_PASSWORD=test-only\nMENUPLANNING_DB_PASSWORD='; do
+  printf 'POSTGRES_PASSWORD=test-only\nRABBITMQ_PASSWORD=test-only\n%s\n' "$line" > /etc/happymeal/runtime.env
+  cp /etc/happymeal/runtime.env /tmp/runtime-before
+  expect_missing_password /etc/happymeal/runtime.env MENUPLANNING_DB_PASSWORD
+  sha256sum --check --quiet /tmp/installed-before
+  cmp /tmp/runtime-before /etc/happymeal/runtime.env
+done
+echo 'PASS: missing menu service password replaces nothing in an existing installation'
