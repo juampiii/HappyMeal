@@ -352,7 +352,7 @@
       "manual_recovery": "none",
       "checks": [
         {
-          "request": "GET https://homepilab-juampi.duckdns.org/",
+          "request": "GET https://<dominio>/",
           "status": 200,
           "note": "app served"
         },

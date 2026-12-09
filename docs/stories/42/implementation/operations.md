@@ -16,9 +16,9 @@ See `Happymeal-BE/deploy/README.md`.
 | 2 | Reinstall `compose.testing.yml` and `happymeal-deploy` with `install.sh` (both, together) | Server | Administrator | Before merge | `diff` of installed files with the repository |
 | 3 | `ghcr.io/juampiii/happymeal-web` package set to Public after its first publication | GHCR | Owner | After the first publish. The first deploy of that run fails at pull (before stopping anything); make it public and re-run the deploy job | `docker manifest inspect` without login |
 | 4 | Nothing else listens on 80/443 on the server | Server | Administrator | Before merge | `ss -ltn` shows no listener |
-| 5 | Forward TCP 80 and 443 to 192.168.1.142 | Router | Owner | Before merge | Port reachable from mobile data |
+| 5 | Forward TCP 80 and 443 to <ip-lan> | Router | Owner | Before merge | Port reachable from mobile data |
 | 6 | Open 80/443 in the server firewall with the persistent pattern of the SSH drop-ins | Server | Administrator | Before merge | `iptables -L HPL_INPUT`, again after restarting Docker |
-| 7 | Register `https://homepilab-juampi.duckdns.org` as authorized JavaScript origin; review test users | Google Cloud console | Owner | Before the phone test | Console accepts it |
+| 7 | Register `https://<dominio>` as authorized JavaScript origin; review test users | Google Cloud console | Owner | Before the phone test | Console accepts it |
 | 8 | Volumes `happymeal-web-data` (certificates) and `happymeal-web-config` (Caddy config), created by Compose | Server | Compose | At first start | `docker volume ls` |
 | 9 | API published only on `127.0.0.1:8091` | Server | Compose | At deploy | API unreachable from another device; `/health` works locally |
 

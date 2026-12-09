@@ -30,7 +30,7 @@ y la publicación de la API en Internet quedan fuera de esta historia.
 - El backend ya tenía Dockerfile, migraciones y Docker Compose. La API y PostgreSQL
   estaban funcionando en el homelab mediante un despliegue manual.
 - El servidor era Debian 13 sobre arquitectura `x86_64`, con Docker y Compose.
-  Su dirección local era `192.168.1.142`.
+  Su dirección local era `<ip-lan>`.
 - El proyecto Compose existente se llamaba `happymeal`. Había que conservar su
   volumen de PostgreSQL y evitar interferir con los demás servicios del equipo.
 - La API utilizaba el puerto local `8091`. El puerto `8090` correspondía a otro
@@ -345,7 +345,7 @@ en verde y `Healthy deployment` para ese commit.
 | --- | --- | --- | --- |
 | 2 y 5 | La primera propuesta era publicar versiones y desplegar manualmente | Se acordó automatizar al actualizar `develop` | El usuario pidió cubrir también el último paso |
 | 2 | Identificar las imágenes por commit; se habló del SHA corto | La implementación utiliza `sha-` seguido del SHA completo de 40 caracteres | Al advertirlo, el usuario aceptó continuar y posponer el ajuste |
-| 3 | Utilizar un nombre relacionado con HomePiLab | Se registró `homepilab-juampi.duckdns.org` | `homepilab.duckdns.org` ya estaba ocupado |
+| 3 | Utilizar un nombre relacionado con HomePiLab | Se registró `<dominio>` | `<otro-dominio>` ya estaba ocupado |
 | 3 | Habilitar el acceso externo mediante IP pública y redirección | Además se añadió una excepción IPv4 persistente al firewall del servidor | El acceso funcionaba en LAN, pero las reglas descartaban las conexiones externas |
 | 3 y 5 | Usar una clave exclusiva de Actions | Se corrigió el contenido del secreto tras un fallo `error in libcrypto` | SSH no podía cargar la clave privada guardada inicialmente |
 | 4 | Automatizar descarga, migración y arranque | Se añadieron instalación controlada por root, comando SSH restringido, bloqueo, orden de ejecuciones y estado de recuperación | Limitar lo que Actions puede ejecutar y evitar actualizaciones simultáneas o reintentos inseguros |
@@ -363,7 +363,7 @@ no era parte del plan inicial del despliegue.
 | --- | --- | --- |
 | Instalación del servidor | El instalador completó las comprobaciones de Compose y sudoers | `install.sh` y configuración instalada en `/etc/happymeal` |
 | Actualización DDNS | El servicio actualizó Duck DNS y el nombre resolvió a una IPv4 pública | `homepilab-ddns.service`, su timer y resolución DNS |
-| Conectividad y firewall | El acceso externo por SSH quedó operativo tras aplicar la excepción persistente | Redirección TCP 2222 → 22 y drop-in de `homepilab-firewall.service` |
+| Conectividad y firewall | El acceso externo por SSH quedó operativo tras aplicar la excepción persistente | Redirección TCP <puerto-ssh> → 22 y drop-in de `homepilab-firewall.service` |
 | Despliegue del PR #17 | `test`, `publish` y `deploy` terminaron correctamente para el commit indicado | [PR #17](https://github.com/juampiii/HappyMeal/pull/17), commit `a127cf4965e993a3a60349955031dc6d7865e77d` |
 | Pruebas automatizadas | El job `test` completó build, pruebas unitarias, integración y escenarios de despliegue e instalación SSH | `.github/workflows/testing.yml` |
 | Copia previa | Se comprobó un archivo de 4.934 bytes correspondiente al primer despliegue | `/var/backups/happymeal/20261122T092800056522067-a127cf4965e993a3a60349955031dc6d7865e77d.dump` |
@@ -416,8 +416,8 @@ del procedimiento y las precauciones para su mantenimiento son las siguientes:
 | Ámbito | Nombre | Finalidad |
 | --- | --- | --- |
 | Variable de repositorio | `HOMELAB_DEPLOY_ENABLED` | `true` permite nuevos despliegues; `false` o ausente los omite |
-| Variable del entorno `testing` | `HOMELAB_HOST` | Nombre de destino: `homepilab-juampi.duckdns.org` |
-| Variable del entorno `testing` | `HOMELAB_SSH_PORT` | Puerto SSH externo: `2222` |
+| Variable del entorno `testing` | `HOMELAB_HOST` | Nombre de destino: `<dominio>` |
+| Variable del entorno `testing` | `HOMELAB_SSH_PORT` | Puerto SSH externo: `<puerto-ssh>` |
 | Secreto del entorno `testing` | `HOMELAB_SSH_KEY` | Clave privada exclusiva de la cuenta de despliegue |
 | Secreto del entorno `testing` | `HOMELAB_KNOWN_HOSTS` | Identidad pública del servidor asociada al nombre y puerto |
 | Generado por GitHub para la ejecución | `GITHUB_TOKEN` | Autenticación en GHCR; el job de publicación solicita `packages: write` |
@@ -429,10 +429,10 @@ Desactivarlo no cancela una migración ya iniciada ni revierte una versión.
 
 | Elemento | Ubicación o función |
 | --- | --- |
-| Nombre público y redirección | `homepilab-juampi.duckdns.org:2222` → `192.168.1.142:22` |
+| Nombre público y redirección | `<dominio>:<puerto-ssh>` → `<ip-lan>:22` |
 | Cuenta de despliegue | `happymeal-deploy`; comando permitido: `deploy <SHA completo> <número de ejecución>` |
 | Cuenta personal | `juampi`; usa su propia clave y no la de Actions |
-| API en LAN | [Health](http://192.168.1.142:8091/health) y [recetas](http://192.168.1.142:8091/api/recipes) |
+| API en LAN | [Health](http://<ip-lan>:8091/health) y [recetas](http://<ip-lan>:8091/api/recipes) |
 | Configuración instalada | `/etc/happymeal/compose.testing.yml` y `/etc/happymeal/runtime.env` |
 | Contraseña de PostgreSQL | En la configuración del servidor; no se copia al workflow ni a este documento |
 | Scripts instalados | `/usr/local/sbin/happymeal-deploy` y `/usr/local/sbin/happymeal-ssh-dispatch` |
