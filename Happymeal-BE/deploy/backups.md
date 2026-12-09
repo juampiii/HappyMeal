@@ -868,7 +868,9 @@ anterior: descargarlos con el [método B](#b-descargar-desde-la-web-de-drive).
 La historia que cree una base con datos del hogar debe incluirla. La lista instalada
 contiene `happymeal` y, desde la historia 38, `menuplanning` (`menuplanning
 happymeal-postgres menuplanning menuplanning`), que el despliegue crea si falta; en un
-servidor ya instalado la línea se añade a mano, porque el instalador no sustituye la lista. Solo sirve para
+servidor ya instalado la línea se añade a mano, porque el instalador no sustituye la lista, y
+**después del primer despliegue correcto de `menuplanning`**: antes la base no existe y la copia
+programada espera hasta 5 minutos, termina fallida y envía el aviso de fallo. Solo sirve para
 PostgreSQL en un contenedor Docker del servidor, con `pg_isready`, `pg_dump` y
 `pg_restore` dentro y un usuario que pueda conectar desde dentro sin contraseña.
 
