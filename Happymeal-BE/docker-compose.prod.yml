@@ -40,5 +40,46 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # Creates the database and user of MenuPlanning inside the existing PostgreSQL container. PostgreSQL only
+  # creates its first database on an empty volume, so this runs on every start and can be repeated.
+  menuplanning-db:
+    image: postgres:18-alpine
+    environment:
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      MENUPLANNING_DB_PASSWORD: ${MENUPLANNING_DB_PASSWORD:?Set MENUPLANNING_DB_PASSWORD to the password of the menuplanning database user}
+    command:
+      - sh
+      - -c
+      - |-
+        psql -h postgres -U happymeal -d happymeal -v ON_ERROR_STOP=1 -q -v "pw=$$MENUPLANNING_DB_PASSWORD" <<'SQL'
+        SELECT format('CREATE ROLE menuplanning LOGIN PASSWORD %L', :'pw') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'menuplanning') \gexec
+        SELECT format('ALTER ROLE menuplanning LOGIN PASSWORD %L', :'pw') \gexec
+        SELECT 'CREATE DATABASE menuplanning OWNER menuplanning' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'menuplanning') \gexec
+        SQL
+    depends_on:
+      postgres:
+        condition: service_healthy
+    restart: 'no'
+
+  menuplanning-migrate:
+    image: happymeal-menuplanning-migrate:${HAPPYMEAL_TAG}
+    command: ["--connection", "Host=postgres;Port=5432;Database=menuplanning;Username=menuplanning;Password=${MENUPLANNING_DB_PASSWORD}"]
+    depends_on:
+      menuplanning-db:
+        condition: service_completed_successfully
+    restart: 'no'
+
+  menuplanning:
+    image: happymeal-menuplanning:${HAPPYMEAL_TAG}
+    environment:
+      ConnectionStrings__MenuPlanning: "Host=postgres;Port=5432;Database=menuplanning;Username=menuplanning;Password=${MENUPLANNING_DB_PASSWORD}"
+      Authentication__ApiAddress: http://api:8080
+    ports:
+      - "8093:8080"
+    depends_on:
+      menuplanning-migrate:
+        condition: service_completed_successfully
+    restart: unless-stopped
+
 volumes:
   happymeal-postgres-data:

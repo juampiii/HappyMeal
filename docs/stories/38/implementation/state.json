@@ -1,0 +1,470 @@
+{
+  "story": {
+    "id": "38",
+    "title": "Plan the weekly menu"
+  },
+  "story_doc": "docs/stories/38/README.md",
+  "story_branch": "feature/38-plan-weekly-menu",
+  "mode": "parallel",
+  "contract": "docs/stories/38/implementation/contract.md",
+  "operations": "docs/stories/38/implementation/operations.md",
+  "permissions": {
+    "commit": true,
+    "push_and_open_pr": true,
+    "cleanup": "local-auto"
+  },
+  "preflight": {
+    "tools": [
+      {
+        "name": "dotnet 10.0.405",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "Docker 29.9.3",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "node v24.16.0 / npm 11.13.0",
+        "status": "ok",
+        "decision": ""
+      }
+    ],
+    "external_data": []
+  },
+  "repos": [
+    {
+      "id": "be",
+      "role": "backend",
+      "path": "C:/Repos/HappyMeal",
+      "scope": [
+        "Happymeal-BE",
+        ".github/workflows"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "dotnet build Happymeal.slnx -c Release -p:EnforceCodeStyleInBuild=true",
+        "unit_tests": "dotnet test --project tests/Happymeal.UnitTests -c Release --no-build",
+        "style": "(part of build)",
+        "integration_tests": "dotnet test --project tests/Happymeal.IntegrationTests -c Release --no-build",
+        "e2e_tests": ""
+      },
+      "bootstrap": [
+        "dotnet tool restore",
+        "dotnet restore Happymeal.slnx"
+      ],
+      "integration_local": "allowed",
+      "plan_steps": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5"
+      ],
+      "branch": "feature/38-plan-weekly-menu-be",
+      "worktree": "C:/Repos/HappyMeal-worktrees/38-be",
+      "substeps": [
+        {
+          "id": "be1",
+          "title": "Reorganize the backend into Shared, RecipeBook and MenuPlanning folders",
+          "outcome": "Only moves: projects live in Shared/ and RecipeBook/, nothing changes in behavior",
+          "acceptance_criteria": [
+            "git diff -M shows renames and path edits only, no logic",
+            "Release build with code style, unit tests and integration tests give the same results as before",
+            "api, migrate and web images build with the same names; dotnet ef migrations bundle works from the new path",
+            "Solution, Dockerfile (RecipeBook/Dockerfile, context Happymeal-BE), publish-images.sh, testing.yml, AGENTS.md, README.md, build.ps1, skills and docs/learning use the new paths"
+          ],
+          "status": "done",
+          "fix_rounds": 1,
+          "commit": "0d7490e",
+          "review": {
+            "verdict": "pass",
+            "report": "round 1 fail (major: stale path in Happymeal-FE/README.md); fixed in 0d7490e and checked by the orchestrator on the diff and a grep, not re-reviewed"
+          },
+          "base_sha": "476039b"
+        },
+        {
+          "id": "be2",
+          "title": "Household size in the session token",
+          "outcome": "Access tokens carry the integer claim household_size",
+          "acceptance_criteria": [
+            "A token issued after sign-in and after refresh contains household_size equal to the member count of the household",
+            "A token without the claim is still accepted by the recipe book; existing session and recipe tests pass unchanged",
+            "Unit tests on the issuer and an integration test on real sign-in and refresh"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "d173ca7",
+          "review": {
+            "verdict": "pass",
+            "report": "minors: a missing comma in a doc comment; a using out of order in a test"
+          },
+          "base_sha": "0d7490e"
+        },
+        {
+          "id": "be3a",
+          "title": "MenuPlanning projects, database and migration image",
+          "outcome": "MenuPlanning service starts, migrates its own database and answers /health",
+          "acceptance_criteria": [
+            "MenuPlanning/src/{Domain,Application,Infrastructure,API} and tests/{Unit,Integration} with the conventions of the recipe book; references Shared only",
+            "MenuPlanningDbContext with an empty first migration; Dockerfile with api and migrate images",
+            "Starts with the API unreachable and answers /health 200; 401 without a valid session; valid sessions accepted from the first request once the API is back",
+            "Integration test of start and migration"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "6cabbc2",
+          "review": {
+            "verdict": "pass",
+            "report": "minors: settings names missing in operations.md (added by the orchestrator); Dockerfile copies only Shared/Common csproj, be4 must add Contracts and Messaging when it references them"
+          },
+          "base_sha": "d173ca7"
+        },
+        {
+          "id": "be3b",
+          "title": "Deploy MenuPlanning as an optional component",
+          "outcome": "Compose, deployment, backup and tests treat menuplanning as optional",
+          "acceptance_criteria": [
+            "menuplanning in the Compose files, .env.example, publish-images.sh and happymeal-deploy (database and user created if missing, repeatable; backup; migrate; start; check) after the API is verified, line in databases.conf",
+            "test-deploy.sh and test-install.sh cover a healthy service, a failed migration and a service that does not start, with API and web staying deployed",
+            "Locally with Compose /health of the service answers and its database has the migration",
+            "operations.md matches the diff"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "2839d94",
+          "review": {
+            "verdict": "pass",
+            "report": "minors: a missing password aborts the whole deployment through compose config (same as RABBITMQ_PASSWORD; README row imprecise); README variable table and install.sh description omit MENUPLANNING_DB_PASSWORD; no automatic check of the manual databases.conf line"
+          },
+          "base_sha": "6cabbc2"
+        },
+        {
+          "id": "be4",
+          "title": "Copy of published recipes in MenuPlanning",
+          "outcome": "Consumers of recipe.published and recipe.hidden and GET /api/menus/recipes",
+          "acceptance_criteria": [
+            "Per recipe: id, household, name, servings, availability and highest version applied; consumer rule of the contract of story 48",
+            "Published appears in the list, hidden disappears but is kept; hidden before published of same or lower version leaves it hidden; repeated message changes nothing; other household never appears",
+            "GET /api/menus/recipes per the contract, filter by name",
+            "RabbitMqFixture moves to Shared/Testing (Happymeal.Testing) and is used by both services' integration tests"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "7c6adf1",
+          "review": {
+            "verdict": "pass",
+            "report": "minor: operations.md requirement 12 lacked the Messaging settings (fixed by the orchestrator)"
+          },
+          "base_sha": "2839d94"
+        },
+        {
+          "id": "be5a",
+          "title": "Weekly menu model, mapping and migration",
+          "outcome": "WeeklyMenu aggregate persisted, one writer for model, mapping and migration",
+          "acceptance_criteria": [
+            "WeeklyMenu (household, Monday) with meals Monday-Friday lunch/dinner and planned recipes (recipe, servings); week created on first change; recipe unique within a meal",
+            "Migration applies on top of the empty first one",
+            "Domain unit tests for the invariants"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "496532b",
+          "review": {
+            "verdict": "pass",
+            "report": "minors: undefined DayOfWeek/MealType values pass the domain guards; be5b must validate inputs and map DbUpdateException from the unique indexes"
+          },
+          "base_sha": "7c6adf1"
+        },
+        {
+          "id": "be5b",
+          "title": "Menu API: rules, errors and warnings",
+          "outcome": "Every acceptance criterion of the story shown by tests against the API",
+          "acceptance_criteria": [
+            "Routes, payloads, errors and week resource exactly as in contract.md",
+            "Time zone from MenuPlanning:TimeZone via TimeProvider; Monday after midnight in Madrid and the last day of the previous week covered",
+            "Hidden recipe after planning stays with recipeHidden; exceedsHouseholdSize; replace keeps servings; same recipe in two meals independent; two members, last change wins",
+            "New codes in docs/api-error-codes.md"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "aa0f81e",
+          "review": {
+            "verdict": "pass",
+            "report": "minors: a recipeId that is not a uuid answers request.invalid instead of validation.failed; after two collisions every write answers menu.recipeAlreadyInMeal"
+          },
+          "base_sha": "496532b"
+        }
+      ],
+      "full_review": {
+        "verdict": "pass",
+        "report": "round 1 fail (major: operations.md incomplete, fixed by the orchestrator in 9a9c0fa; messaging.md stale, fixed in e6032e3); second pass pass at e6032e3; open minor: CI does not run on pull requests into the story branch"
+      },
+      "pr": "https://github.com/juampiii/HappyMeal/pull/78",
+      "fix_rounds_full": 1
+    },
+    {
+      "id": "fe",
+      "role": "frontend",
+      "path": "C:/Repos/HappyMeal",
+      "scope": [
+        "Happymeal-FE"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "npm run build",
+        "unit_tests": "npm test -- --watch=false",
+        "style": "npm run format:check",
+        "integration_tests": "",
+        "e2e_tests": "npm run test:e2e"
+      },
+      "bootstrap": [
+        "npm ci"
+      ],
+      "integration_local": "allowed",
+      "plan_steps": [
+        "3 (Caddyfile)",
+        "6"
+      ],
+      "branch": "feature/38-plan-weekly-menu-fe",
+      "worktree": "C:/Repos/HappyMeal-worktrees/38-fe",
+      "substeps": [
+        {
+          "id": "fe1",
+          "title": "Proxy route /api/menus* to menuplanning",
+          "outcome": "Caddyfile forwards /api/menus* before /api/*",
+          "acceptance_criteria": [
+            "With the upstream missing, Caddy starts, serves the app and /healthz and answers 502 only on /api/menus*",
+            "The smoke test covers it; /api/* still reaches the API"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "04ecfd7",
+          "review": {
+            "verdict": "pass",
+            "report": "minor: /api/menus* is a prefix match (as the plan says); logged only"
+          },
+          "base_sha": "476039b"
+        },
+        {
+          "id": "fe2",
+          "title": "Menu data layer, routes and texts",
+          "outcome": "Typed models and service for the contract, route and entry, Spanish and English catalogs",
+          "acceptance_criteria": [
+            "Models and service match contract.md; API codes translated, server prose never",
+            "Menu route and a menu entry; home stays the recipe list",
+            "Unit tests"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "264b7fd",
+          "review": {
+            "verdict": "pass",
+            "report": "no findings"
+          },
+          "base_sha": "04ecfd7"
+        },
+        {
+          "id": "fe3",
+          "title": "Weekly view",
+          "outcome": "Weekly view by default, phone layout, week navigation, past weeks read only",
+          "acceptance_criteria": [
+            "Monday to Friday with lunch and dinner and each planned recipe's name and servings",
+            "Navigation between weeks; past weeks have no editing controls",
+            "Unit tests; checked at phone width"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "18a2ebc",
+          "review": {
+            "verdict": "pass",
+            "report": "no findings"
+          },
+          "base_sha": "264b7fd"
+        },
+        {
+          "id": "fe4",
+          "title": "Day view",
+          "outcome": "Day view over the same data",
+          "acceptance_criteria": [
+            "Route showing lunch and dinner of one day",
+            "Reachable from the weekly view, weekly stays the default",
+            "Unit tests"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "86461dc",
+          "review": {
+            "verdict": "pass",
+            "report": "minor: a spec title says it checks the past-week note but only checks loading; logged"
+          },
+          "base_sha": "18a2ebc"
+        },
+        {
+          "id": "fe5",
+          "title": "Edit planned recipes",
+          "outcome": "Add, change servings, replace and remove with picker and warnings",
+          "acceptance_criteria": [
+            "Picker fed by GET /api/menus/recipes; add defaults to household size",
+            "Servings warning without blocking, hidden warning with a link to read the recipe",
+            "Unsaved input kept across failures; errors translated from codes",
+            "Unit tests"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "297bf2a",
+          "review": {
+            "verdict": "pass",
+            "report": "minors: servings error not linked with aria-describedby and no focus move; closing the picker does not cancel an in-flight search (late error, empty text beside an error)"
+          },
+          "base_sha": "86461dc"
+        },
+        {
+          "id": "fe6",
+          "title": "Playwright flow",
+          "outcome": "Main flow checked in the browser",
+          "acceptance_criteria": [
+            "Plans a week, changes and replaces a recipe, sees servings and hidden warnings, finds a past week read only",
+            "npm run format:check, npm test -- --watch=false, npm run build and the Playwright flow pass"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "84b7130",
+          "review": {
+            "verdict": "pass",
+            "report": "minor: the API mock has no 400 validation paths"
+          },
+          "base_sha": "297bf2a"
+        }
+      ],
+      "full_review": {
+        "verdict": "pass",
+        "report": "round 1 fail (2 major accessibility: focus, servings error association; fixed in 4da5e74); second pass pass; open minor: a servings field error would not show in the replace and remove panels (no known path)"
+      },
+      "pr": "https://github.com/juampiii/HappyMeal/pull/79",
+      "fix_rounds_full": 1
+    }
+  ],
+  "created": [
+    {
+      "kind": "branch",
+      "name": "feature/38-plan-weekly-menu",
+      "location": "local and origin",
+      "created_at": "2026-12-09",
+      "how_to_remove": "git branch -d after the final PR is merged",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/38-plan-weekly-menu-refine, -plan",
+      "location": "local and origin",
+      "created_at": "2026-12-09",
+      "how_to_remove": "merged PRs #76 and #77; git branch -d, git push origin --delete",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "38-refine, 38-plan",
+      "location": "C:/Repos/HappyMeal-worktrees/",
+      "created_at": "2026-12-09",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "38-story",
+      "location": "C:/Repos/HappyMeal-worktrees/38-story",
+      "created_at": "2026-12-09",
+      "how_to_remove": "git worktree remove ../HappyMeal-worktrees/38-story",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/38-plan-weekly-menu-be",
+      "location": "local (remote after push)",
+      "created_at": "2026-12-09",
+      "how_to_remove": "git branch -d feature/38-plan-weekly-menu-be (and git push origin --delete after its PR is merged)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/38-plan-weekly-menu-fe",
+      "location": "local (remote after push)",
+      "created_at": "2026-12-09",
+      "how_to_remove": "git branch -d feature/38-plan-weekly-menu-fe (and git push origin --delete after its PR is merged)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "38-be",
+      "location": "C:/Repos/HappyMeal-worktrees/38-be",
+      "created_at": "2026-12-09",
+      "how_to_remove": "git worktree remove ../HappyMeal-worktrees/38-be",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "38-fe",
+      "location": "C:/Repos/HappyMeal-worktrees/38-fe",
+      "created_at": "2026-12-09",
+      "how_to_remove": "git worktree remove ../HappyMeal-worktrees/38-fe",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "happymeal-web:smoke",
+      "location": "local Docker",
+      "created_at": "2026-12-09",
+      "how_to_remove": "docker rmi happymeal-web:smoke",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "folder",
+      "name": "test-results",
+      "location": "C:/Repos/HappyMeal-worktrees/38-fe/Happymeal-FE/test-results",
+      "created_at": "2026-12-09",
+      "how_to_remove": "delete the folder (git-ignored)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "folder",
+      "name": "dist",
+      "location": "C:/Repos/HappyMeal-worktrees/38-fe/Happymeal-FE/dist",
+      "created_at": "2026-12-09",
+      "how_to_remove": "delete the folder (git-ignored build output)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "debian:trixie-slim, postgres:18-trixie (pulled for tests) and Docker build cache",
+      "location": "local Docker",
+      "created_at": "2026-12-09",
+      "how_to_remove": "docker rmi debian:trixie-slim postgres:18-trixie; docker builder prune",
+      "cleanup": "ask",
+      "status": "active"
+    }
+  ],
+  "queue": [],
+  "wrap_up": {
+    "verify_release": null,
+    "document": null,
+    "docs": null,
+    "clean": null
+  },
+  "phase": "deliver",
+  "updated": "2026-12-09"
+}
