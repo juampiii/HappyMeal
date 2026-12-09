@@ -10,10 +10,16 @@ import { createSignOut } from './auth/sign-out';
       <a routerLink="/" class="brand"><span class="brand-icon">H</span> HappyMeal</a>
       @if (auth.isSignedIn()) {
         <nav [attr.aria-label]="i18n.t('nav.label')">
-          <a routerLink="/" routerLinkActive="active" [routerLinkActiveOptions]="{ exact: true }">{{
-            i18n.t('nav.recipes')
+          <a
+            routerLink="/"
+            routerLinkActive="active"
+            ariaCurrentWhenActive="page"
+            [routerLinkActiveOptions]="{ exact: true }"
+            >{{ i18n.t('nav.recipes') }}</a
+          >
+          <a routerLink="/menu" routerLinkActive="active" ariaCurrentWhenActive="page">{{
+            i18n.t('nav.menu')
           }}</a>
-          <a routerLink="/menu" routerLinkActive="active">{{ i18n.t('nav.menu') }}</a>
         </nav>
       }
       <div class="header-tools">

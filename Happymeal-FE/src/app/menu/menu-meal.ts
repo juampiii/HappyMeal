@@ -1,5 +1,15 @@
 import { NgTemplateOutlet } from '@angular/common';
-import { Component, computed, inject, input, output, signal } from '@angular/core';
+import {
+  Component,
+  ElementRef,
+  Injector,
+  afterNextRender,
+  computed,
+  inject,
+  input,
+  output,
+  signal,
+} from '@angular/core';
 import { FormControl, FormGroup, ReactiveFormsModule } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { HttpErrorResponse } from '@angular/common/http';
@@ -51,6 +61,7 @@ type Panel =
                   class="quiet"
                   [disabled]="busy()"
                   [attr.aria-label]="i18n.t('menu.changeServingsFor', { name: planned.name })"
+                  [attr.data-trigger]="'servings-' + planned.id"
                   (click)="openServings(planned)"
                 >
                   {{ i18n.t('menu.changeServings') }}
@@ -60,6 +71,7 @@ type Panel =
                   class="quiet"
                   [disabled]="busy()"
                   [attr.aria-label]="i18n.t('menu.replaceFor', { name: planned.name })"
+                  [attr.data-trigger]="'replace-' + planned.id"
                   (click)="openReplace(planned)"
                 >
                   {{ i18n.t('menu.replace') }}
@@ -69,6 +81,7 @@ type Panel =
                   class="quiet danger"
                   [disabled]="busy()"
                   [attr.aria-label]="i18n.t('menu.removeFor', { name: planned.name })"
+                  [attr.data-trigger]="'remove-' + planned.id"
                   (click)="askToRemove(planned)"
                 >
                   {{ i18n.t('menu.remove') }}
@@ -83,6 +96,9 @@ type Panel =
                     inputmode="numeric"
                     min="1"
                     formControlName="servings"
+                    data-autofocus
+                    [attr.aria-invalid]="servingsError() ? 'true' : null"
+                    [attr.aria-describedby]="servingsError() ? uid + '-servings-error' : null"
                   />
                   <button type="submit" [disabled]="busy()">
                     {{ i18n.t('menu.saveServings') }}
@@ -90,12 +106,22 @@ type Panel =
                   <button type="button" class="quiet" [disabled]="busy()" (click)="close()">
                     {{ i18n.t('action.cancel') }}
                   </button>
+                  @if (servingsError()) {
+                    <p class="field-error" role="alert" [id]="uid + '-servings-error'">
+                      {{ servingsError() }}
+                    </p>
+                  }
                 </form>
               }
               @if (isPanel('remove', planned.id)) {
                 <section class="menu-panel notice" [attr.aria-label]="i18n.t('menu.remove')">
                   <p>{{ i18n.t('menu.confirmRemoveTitle', { name: planned.name }) }}</p>
-                  <button type="button" [disabled]="busy()" (click)="remove(planned)">
+                  <button
+                    type="button"
+                    data-autofocus
+                    [disabled]="busy()"
+                    (click)="remove(planned)"
+                  >
                     {{ i18n.t('menu.confirmRemove') }}
                   </button>
                   <button type="button" class="quiet" [disabled]="busy()" (click)="close()">
@@ -122,6 +148,7 @@ type Panel =
           [attr.aria-label]="
             i18n.t('menu.addTo', { meal: i18n.t(mealKey()), day: i18n.t(dayKey()) })
           "
+          data-trigger="add"
           (click)="openAdd()"
         >
           {{ i18n.t('menu.add') }}
@@ -141,7 +168,7 @@ type Panel =
       <section class="menu-panel picker" [attr.aria-label]="i18n.t('menu.pickerTitle')">
         <form [formGroup]="form" (ngSubmit)="search()" role="search">
           <label [for]="uid + '-name'">{{ i18n.t('menu.pickerSearchLabel') }}</label>
-          <input [id]="uid + '-name'" type="search" formControlName="name" />
+          <input [id]="uid + '-name'" type="search" formControlName="name" data-autofocus />
           <button type="submit" class="quiet" [disabled]="searching()">
             {{ i18n.t('menu.pickerSearch') }}
           </button>
@@ -153,16 +180,24 @@ type Panel =
               inputmode="numeric"
               min="1"
               formControlName="servings"
-              [attr.aria-describedby]="uid + '-hint'"
+              [attr.aria-invalid]="servingsError() ? 'true' : null"
+              [attr.aria-describedby]="
+                servingsError() ? uid + '-hint ' + uid + '-servings-error' : uid + '-hint'
+              "
             />
             <p class="hint" [id]="uid + '-hint'">
               {{ i18n.t('menu.servingsHint', { count: i18n.number(householdSize()) }) }}
             </p>
+            @if (servingsError()) {
+              <p class="field-error" role="alert" [id]="uid + '-servings-error'">
+                {{ servingsError() }}
+              </p>
+            }
           }
         </form>
         @if (searching()) {
           <p role="status">{{ i18n.t('menu.pickerLoading') }}</p>
-        } @else if (!results().length) {
+        } @else if (!results().length && !failed()) {
           <p class="menu-empty">{{ i18n.t('menu.pickerEmpty') }}</p>
         }
         <ul [attr.aria-label]="i18n.t('menu.pickerResults')" class="picker-results">
@@ -251,6 +286,12 @@ type Panel =
       font-size: 0.85rem;
       color: #52645a;
     }
+    .field-error {
+      flex-basis: 100%;
+      margin: 0;
+      font-size: 0.9rem;
+      color: #8b3927;
+    }
     .menu-meal .notice {
       margin: 8px 0;
       padding: 8px 12px;
@@ -267,6 +308,8 @@ type Panel =
 export class MenuMeal {
   private menus = inject(Menus);
   private apiErrors = inject(ApiErrors);
+  private host = inject<ElementRef<HTMLElement>>(ElementRef);
+  private injector = inject(Injector);
   readonly i18n = inject(I18n);
   meal = input.required<PlannedMeal>();
   isPast = input(false);
@@ -289,10 +332,18 @@ export class MenuMeal {
   readonly status = signal<TranslationKey | null>(null);
   private searchId = 0;
 
-  readonly error = computed(() => {
+  readonly failed = computed(() => this.failure() !== null);
+  /** The servings message that belongs to the servings field: client validation or an API field error. */
+  readonly servingsError = computed(() => {
     if (this.validation()) return this.i18n.t('menu.servingsInvalid');
-    return this.failure() === null ? '' : this.apiErrors.message(this.failure());
+    return this.failure() === null
+      ? ''
+      : this.apiErrors.fieldMessages(this.failure(), 'servings').join(' ');
   });
+  /** Errors that do not belong to a field. */
+  readonly error = computed(() =>
+    this.failure() === null || this.servingsError() ? '' : this.apiErrors.message(this.failure()),
+  );
 
   get uid() {
     return `meal-${this.day()}-${this.meal().mealType}`;
@@ -317,26 +368,54 @@ export class MenuMeal {
     this.open({ kind: 'add' });
     this.form.reset({ name: '', servings: null });
     void this.search();
+    this.focus('[data-autofocus]');
   }
 
   openReplace(planned: PlannedRecipe) {
     this.open({ kind: 'replace', id: planned.id });
     this.form.reset({ name: '', servings: null });
     void this.search();
+    this.focus('[data-autofocus]');
   }
 
   openServings(planned: PlannedRecipe) {
     this.open({ kind: 'servings', id: planned.id });
     this.form.reset({ name: '', servings: planned.servings });
+    this.focus('[data-autofocus]');
   }
 
   askToRemove(planned: PlannedRecipe) {
     this.open({ kind: 'remove', id: planned.id });
+    this.focus('[data-autofocus]');
   }
 
   close() {
+    const trigger = this.triggerOf(this.panel());
+    this.searchId++;
+    this.searching.set(false);
     this.panel.set(null);
     this.clearFeedback();
+    this.focus(trigger);
+  }
+
+  private triggerOf(panel: Panel | null): string {
+    return panel && panel.kind !== 'add'
+      ? `[data-trigger="${panel.kind}-${panel.id}"]`
+      : '[data-trigger="add"]';
+  }
+
+  /** Moves focus once the view has rendered; falls back to the add button if the target is gone. */
+  private focus(selector: string) {
+    afterNextRender(
+      () => {
+        const root = this.host.nativeElement;
+        const target =
+          root.querySelector<HTMLElement>(selector) ??
+          root.querySelector<HTMLElement>('[data-trigger="add"]');
+        target?.focus();
+      },
+      { injector: this.injector },
+    );
   }
 
   async search() {
@@ -427,9 +506,11 @@ export class MenuMeal {
   private async run(action: () => Promise<unknown>, done: TranslationKey) {
     this.clearFeedback();
     this.busy.set(true);
+    const panel = this.panel();
     try {
       await action();
       this.panel.set(null);
+      this.focus(panel?.kind === 'remove' ? '[data-trigger="add"]' : this.triggerOf(panel));
       this.status.set(done);
       this.changed.emit();
     } catch (error) {

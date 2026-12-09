@@ -196,4 +196,111 @@ describe('MenuMeal editing', () => {
     expect(hidden.querySelector('a')?.getAttribute('href')).toBe('/recipes/r1');
     expect(el.querySelectorAll('.planned-actions button').length).toBe(3);
   });
+  const focused = () => document.activeElement as HTMLElement | null;
+
+  it('moves focus into the panel when it opens and back to the trigger on cancel', async () => {
+    const api = {
+      recipes: vi.fn().mockResolvedValue({ items: [] }),
+      remove: vi.fn().mockResolvedValue(undefined),
+    };
+    const { fixture, el, click, settle } = await create(api, lunch(planned()));
+    document.body.appendChild(el);
+    await click('.add-recipe');
+    await settle();
+    expect(focused()).toBe(el.querySelector('input[type="search"]'));
+    await click('.picker > button.quiet');
+    expect(focused()).toBe(el.querySelector('.add-recipe'));
+    await click('.planned-actions button', 2);
+    await settle();
+    expect(focused()?.textContent).toContain('Sí, quitar');
+    await click('.menu-panel.notice button', 1);
+    expect(focused()).toBe(el.querySelectorAll('.planned-actions button')[2]);
+    await click('.planned-actions button', 2);
+    await click('.menu-panel.notice button', 0);
+    expect(focused()).toBe(el.querySelector('.add-recipe'));
+    fixture.destroy();
+  });
+
+  it('returns focus to the trigger after add, change servings and replace', async () => {
+    const api = {
+      recipes: vi.fn().mockResolvedValue({ items: [{ id: 'r9', name: 'Paella', servings: 4 }] }),
+      add: vi.fn().mockResolvedValue(planned()),
+      changeServings: vi.fn().mockResolvedValue(planned()),
+      replace: vi.fn().mockResolvedValue(planned()),
+    };
+    const { fixture, el, click, settle } = await create(api, lunch(planned()));
+    document.body.appendChild(el);
+    await click('.add-recipe');
+    await click('.picker-results button');
+    await settle();
+    expect(focused()).toBe(el.querySelector('.add-recipe'));
+    await click('.planned-actions button', 0);
+    await click('form button[type="submit"]');
+    await settle();
+    expect(focused()).toBe(el.querySelectorAll('.planned-actions button')[0]);
+    await click('.planned-actions button', 1);
+    await click('.picker-results button');
+    await settle();
+    expect(focused()).toBe(el.querySelectorAll('.planned-actions button')[1]);
+    fixture.destroy();
+  });
+
+  it('ties the servings error to its field', async () => {
+    const { el, click, type } = await create({}, lunch(planned()));
+    await click('.planned-actions button', 0);
+    await type('input[type="number"]', '0');
+    await click('form button[type="submit"]');
+    const input = el.querySelector<HTMLInputElement>('input[type="number"]')!;
+    const error = el.querySelector('.field-error')!;
+    expect(input.getAttribute('aria-invalid')).toBe('true');
+    expect(input.getAttribute('aria-describedby')).toBe(error.id);
+    expect(el.querySelectorAll('[role="alert"]').length).toBe(1);
+  });
+
+  it('does not say there are no recipes when the search fails', async () => {
+    const api = { recipes: vi.fn().mockRejectedValue(new HttpErrorResponse({ status: 0 })) };
+    const { el, click } = await create(api, lunch());
+    await click('.add-recipe');
+    expect(el.querySelector('[role="alert"]')).not.toBeNull();
+    expect(el.querySelector('.picker .menu-empty')).toBeNull();
+  });
+
+  it('ignores a search that fails after the panel was closed', async () => {
+    let fail!: (reason: unknown) => void;
+    const api = {
+      recipes: vi.fn().mockReturnValue(new Promise((_, reject) => (fail = reject))),
+    };
+    const { el, click, settle } = await create(api, lunch());
+    await click('.add-recipe');
+    await click('.picker > button.quiet');
+    fail(new HttpErrorResponse({ status: 0 }));
+    await settle();
+    expect(el.querySelector('[role="alert"]')).toBeNull();
+  });
+
+  it('shows both recipes when a second one is added to a meal', async () => {
+    const api = {
+      recipes: vi.fn().mockResolvedValue({
+        items: [
+          { id: 'r1', name: 'Lentejas', servings: 2 },
+          { id: 'r9', name: 'Paella', servings: 4 },
+        ],
+      }),
+      add: vi.fn().mockResolvedValue(planned({ id: 'p2', recipeId: 'r9', name: 'Paella' })),
+    };
+    const { fixture, el, click, settle } = await create(api, lunch(planned()));
+    await click('.add-recipe');
+    await click('.picker-results button', 1);
+    expect(api.add).toHaveBeenCalledWith('2026-12-07', 'monday', 'lunch', 'r9', undefined);
+    // The view reloads the week from the server; simulate its answer.
+    fixture.componentRef.setInput(
+      'meal',
+      lunch(planned(), planned({ id: 'p2', recipeId: 'r9', name: 'Paella' })),
+    );
+    await settle();
+    const names = Array.from(el.querySelectorAll('.planned-recipe .planned-name')).map(
+      (n) => n.textContent,
+    );
+    expect(names).toEqual(['Lentejas', 'Paella']);
+  });
 });
