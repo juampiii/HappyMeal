@@ -1,12 +1,13 @@
 import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
 import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
-import { ActivatedRoute, Router } from '@angular/router';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
 import { ApiErrors } from '../api-errors';
 import { I18n } from '../i18n/i18n';
 import { TranslationKey } from '../i18n/messages';
+import { MenuMeal } from './menu-meal';
 import { MenuWeek, Menus, formatWeekStart, mondayOf } from './menu';
 
-function parseDate(value: string): Date {
+export function parseDate(value: string): Date {
   const [year, month, day] = value.split('-').map(Number);
   return new Date(year, month - 1, day);
 }
@@ -28,6 +29,7 @@ export function shiftWeek(weekStart: string, weeks: number): string {
 
 @Component({
   selector: 'app-menu-page',
+  imports: [MenuMeal, RouterLink],
   template: `
     <section class="heading compact">
       <div>
@@ -64,26 +66,14 @@ export function shiftWeek(weekStart: string, weeks: number): string {
               {{ i18n.t(dayKey(day.day)) }}
               <span class="menu-date">{{ dayDate(day.date) }}</span>
             </h2>
+            <a
+              class="day-link"
+              [routerLink]="['/menu/day', day.day]"
+              [queryParams]="{ week: weekQuery() }"
+              >{{ i18n.t('menu.openDay') }}</a
+            >
             @for (meal of day.meals; track meal.mealType) {
-              <div class="menu-meal" [attr.data-meal]="meal.mealType">
-                <h3>{{ i18n.t(mealKey(meal.mealType)) }}</h3>
-                @if (!meal.plannedRecipes.length) {
-                  <p class="menu-empty">{{ i18n.t('menu.nothingPlanned') }}</p>
-                }
-                <ul>
-                  @for (planned of meal.plannedRecipes; track planned.id) {
-                    <li class="planned-recipe">
-                      <span class="planned-name">{{ planned.name }}</span>
-                      <span class="planned-servings">{{
-                        i18n.count('menu.servings.one', 'menu.servings.other', planned.servings)
-                      }}</span>
-                      @if (!menu.isPast) {
-                        <!-- Editing controls arrive with the editing step. -->
-                      }
-                    </li>
-                  }
-                </ul>
-              </div>
+              <app-menu-meal [meal]="meal" [isPast]="menu.isPast" />
             }
           </section>
         }
@@ -125,32 +115,10 @@ export function shiftWeek(weekStart: string, weeks: number): string {
       color: #52645a;
       margin-left: 6px;
     }
-    .menu-meal h3 {
-      margin: 8px 0 4px;
-      font-size: 0.85rem;
-      text-transform: uppercase;
-      letter-spacing: 0.04em;
-      color: var(--green);
-    }
-    .menu-meal ul {
-      list-style: none;
-      margin: 0;
-      padding: 0;
-    }
-    .menu-empty {
-      margin: 0;
-      color: #52645a;
-    }
-    .planned-recipe {
-      display: flex;
-      justify-content: space-between;
-      gap: 8px;
-      padding: 4px 0;
-      overflow-wrap: anywhere;
-    }
-    .planned-servings {
-      white-space: nowrap;
-      color: #52645a;
+    .day-link {
+      display: inline-block;
+      margin-bottom: 4px;
+      font-size: 0.9rem;
     }
   `,
 })
@@ -215,8 +183,9 @@ export class MenuPage {
     return `menu.day.${day}` as TranslationKey;
   }
 
-  mealKey(meal: string): TranslationKey {
-    return `menu.meal.${meal}` as TranslationKey;
+  /** The `week` query parameter of links to a day: absent for the current week. */
+  weekQuery(): string | null {
+    return this.isCurrent() ? null : this.weekStart();
   }
 
   dayDate(date: string): string {

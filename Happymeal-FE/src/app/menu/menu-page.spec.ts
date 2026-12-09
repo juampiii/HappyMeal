@@ -106,6 +106,14 @@ describe('MenuPage', () => {
     expect(api.week).toHaveBeenLastCalledWith(current);
   });
 
+  it('links each day to its day view keeping the week', async () => {
+    const api = { week: vi.fn().mockImplementation((w: string) => Promise.resolve(week(w))) };
+    const { el } = await create(api, '/menu?week=2026-11-30');
+    const links = Array.from(el.querySelectorAll('.day-link')).map((a) => a.getAttribute('href'));
+    expect(links.length).toBe(5);
+    expect(links[1]).toBe('/menu/day/tuesday?week=2026-11-30');
+  });
+
   it('marks past weeks as read only', async () => {
     const api = { week: vi.fn().mockResolvedValue(week('2020-01-06', true)) };
     const { el } = await create(api, '/menu?week=2020-01-06');
