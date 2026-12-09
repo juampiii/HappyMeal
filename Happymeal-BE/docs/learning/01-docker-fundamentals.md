@@ -187,7 +187,7 @@ Compose names everything with a **project name**, which is the folder name by de
 Run these steps from the `Happymeal-BE` folder against a disposable local database. Create `.env` and configure the local SDK connection string as described in the [README](../../README.md#run-the-api-with-the-local-sdk) first. Each step confirms a concept from this document.
 
 1. `docker compose up -d postgres`, then `docker compose ps`. Only the `postgres` service is running; the API will run through the local SDK in this exercise.
-2. `dotnet run --project src/Happymeal.API`. In Development, the API applies the migrations at startup.
+2. `dotnet run --project RecipeBook/src/API`. In Development, the API applies the migrations at startup.
 3. Check the data:
    ```bash
    docker compose exec postgres psql -U happymeal -d happymeal -c 'SELECT count(*) FROM "Happymeal"."Recipes";'

@@ -5,7 +5,7 @@ Sign-in with Google is described under Authentication; installable PWA support b
 
 ## Local development
 
-Use Node from `.nvmrc`. Run `npm ci`, then `npm start`. Start the backend separately with `dotnet run --project src/Happymeal.API --urls http://localhost:5094` from `Happymeal-BE`. The development proxy forwards `/api/**` to that local address. No broad CORS policy is needed.
+Use Node from `.nvmrc`. Run `npm ci`, then `npm start`. Start the backend separately with `dotnet run --project RecipeBook/src/API --urls http://localhost:5094` from `Happymeal-BE`. The development proxy forwards `/api/**` to that local address. No broad CORS policy is needed.
 
 Run `npm test -- --watch=false` and `npm run build` to verify the frontend. The backend now
 requires sign-in for every recipe call, so run it with the authentication settings

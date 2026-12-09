@@ -91,14 +91,15 @@ Las secciones siguientes explican cómo reproducir y mantener la instalación.
 | Pieza | Dónde se usa | Para qué sirve |
 |---|---|---|
 | [Workflow de Actions](../../.github/workflows/testing.yml) | GitHub | Prueba las PR y, tras el merge, publica imágenes y solicita el despliegue. |
-| `publish-images.sh` | GitHub Actions | Publica API, migraciones, web y reconocedor en GHCR, sin sobrescribir las etiquetas de commit existentes. |
-| `happymeal-deploy` y `compose.testing.yml` | Homelab | Descargan imágenes, guardan una copia, aplican migraciones, actualizan la API y, ya verificada, los contenedores web, del reconocedor y de RabbitMQ. |
+| `publish-images.sh` | GitHub Actions | Publica API, migraciones, web, reconocedor y servicio de menús (con sus migraciones) en GHCR, sin sobrescribir las etiquetas de commit existentes. |
+| `happymeal-deploy` y `compose.testing.yml` | Homelab | Descargan imágenes, guardan una copia, aplican migraciones, actualizan la API y, ya verificada, los contenedores web, del reconocedor, de RabbitMQ y de menús. |
 | Contenedor `recognizer` (`Happymeal-Recognizer`) | Homelab | Servicio en Rust que interpreta las líneas de ingredientes escritas como texto. Solo lo llama la API, por la red de Compose; no publica puertos. |
+| Contenedor `menuplanning` (`Happymeal-BE/MenuPlanning`) | Homelab | Servicio de menús semanales, opcional como el reconocedor. Usa su propia base `menuplanning` y su usuario dentro del PostgreSQL existente (los crea el despliegue) y valida las sesiones con la dirección de la API. Solo publica `127.0.0.1:8093` (para `/health`); la web lo alcanza por la red de Compose en `menuplanning:8080`. Ver [Servicio de menús](#servicio-de-menús-menuplanning). |
 | Contenedor `web` (`Happymeal-FE/docker`) | Homelab | Caddy sirve la aplicación Angular por HTTPS (certificado automático con un nombre real) en los puertos 80 y 443 y, en el mismo origen, solo reenvía `/api/*` a la API. `/health` de la API no es accesible desde fuera. |
 | Contenedor `rabbitmq` (imagen oficial con panel) | Homelab | Mensajería entre servicios. La API lo usa por la red de Compose; solo el panel se publica, en `127.0.0.1:15672` del servidor. Ver [RabbitMQ](#rabbitmq). |
 | `happymeal-ssh-dispatch` y `happymeal-deploy.sudoers` | Homelab | Limitan la clave de Actions a una orden de despliegue concreta. |
 | `install.sh` | Sesión de administrador del homelab | Instala la configuración una vez y permite actualizarla tras revisarla. |
-| `test-deploy.sh` y `test-install.sh` | Contenedores desechables | Comprueban fallos del despliegue y la instalación de permisos. |
+| `test-deploy.sh` y `test-install.sh` | Contenedores desechables | Comprueban fallos del despliegue (también los del servicio de menús y la creación repetible de su base) y la instalación de permisos. |
 | [`backup/`](backup/): `happymeal-backup`, `databases.conf`, servicio, temporizador e `install.sh` propio | Homelab, una vez instalados | Copia diaria de las bases listadas, retención, copia cifrada en Drive y aviso del resultado. Ver [backups.md](backups.md). |
 | `backup/test-backup.sh` y `backup/test-install.sh` | Contenedores desechables | Comprueban las copias programadas y su instalador. |
 
@@ -129,8 +130,13 @@ Deben existir estas cuatro imágenes públicas para `linux/amd64`:
 - `ghcr.io/juampiii/happymeal-web:sha-<SHA>`
 - `ghcr.io/juampiii/happymeal-recognizer:sha-<SHA>`
 
-Las cuatro corresponden al mismo commit. Sin las tres primeras no se despliega nada; la
-del reconocedor se descarga al final y, si falta, la API y la web quedan desplegadas. El workflow conserva una etiqueta ya
+Para el servicio de menús, opcional, deben existir además
+`ghcr.io/juampiii/happymeal-menuplanning:sha-<SHA>` y
+`ghcr.io/juampiii/happymeal-menuplanning-migrate:sha-<SHA>` (se construyen con
+`MenuPlanning/Dockerfile`).
+
+Todas corresponden al mismo commit. Sin las tres primeras no se despliega nada; las
+del reconocedor y de menús se descargan al final y, si faltan, la API y la web quedan desplegadas. El workflow conserva una etiqueta ya
 publicada y, si una publicación quedó a medias, publica solo la imagen que falta.
 Hay que proteger `develop` y los permisos de publicación de GHCR: las imágenes
 son código que el servidor acepta ejecutar.
@@ -146,7 +152,7 @@ El orden del despliegue es:
 
 1. Descargar las tres imágenes (API, migraciones y web) antes de interrumpir el
    servicio. Si falta alguna o `web` sigue privada, el despliegue falla aquí y no
-   se detiene nada. La imagen del reconocedor se descarga más tarde (paso 7).
+   se detiene nada. Las imágenes del reconocedor y de menús se descargan más tarde (pasos 7 y 9).
 2. Comprobar el PostgreSQL existente y detener la API, incluido el outbox.
 3. Crear una copia completa de la base de HappyMeal en formato personalizado de
    PostgreSQL, comprobar el índice del archivo y conservar las últimas tres
@@ -170,8 +176,15 @@ El orden del despliegue es:
    segundos a que esté sano. Un fallo se trata como el de `web`. Ver
    [Recuperar un fallo de RabbitMQ](#recuperar-un-fallo-de-rabbitmq).
 
-El script termina con `Deployment healthy: <SHA>` solo si `web`, `recognizer` y `rabbitmq`
-quedan sanos; si falla cualquiera de ellos, termina con estado 1 y el job `deploy` queda en
+9. Hayan fallado o no los anteriores, preparar y arrancar el servicio de menús: descargar
+   sus dos imágenes (también con límite de 180 segundos), crear si faltan su usuario y su
+   base en el PostgreSQL existente, aplicar su migración con `menuplanning-migrate`,
+   arrancar `menuplanning` y esperar hasta unos 60 segundos a que `/health` responda en
+   `127.0.0.1:8093`. Un fallo se trata como el de `web`. Ver
+   [Servicio de menús](#servicio-de-menús-menuplanning).
+
+El script termina con `Deployment healthy: <SHA>` solo si `web`, `recognizer`, `rabbitmq` y
+`menuplanning` quedan sanos; si falla cualquiera de ellos, termina con estado 1 y el job `deploy` queda en
 rojo.
 
 El script no recrea ni actualiza PostgreSQL y no gestiona otros proyectos.
@@ -243,7 +256,8 @@ el acceso del administrador.
 Si falla una comprobación, revisar el error antes de continuar. La instalación
 puede haber copiado algunos archivos antes del fallo. El instalador se puede
 repetir y conserva un `runtime.env` ya instalado. Si `runtime.env` (o, en la primera
-instalación, el `.env` del que se copia) no tiene un `RABBITMQ_PASSWORD` no vacío, se
+instalación, el `.env` del que se copia) no tiene un `RABBITMQ_PASSWORD` no vacío o no tiene un `MENUPLANNING_DB_PASSWORD` válido
+(no vacío, solo con `A-Za-z0-9._~+/=-`), se
 detiene antes de escribir nada y lo indica. Si cambia la contraseña de la
 aplicación, actualizar ese archivo como administrador. No copiar su contenido
 ni el de una clave privada al chat o al repositorio.
@@ -357,6 +371,7 @@ Actions. No hace falta tocar la base de datos si la migración ya se aplicó.
 | `JWT_PRIVATE_KEY` | (Desde la historia 45; sustituye a `JWT_SIGNING_KEY`.) Clave privada EC P-256 con la que la API firma sus tokens: PKCS#8 DER, base64, una línea. Generar una con el comando de [Clave de firma de las sesiones](#clave-de-firma-de-las-sesiones). Cambiarla **no** cierra las sesiones: la web las renueva con el token de renovación, que no depende de la clave. |
 | `GOOGLE_CLIENT_ID` | Client id OAuth de la aplicación web de Google (Google Cloud Console > Credenciales). Los tokens de Google deben haberse emitido para él. |
 | `HOUSEHOLD_MEMBER_1`, `HOUSEHOLD_MEMBER_2` | Correos de Google de los dos miembros del hogar con acceso. Se sincronizan al arrancar. |
+| `MENUPLANNING_DB_PASSWORD` | (Historia 38.) Contraseña del usuario `menuplanning`, propietario de la base `menuplanning`. Solo admite `A-Za-z0-9._~+/=-`. `install.sh` la exige y el despliegue la aplica al usuario en cada ejecución. Ver [Antes de fusionar la historia 38](#antes-de-fusionar-la-historia-38). |
 | `RABBITMQ_PASSWORD` | (Historia 48.) Contraseña del usuario `happymeal` de RabbitMQ, que usan la API y el panel. `install.sh` la exige. Ver [Antes de fusionar la historia 48](#antes-de-fusionar-la-historia-48). |
 | `WEB_HOST` | (Historia 42, contenedor web.) Nombre público del sitio, por ejemplo `homepilab-juampi.duckdns.org`, sin `https://` ni puerto. Un nombre real activa el HTTPS automático de Caddy. No dejarlo vacío en el servidor: vacío solo sirve para pruebas y arranca HTTP en el puerto 80. El contenedor web reutiliza `GOOGLE_CLIENT_ID` y la API ya lo exige. |
 
@@ -1071,6 +1086,82 @@ Corregir la causa y usar **Re-run all jobs** de la misma ejecución. No hay `nee
 que borrar. No borrar el volumen `happymeal_happymeal-rabbitmq-data`: contiene los mensajes
 pendientes.
 
+## Servicio de menús (`MenuPlanning`)
+
+Desde la historia 38, `compose.testing.yml` incluye `menuplanning` (imagen
+`ghcr.io/juampiii/happymeal-menuplanning:sha-<commit>`, puerto 8080 interno y publicado solo en
+`127.0.0.1:8093` del servidor) y `menuplanning-migrate` (su imagen de migración, que se
+ejecuta y termina). Usa la base `menuplanning` y el usuario `menuplanning` dentro del contenedor
+PostgreSQL existente, con la contraseña `MENUPLANNING_DB_PASSWORD` de `runtime.env`. Ni `api` ni
+`web` dependen de él: sin el servicio la web y las recetas funcionan y solo `/api/menus*`
+responde `502`.
+
+`happymeal-deploy` no lo toca hasta que la API está verificada. Un fallo no crea `needs-recovery`
+ni impide desplegar `web`, `recognizer` o `rabbitmq`, pero el script termina con estado 1 y el
+job `deploy` queda en rojo.
+
+PostgreSQL solo crea su primera base cuando el volumen está vacío, así que **el despliegue crea
+el usuario y la base si faltan**, en cada ejecución y sin efectos si ya existen: el usuario es
+propietario de su base y se le pone la contraseña de `runtime.env` (cambiarla allí y desplegar
+basta para cambiarla). La contraseña llega a `psql` por la entrada estándar, nunca como
+argumento, y solo admite letras, dígitos y `. _ ~ + / = -`. La migración se guarda en
+`/var/lib/happymeal-deploy/state/menuplanning-migration.log`, legible solo por `root`.
+
+Ajuste opcional de `menuplanning`: `MenuPlanning__TimeZone` (por defecto `Europe/Madrid`; un
+identificador desconocido detiene el servicio). No está en `compose.testing.yml`: solo se
+cambiaría con una revisión del Compose.
+
+### Antes de fusionar la historia 38
+
+Hacer estos pasos **antes de fusionar en `develop`**. Sin reinstalar, el despliegue sigue con el
+script y el Compose anteriores y no arranca el servicio.
+
+1. Añadir una vez a `/etc/happymeal/runtime.env` la línea `MENUPLANNING_DB_PASSWORD=...`
+   (con una contraseña nueva, solo con los caracteres admitidos). `install.sh` no instala nada
+   mientras falte.
+2. Ejecutar `sudo bash deploy/install.sh` desde la rama de la historia: instala el Compose y
+   `happymeal-deploy` nuevos.
+3. Tras la primera ejecución de publicación en `develop` (que fallará en `deploy` si los
+   paquetes siguen privados), en GitHub > perfil > Packages cambiar a **Public** los dos
+   paquetes nuevos, `happymeal-menuplanning` y `happymeal-menuplanning-migrate` (los paquetes
+   nuevos de GHCR son privados por defecto; ver
+   [la nota de los paquetes](#2-configurar-github-y-publicar-las-primeras-imágenes)), comprobar
+   la descarga anónima con
+   `docker manifest inspect ghcr.io/juampiii/happymeal-menuplanning:sha-<sha>` (y lo mismo
+   con `-migrate`) y volver a ejecutar el despliegue (**Re-run all jobs**).
+4. Después del **primer despliegue correcto** de `menuplanning` (antes no existe la base),
+   añadir a `/etc/happymeal/backup/databases.conf` la línea
+   `menuplanning happymeal-postgres menuplanning menuplanning`: `backup/install.sh` no sustituye
+   la lista ya instalada. Si se añade antes, la copia programada espera hasta 5 minutos a la
+   base, termina fallida y envía el aviso de fallo. Ver
+   [backups.md](backups.md#añadir-una-base-de-datos).
+5. Después del primer arranque, el propietario reenvía las recetas ya publicadas (ver
+   [messaging.md](messaging.md#reenviar-las-recetas)) para que el servicio las reciba.
+
+### Comprobar el servicio de menús
+
+```bash
+sudo docker compose -p happymeal ps menuplanning          # running
+curl -fsS http://127.0.0.1:8093/health
+sudo docker exec happymeal-postgres psql -U happymeal -d menuplanning -tAc 'select "MigrationId" from public."__EFMigrationsHistory"'
+```
+
+### Recuperar un fallo del servicio de menús
+
+La salida del despliegue dice `API deployed and healthy; ... for <commit>; rerun the same
+commit to retry`, con una de estas causas:
+
+| Mensaje | Qué queda | Qué revisar |
+|---|---|---|
+| `menuplanning image could not be pulled` | No se toca nada: sigue el contenedor anterior, si lo había. | Paquetes `happymeal-menuplanning` y `happymeal-menuplanning-migrate` públicos y publicados para el commit, red, o Compose instalado sin el servicio. |
+| `menuplanning database could not be created` | No se migra ni se arranca. | `MENUPLANNING_DB_PASSWORD` ausente o con caracteres no admitidos en `runtime.env`; PostgreSQL sano; la salida del job `deploy`. |
+| `menuplanning migration failed` | El servicio anterior sigue como estaba. | `sudo cat /var/lib/happymeal-deploy/state/menuplanning-migration.log`. |
+| `menuplanning failed to start` | El anterior, el nuevo parado o ninguno. | Puerto 8093 ocupado, y `docker ps -a --filter name=menuplanning`. |
+| `menuplanning did not become healthy` | El contenedor nuevo, sin responder. | `docker logs --tail 50 happymeal-menuplanning-1` (cadena de conexión, base, migración). |
+
+Corregir la causa y usar **Re-run all jobs** de la misma ejecución. No hay `needs-recovery`
+que borrar. La base `menuplanning` está en la lista de copias programadas.
+
 ## Estado, copias y recuperación
 
 | Ruta del servidor | Contenido |
@@ -1172,8 +1263,10 @@ imágenes. Las de integración crean su propio PostgreSQL temporal. También
 [comprueba el reconocedor](#qué-hacen-ci-y-el-despliegue).
 
 `test-deploy.sh` simula Docker y HTTP, pero ejecuta los scripts reales y comprueba
-retención, fallos (también los de `web`, `recognizer` y `rabbitmq` y el límite de las
-descargas), orden de ejecuciones, publicación y gramática de órdenes SSH.
+retención, fallos (también los de `web`, `recognizer`, `rabbitmq` y `menuplanning` y el
+límite de las descargas), orden de ejecuciones, publicación y gramática de órdenes SSH.
+Para la creación de la base de menús arranca un PostgreSQL real dentro del contenedor de la
+prueba y comprueba el SQL dos veces, con una base ya existente y con otra contraseña.
 No monta el socket de Docker ni se conecta al homelab. Puede ejecutarse desde
 `Happymeal-BE`, con Docker activo:
 
