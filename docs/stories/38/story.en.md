@@ -1,13 +1,11 @@
 # Plan the weekly menu
 
 **Work item:** [#38](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/38) (parent epic [#33](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/33))
-**Status:** Needs refinement
+**Status:** Ready for technical planning
 
 ## User story
 
 As a member of the household, I want to plan the lunches and dinners of the week from our recipes, so that both of us know what is cooked and the shopping can be derived from the menu.
-
-*(Role, capability and benefit drafted from the title and the epic; pending the final confirmation, round 5.)*
 
 ## Context and problem
 
@@ -62,7 +60,7 @@ From the existing recipe book (checked in the code): "deleting" a recipe only hi
 
 The shopping list (#39, #40), the export (#41), weekends, and editing or publishing recipes. Confirmed in round 3.
 
-Proposed in round 5 (pending): adjusting ingredient quantities to the chosen servings. A later phase will let each recipe have default servings and scale its ingredients to the servings chosen when planning. Here the servings are only stored and shown.
+Adjusting ingredient quantities to the chosen servings (confirmed in round 5). A later phase will let each recipe have default servings and scale its ingredients to the servings chosen when planning. Here the servings are only stored and shown.
 
 ## Confirmed decisions
 
@@ -70,17 +68,15 @@ Proposed in round 5 (pending): adjusting ingredient quantities to the chosen ser
 - Round 2: weekends out of this story; hidden planned recipes stay readable with a warning; hidden recipes not offered for new planned recipes; both members edit, last change wins; weekly view is the main one, with an optional day view.
 - Round 3: out of scope confirmed as listed; servings above the member count raise a warning.
 - Round 4: the same recipe cannot be twice in one meal; the warning compares each planned recipe with the member count. The word "slot" was confusing and is replaced by "meal" and "planned recipe".
+- Round 5: scaling ingredient quantities is a later phase, out of this story; the acceptance criteria are confirmed as written.
 
 ## Pending proposals
 
-Round 5 (see the questions below).
+None.
 
 ## Open questions
 
-Blocking, round 5:
-
-1. Out of scope: do you confirm that scaling ingredient quantities to the servings is a later phase and not part of this story? Proposal (pending): yes.
-2. Acceptance criteria: do you confirm them as written above, with the new "same recipe twice in one meal" error and the "two different meals" edge case? Proposal (pending): yes.
+No blocking question is left.
 
 Non-blocking, technical, for planning: how the planner knows the number of members of the household. Options: a claim in the session token, or a local replica of the household data in the planner.
 
