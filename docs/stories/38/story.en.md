@@ -7,43 +7,55 @@
 
 As a member of the household, I want to plan the meals of the week, so that both members know what is cooked and the shopping can be derived from it.
 
-*(Draft from the title and the epic; role, capability and benefit are pending confirmation, round 1.)*
+*(Draft from the title and the epic; role, capability and benefit are still pending confirmation, round 2.)*
 
 ## Context and problem
 
 From the epic (#33): the household (two members, Spanish, phone access, shared data) keeps a recipe book and wants to go from recipe to menu to shopping list. Users should be able to plan the weekly menu; the shopping list is generated from it in a later story (#39). Menus belong to the household and are shared by its members.
 
-From the work item comments: recipes reach the planner as published or hidden recipes with name, servings, tags and ingredients (story #48). A hidden recipe may still appear in the planner's knowledge.
+From the work item comments: recipes reach the planner as published or hidden recipes with name, servings, tags and ingredients (story #48).
+
+From the existing recipe book (checked in the code, round 2): "deleting" a recipe only hides it. It is never physically removed, a hidden recipe cannot be published again, it disappears from the recipe list, and its detail can still be read by its identifier.
 
 ## Business rules
 
-None confirmed yet.
+- The menu belongs to the household and is shared by both members.
+- Planned meals are lunch and dinner. For now, only Monday to Friday are planned.
+- One meal slot can hold several recipes.
+- Each planned meal has its own number of servings. The default is the number of members of the household, even when the recipe has more servings.
+- Weeks start on Monday. The current week and any future week can be planned; past weeks are read only.
 
 ## Acceptance criteria
 
-To be written once the round 1 decisions are confirmed.
+To be written once the round 2 decisions are confirmed.
 
 ## Out of scope
 
-From the epic and the backlog (pending confirmation, round 1): the shopping list (#39, #40) and the export (#41).
+From the epic and the backlog (pending confirmation, round 2): the shopping list (#39, #40) and the export (#41).
 
 ## Confirmed decisions
 
-- The menu belongs to the household and is shared by both members (epic).
+- Round 1: slots are lunch and dinner, Monday to Friday "to start with".
+- Round 1: several recipes per slot.
+- Round 1: servings per planned meal, defaulting to the number of household members, which may be lower than the recipe's servings.
+- Round 1: Monday-based weeks; current and future weeks editable, past weeks read only.
+- Round 1: a hidden recipe should stay accessible, for reading.
 
 ## Pending proposals
 
-Round 1 (see the questions below, each with its proposal).
+Round 2 (each with its question below).
 
 ## Open questions
 
-All blocking, round 1:
+All blocking, round 2:
 
-1. Meal slots: which meals of the day are planned? Proposal (pending): lunch and dinner, every day of the week.
-2. Can one slot hold more than one recipe (for example a main dish and a side)? Proposal (pending): yes, several recipes per slot.
-3. Servings: is the number of people per meal set when planning, or does it come from the recipe? Proposal (pending): each planned meal has its own number of servings, defaulting to the recipe's servings.
-4. Which week is shown and can past or future weeks be planned? Proposal (pending): weeks start on Monday; the current and any future week can be planned, past weeks are read only.
-5. What happens to a planned meal when its recipe is hidden or deleted afterwards? Proposal (pending): the meal stays in the menu, marked as unavailable, and the user decides whether to replace it.
+1. Weekends: does "to start with" mean Saturday and Sunday are a later extension? Proposal (pending): yes, weekends are out of scope for this story.
+2. Hidden recipe already in a menu: proposal (pending): the planned meal stays in the menu, marked as hidden, and its recipe can still be opened for reading. The user may keep it or replace it.
+3. Hidden recipe and new meals: proposal (pending): a hidden recipe cannot be chosen for a new meal, only recipes visible in the recipe list.
+4. Editing: proposal (pending): both members can add, change the servings of, replace and remove planned meals; a slot may stay empty; the last change saved wins and both see the same menu.
+5. Weekly view: proposal (pending): the menu is one view per week, from Monday to Friday, with lunch and dinner for each day, and each meal shows the recipe name and its servings.
+
+Non-blocking, technical, for planning: how the planner knows the number of members of the household.
 
 ## Dependencies
 
