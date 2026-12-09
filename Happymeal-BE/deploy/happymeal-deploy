@@ -113,14 +113,18 @@ if ! compose up -d --no-deps --pull never web; then
 elif ! wait_healthy web; then
   report_failure 'web did not become healthy'
 fi
-# The recognizer and RabbitMQ are optional: they are not even downloaded until the API is verified.
-# The deployment lock is held, so a stalled download must not last for ever.
-deploy_optional() {
+# The recognizer, RabbitMQ and the menu service are optional: they are not even downloaded until the API is
+# verified. The deployment lock is held, so a stalled download must not last for ever.
+# Usage: pull_optional SERVICE...; fails if the download fails or takes more than 180 seconds.
+pull_optional() {
   local pulled=true
   compose_limit=(timeout --kill-after=10s 180s)
-  compose pull "$1" || pulled=false
+  compose pull "$@" || pulled=false
   compose_limit=()
-  if [[ $pulled == false ]]; then
+  [[ $pulled == true ]]
+}
+deploy_optional() {
+  if ! pull_optional "$1"; then
     report_failure "$1 image could not be pulled"
   elif ! compose up -d --no-deps --pull never "$1"; then
     report_failure "$1 failed to start"
@@ -131,5 +135,52 @@ deploy_optional() {
 deploy_optional recognizer 30
 # RabbitMQ is first checked after 15 s and then every 15 s, with a 60 s start period: wait 120 s.
 deploy_optional rabbitmq 60
+
+# The menu service has its own database and user inside the existing PostgreSQL container. PostgreSQL only
+# creates its first database on an empty volume, so every deployment creates what is missing, which can be
+# repeated: the user owns its database and gets the password of MENUPLANNING_DB_PASSWORD in runtime.env.
+# The password reaches psql through its standard input, never as an argument. It is read as data and limited
+# to characters that need no quoting in SQL, in a Compose file or in a connection string.
+prepare_menuplanning_database() {
+  local password
+  password=$(sed -n 's/^MENUPLANNING_DB_PASSWORD=//p' /etc/happymeal/runtime.env | tail -n 1) || return 1
+  # Compose accepts one pair of quotes around the value in an env file.
+  local double='^"(.*)"$' single="^'(.*)'\$"
+  if [[ $password =~ $double || $password =~ $single ]]; then password=${BASH_REMATCH[1]}; fi
+  [[ $password =~ ^[A-Za-z0-9._~+/=-]+$ ]] || {
+    echo 'MENUPLANNING_DB_PASSWORD must be set in runtime.env, with only letters, digits and . _ ~ + / = -' >&2
+    return 1
+  }
+  compose exec -T postgres psql -U happymeal -d happymeal -v ON_ERROR_STOP=1 -q <<SQL
+\set pw '$password'
+SELECT format('CREATE ROLE menuplanning LOGIN PASSWORD %L', :'pw') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'menuplanning') \gexec
+SELECT format('ALTER ROLE menuplanning LOGIN PASSWORD %L', :'pw') \gexec
+SELECT 'CREATE DATABASE menuplanning OWNER menuplanning' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'menuplanning') \gexec
+SQL
+}
+deploy_menuplanning() {
+  if ! pull_optional menuplanning menuplanning-migrate; then
+    report_failure 'menuplanning image could not be pulled'; return 0
+  fi
+  if ! prepare_menuplanning_database; then
+    report_failure 'menuplanning database could not be created'; return 0
+  fi
+  # Private server log, as for the API migration. A failure leaves the running service as it is.
+  if ! compose run --rm --no-deps menuplanning-migrate > "$state/menuplanning-migration.log" 2>&1; then
+    echo "Migration of menuplanning failed; root can inspect $state/menuplanning-migration.log" >&2
+    report_failure 'menuplanning migration failed'; return 0
+  fi
+  if ! compose up -d --no-deps --pull never menuplanning; then
+    report_failure 'menuplanning failed to start'; return 0
+  fi
+  # The image has no shell tools for a Docker health check: /health is read on the loopback port, as for the API.
+  local attempt
+  for ((attempt=0; attempt<30; attempt++)); do
+    if curl --fail --silent --max-time 3 http://127.0.0.1:8093/health >/dev/null; then return 0; fi
+    sleep 2
+  done
+  report_failure 'menuplanning did not become healthy'
+}
+deploy_menuplanning
 [[ $failed == false ]] || exit 1
 echo "Deployment healthy: $sha"

@@ -2,7 +2,7 @@
 
 ## API Startup
 
-`src/Happymeal.API/Program.cs`:
+`RecipeBook/src/API/Program.cs`:
 
 ```text
 WebApplication.CreateBuilder
@@ -22,7 +22,7 @@ There is no Aspire, no ServiceDefaults and no MigrationService. Logging is the d
 
 1. Copy `.env.example` to `.env` and set `POSTGRES_PASSWORD`, `HAPPYMEAL_TAG` and the access settings, including `JWT_PRIVATE_KEY` (see the [backend README](../../../README.md#access-settings)).
 2. `docker compose up -d --build` starts PostgreSQL 18, runs the one-shot `migrate` service, then starts the API at `http://localhost:8080`. PostgreSQL is also published on `localhost:5432` (container `happymeal-postgres`, database `happymeal`, named volume `happymeal-postgres-data`).
-3. To use the local SDK instead, start only `docker compose up -d postgres`, set `ConnectionStrings__Happymeal` for `Host=localhost` with the password from `.env`, and run `dotnet run --project src/Happymeal.API`. The .NET process does not load `.env`. In Development it applies pending migrations at startup.
+3. To use the local SDK instead, start only `docker compose up -d postgres`, set `ConnectionStrings__Happymeal` for `Host=localhost` with the password from `.env`, and run `dotnet run --project RecipeBook/src/API`. The .NET process does not load `.env`. In Development it applies pending migrations at startup.
 4. Scalar UI: `/scalar/v1`. OpenAPI document: `/openapi/v1.json`. Both are Development-only. Health: `/health` (includes a DbContext check). The container uses Production by default; check `/health` and `/api/recipes` there.
 
 Compose reads the database password from `.env`; the password in `appsettings.Development.json` is only a local fallback and may differ. `appsettings.json` keeps the connection string empty. Other environments must provide `ConnectionStrings__Happymeal`. Startup fails fast when it is missing.
@@ -55,12 +55,12 @@ Because it is an interceptor, every save is stamped, including `SeedAsync` in in
 
 ```bash
 dotnet tool restore
-dotnet ef migrations add <Name> --project src/Happymeal.Infrastructure --startup-project src/Happymeal.Infrastructure --output-dir Database/Migrations
+dotnet ef migrations add <Name> --project RecipeBook/src/Infrastructure --startup-project RecipeBook/src/Infrastructure --output-dir Database/Migrations
 ```
 
 `DesignTimeHappymealDbContext` supplies the design-time context, so the API is not needed as startup project.
 
-- Outside Development the API does not migrate at startup. Both Compose files run a separate `migrate` service from `happymeal-migrate:<tag>`. The Dockerfile bundles EF migrations into a self-contained `linux-x64` executable. Compose waits for healthy PostgreSQL, runs the bundle with `--connection`, then starts the API only after `migrate` exits successfully (`service_completed_successfully`). A failed migration blocks API startup. EF tracks applied migrations, so rerunning the same bundle skips them. Build and transfer the migration image with every API release, using the same tag.
+- Outside Development the API does not migrate at startup. Both Compose files run a separate `migrate` service from `happymeal-migrate:<tag>`. `RecipeBook/Dockerfile` (build context `Happymeal-BE`) bundles EF migrations into a self-contained `linux-x64` executable. Compose waits for healthy PostgreSQL, runs the bundle with `--connection`, then starts the API only after `migrate` exits successfully (`service_completed_successfully`). A failed migration blocks API startup. EF tracks applied migrations, so rerunning the same bundle skips them. Build and transfer the migration image with every API release, using the same tag.
 
 ## Outbox
 

@@ -1,0 +1,220 @@
+import { Component, DestroyRef, computed, inject, signal } from '@angular/core';
+import { takeUntilDestroyed } from '@angular/core/rxjs-interop';
+import { ActivatedRoute, Router, RouterLink } from '@angular/router';
+import { ApiErrors } from '../api-errors';
+import { I18n } from '../i18n/i18n';
+import { TranslationKey } from '../i18n/messages';
+import { MenuMeal } from './menu-meal';
+import { MenuWeek, Menus, formatWeekStart, mondayOf } from './menu';
+
+export function parseDate(value: string): Date {
+  const [year, month, day] = value.split('-').map(Number);
+  return new Date(year, month - 1, day);
+}
+
+/** The Monday of the week requested in the URL, or the current week when it is missing or invalid. */
+export function weekFromQuery(value: string | null, today = new Date()): string {
+  if (value && /^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    const date = parseDate(value);
+    if (formatWeekStart(date) === value) return mondayOf(date);
+  }
+  return mondayOf(today);
+}
+
+export function shiftWeek(weekStart: string, weeks: number): string {
+  const date = parseDate(weekStart);
+  date.setDate(date.getDate() + weeks * 7);
+  return formatWeekStart(date);
+}
+
+@Component({
+  selector: 'app-menu-page',
+  imports: [MenuMeal, RouterLink],
+  template: `
+    <section class="heading compact">
+      <div>
+        <h1>{{ i18n.t('menu.title') }}</h1>
+        <p class="week-range">{{ range() }}</p>
+      </div>
+    </section>
+    <nav class="week-nav" [attr.aria-label]="i18n.t('menu.weekNavigation')">
+      <button type="button" class="quiet" (click)="go(-1)">
+        {{ i18n.t('menu.previousWeek') }}
+      </button>
+      <button type="button" class="quiet" [disabled]="isCurrent()" (click)="goCurrent()">
+        {{ i18n.t('menu.currentWeek') }}
+      </button>
+      <button type="button" class="quiet" (click)="go(1)">{{ i18n.t('menu.nextWeek') }}</button>
+    </nav>
+    @if (loading()) {
+      <p role="status">{{ i18n.t('menu.loading') }}</p>
+    }
+    @if (error()) {
+      <div role="alert" class="notice error">
+        {{ error() }}
+        <button type="button" class="quiet" (click)="load()">{{ i18n.t('action.retry') }}</button>
+      </div>
+    }
+    @if (week(); as menu) {
+      @if (menu.isPast) {
+        <p class="notice past-week">{{ i18n.t('menu.pastWeek') }}</p>
+      }
+      <div class="menu-days">
+        @for (day of menu.days; track day.day) {
+          <section class="menu-day" [attr.aria-labelledby]="'menu-day-' + day.day">
+            <h2 [id]="'menu-day-' + day.day">
+              {{ i18n.t(dayKey(day.day)) }}
+              <span class="menu-date">{{ dayDate(day.date) }}</span>
+            </h2>
+            <a
+              class="day-link"
+              [routerLink]="['/menu/day', day.day]"
+              [queryParams]="{ week: weekQuery() }"
+              >{{ i18n.t('menu.openDay') }}</a
+            >
+            @for (meal of day.meals; track meal.mealType) {
+              <app-menu-meal
+                [meal]="meal"
+                [isPast]="menu.isPast"
+                [weekStart]="menu.weekStart"
+                [day]="day.day"
+                [householdSize]="menu.householdSize"
+                (changed)="refresh()"
+              />
+            }
+          </section>
+        }
+      </div>
+    }
+  `,
+  styles: `
+    .week-range {
+      margin: 0;
+      color: #52645a;
+    }
+    .week-nav {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 8px;
+      margin-bottom: 16px;
+    }
+    .week-nav button {
+      flex: 1 1 0;
+      min-width: 0;
+    }
+    .menu-days {
+      display: grid;
+      gap: 12px;
+    }
+    .menu-day {
+      border: 1px solid var(--line);
+      border-radius: 12px;
+      padding: 12px 14px;
+      background: #fff;
+    }
+    .menu-day h2 {
+      margin: 0 0 8px;
+      font-size: 1.1rem;
+    }
+    .menu-date {
+      font-weight: 400;
+      font-size: 0.9rem;
+      color: #52645a;
+      margin-left: 6px;
+    }
+    .day-link {
+      display: inline-block;
+      margin-bottom: 4px;
+      font-size: 0.9rem;
+    }
+  `,
+})
+export class MenuPage {
+  private menus = inject(Menus);
+  private apiErrors = inject(ApiErrors);
+  private route = inject(ActivatedRoute);
+  private router = inject(Router);
+  readonly i18n = inject(I18n);
+
+  weekStart = signal(mondayOf(new Date()));
+  week = signal<MenuWeek | null>(null);
+  loading = signal(true);
+  private failure = signal<unknown>(null);
+  private requestId = 0;
+
+  error = computed(() => (this.failure() === null ? '' : this.apiErrors.message(this.failure())));
+  isCurrent = computed(() => this.weekStart() === mondayOf(new Date()));
+  range = computed(() => {
+    const start = parseDate(this.weekStart());
+    const end = parseDate(shiftWeek(this.weekStart(), 0));
+    end.setDate(end.getDate() + 4);
+    const format: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'long' };
+    return this.i18n.t('menu.weekRange', {
+      from: this.i18n.date(start, format),
+      to: this.i18n.date(end, format),
+    });
+  });
+
+  constructor() {
+    this.route.queryParamMap.pipe(takeUntilDestroyed(inject(DestroyRef))).subscribe((params) => {
+      this.weekStart.set(weekFromQuery(params.get('week')));
+      void this.load();
+    });
+  }
+
+  async load() {
+    const requestId = ++this.requestId;
+    const weekStart = this.weekStart();
+    this.loading.set(true);
+    this.failure.set(null);
+    this.week.set(null);
+    try {
+      const week = await this.menus.week(weekStart);
+      if (requestId === this.requestId) this.week.set(week);
+    } catch (error) {
+      if (requestId === this.requestId) this.failure.set(error);
+    } finally {
+      if (requestId === this.requestId) this.loading.set(false);
+    }
+  }
+
+  /** Shows the server's current week after a change, without clearing the view. */
+  async refresh() {
+    const requestId = ++this.requestId;
+    try {
+      const week = await this.menus.week(this.weekStart());
+      if (requestId === this.requestId) this.week.set(week);
+    } catch (error) {
+      if (requestId === this.requestId) this.failure.set(error);
+    }
+  }
+
+  go(weeks: number) {
+    void this.show(shiftWeek(this.weekStart(), weeks));
+  }
+
+  goCurrent() {
+    void this.show(mondayOf(new Date()));
+  }
+
+  dayKey(day: string): TranslationKey {
+    return `menu.day.${day}` as TranslationKey;
+  }
+
+  /** The `week` query parameter of links to a day: absent for the current week. */
+  weekQuery(): string | null {
+    return this.isCurrent() ? null : this.weekStart();
+  }
+
+  dayDate(date: string): string {
+    return this.i18n.date(parseDate(date), { day: 'numeric', month: 'short' });
+  }
+
+  private show(weekStart: string) {
+    return this.router.navigate([], {
+      relativeTo: this.route,
+      queryParams: { week: weekStart === mondayOf(new Date()) ? null : weekStart },
+      queryParamsHandling: 'merge',
+    });
+  }
+}

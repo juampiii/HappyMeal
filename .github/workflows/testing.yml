@@ -2,7 +2,7 @@ name: HappyMeal testing
 
 on:
   pull_request:
-    branches: [develop, feature/34-manage-recipes]
+    branches: [develop]
   push:
     branches: [develop]
     # Documentation alone builds no images and deploys nothing. Pull requests are not
@@ -61,10 +61,14 @@ jobs:
         run: dotnet build Happymeal.slnx -c Release -p:EnforceCodeStyleInBuild=true
       - name: Unit tests
         working-directory: Happymeal-BE
-        run: dotnet test --project tests/Happymeal.UnitTests -c Release --no-build
+        run: |
+          dotnet test --project RecipeBook/tests/Unit -c Release --no-build
+          dotnet test --project MenuPlanning/tests/Unit -c Release --no-build
       - name: Integration tests (isolated PostgreSQL via Testcontainers)
         working-directory: Happymeal-BE
-        run: dotnet test --project tests/Happymeal.IntegrationTests -c Release --no-build
+        run: |
+          dotnet test --project RecipeBook/tests/Integration -c Release --no-build
+          dotnet test --project MenuPlanning/tests/Integration -c Release --no-build
       - name: Recognizer format, lint and tests
         working-directory: Happymeal-Recognizer
         run: |

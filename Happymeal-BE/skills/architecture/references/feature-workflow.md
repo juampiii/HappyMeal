@@ -4,7 +4,7 @@ Use this workflow to add or change a feature. Keep the change inside its vertica
 
 ## 1. Define Contracts First
 
-- Request DTO in `Happymeal.API/Dtos` if the HTTP body changes.
+- Request DTO in `RecipeBook/src/API/Dtos` if the HTTP body changes.
 - Nested `Command` (`ICommand` or `ICommand<TResponse>`) or `Query` (`IQuery<TResponse>`) record in a public static `<Name>Feature` class in `Features/<Feature>/{Commands,Queries}/<Name>/<Name>Feature.cs`.
 - Response DTO at the feature root, with a static `From(entity)` mapper.
 - Repository interface methods in `Common/Interfaces` for any new persistence need.

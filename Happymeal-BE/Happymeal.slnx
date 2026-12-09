@@ -1,16 +1,29 @@
 <Solution>
-  <Folder Name="/src/">
-    <Project Path="src/Happymeal.API/Happymeal.API.csproj" />
-    <Project Path="src/Happymeal.Application/Happymeal.Application.csproj" />
-    <Project Path="src/Happymeal.Common/Happymeal.Common.csproj" />
-    <Project Path="src/Happymeal.Contracts/Happymeal.Contracts.csproj" />
-    <Project Path="src/Happymeal.Domain/Happymeal.Domain.csproj" />
-    <Project Path="src/Happymeal.Infrastructure/Happymeal.Infrastructure.csproj" />
-    <Project Path="src/Happymeal.Messaging/Happymeal.Messaging.csproj" />
+  <Folder Name="/Shared/">
+    <Project Path="Shared/Common/Happymeal.Common.csproj" />
+    <Project Path="Shared/Contracts/Happymeal.Contracts.csproj" />
+    <Project Path="Shared/Messaging/Happymeal.Messaging.csproj" />
+    <Project Path="Shared/Testing/Happymeal.Testing.csproj" />
   </Folder>
-  <Folder Name="/tests/">
-    <Project Path="tests/Happymeal.IntegrationTests/Happymeal.IntegrationTests.csproj" />
-    <Project Path="tests/Happymeal.UnitTests/Happymeal.UnitTests.csproj" />
+  <Folder Name="/RecipeBook/src/">
+    <Project Path="RecipeBook/src/API/Happymeal.API.csproj" />
+    <Project Path="RecipeBook/src/Application/Happymeal.Application.csproj" />
+    <Project Path="RecipeBook/src/Domain/Happymeal.Domain.csproj" />
+    <Project Path="RecipeBook/src/Infrastructure/Happymeal.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/RecipeBook/tests/">
+    <Project Path="RecipeBook/tests/Integration/Happymeal.IntegrationTests.csproj" />
+    <Project Path="RecipeBook/tests/Unit/Happymeal.UnitTests.csproj" />
+  </Folder>
+  <Folder Name="/MenuPlanning/src/">
+    <Project Path="MenuPlanning/src/API/Happymeal.MenuPlanning.API.csproj" />
+    <Project Path="MenuPlanning/src/Application/Happymeal.MenuPlanning.Application.csproj" />
+    <Project Path="MenuPlanning/src/Domain/Happymeal.MenuPlanning.Domain.csproj" />
+    <Project Path="MenuPlanning/src/Infrastructure/Happymeal.MenuPlanning.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/MenuPlanning/tests/">
+    <Project Path="MenuPlanning/tests/Integration/Happymeal.MenuPlanning.IntegrationTests.csproj" />
+    <Project Path="MenuPlanning/tests/Unit/Happymeal.MenuPlanning.UnitTests.csproj" />
   </Folder>
   <Folder Name="/Solution Items/">
     <File Path=".editorconfig" />

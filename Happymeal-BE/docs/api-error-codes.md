@@ -43,6 +43,29 @@ values serialize as `{}`. Parameters are data for interpolation, not translated 
 Application prechecks and the database uniqueness fallback return the same code
 for the same conflict. No constraint names or database details are exposed.
 
+## Menu outcomes
+
+Served by the `MenuPlanning` service under `/api/menus`, with the same ProblemDetails shape.
+The household is always the one in the session token. A token without the claim
+`household_size` is answered `401` `auth.unauthenticated`, like a missing session.
+
+| Situation | Code | HTTP |
+| --- | --- | --- |
+| Change (add, servings, replace, remove) in a week whose Monday is before the Monday of the current week; the week stays as it was | `menu.weekReadOnly` | 409 |
+| The recipe is already in that meal (add, or replace with the one it already has or one already there); the existing planned recipe is kept | `menu.recipeAlreadyInMeal` | 409 |
+| Recipe unknown, hidden or of another household (add, replace) | `menu.recipeNotAvailable` | 404 |
+| Planned recipe not found in that household, week, day and meal; also a remove of one already removed | `menu.plannedRecipeNotFound` | 404 |
+| `servings` below 1 or not an integer | `validation.failed` (field `servings`, `validation.positive`) | 400 |
+| `recipeId` missing or empty | `validation.failed` (field `recipeId`, `validation.required` or `validation.emptyId`) | 400 |
+| `weekStart` is not a real date or not a Monday | `validation.failed` (field `weekStart`, `validation.invalid`) | 400 |
+| `day` is not `monday` to `friday`, or `mealType` is not `lunch` or `dinner` | `resource.notFound` | 404 |
+
+Weeks are read-only from midnight of Monday in the time zone `MenuPlanning:TimeZone` (default
+`Europe/Madrid`). Reading a past week is allowed. A concurrent add of the same recipe to a meal is
+retried once on the stored data and, if it still collides, answers `menu.recipeAlreadyInMeal`.
+Every other rule of the week (such as servings above the household size) is not an error: the week
+answer carries `exceedsHouseholdSize` and `recipeHidden` instead.
+
 ## Ingredient recognition outcomes
 
 `POST /api/recipes/ingredients/recognition` receives `{ "text": "..." }`, one ingredient

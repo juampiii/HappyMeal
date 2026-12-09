@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <RootNamespace>Happymeal.MenuPlanning.API</RootNamespace>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Application\Happymeal.MenuPlanning.Application.csproj" />
+    <ProjectReference Include="..\Domain\Happymeal.MenuPlanning.Domain.csproj" />
+    <ProjectReference Include="..\Infrastructure\Happymeal.MenuPlanning.Infrastructure.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="Happymeal.MenuPlanning.UnitTests" />
+    <InternalsVisibleTo Include="Happymeal.MenuPlanning.IntegrationTests" />
+  </ItemGroup>
+
+</Project>

@@ -15,7 +15,13 @@
 		respond "ok" 200
 	}
 
-	# The API is the only thing behind the proxy; its own /health is not reachable from outside.
+	# The menu planning service is optional: with it stopped or missing only these paths answer 502.
+	# This route must stay before /api/*, which would otherwise take these requests.
+	handle /api/menus* {
+		reverse_proxy menuplanning:8080
+	}
+
+	# The API and the menu planning service are the only things behind the proxy; their own /health is not reachable from outside.
 	handle /api/* {
 		reverse_proxy api:8080
 	}

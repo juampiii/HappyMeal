@@ -10,6 +10,8 @@ Run commands from `Happymeal-BE/`. Copy `.env.example` to `.env` (`Copy-Item .en
 
 `RABBITMQ_PASSWORD` is the password of the RabbitMQ user `happymeal`. Compose requires it, also in an existing `.env`. RabbitMQ creates the user only when its volume is empty, so changing the value later does not change the password.
 
+`MENUPLANNING_DB_PASSWORD` is the password of the PostgreSQL user `menuplanning`, owner of the database `menuplanning` used by the menu service (`MenuPlanning`). Compose requires it, also in an existing `.env`; the default of `.env.example`, `menuplanning_local_dev`, matches `appsettings.Development.json`. Compose creates the user and the database if missing (service `menuplanning-db`), migrates them (`menuplanning-migrate`) and starts `menuplanning`, which answers `http://127.0.0.1:8093/health`.
+
 Compose passes these settings to the API:
 
 | Configuration key | Environment variable | Value in Compose |
@@ -72,7 +74,7 @@ $env:Household__Members__1 = 'second.member@example.com'
 $env:Messaging__Host = 'localhost'
 $env:Messaging__Username = 'happymeal'
 $env:Messaging__Password = Read-Host 'RABBITMQ_PASSWORD from .env'
-dotnet run --project src/Happymeal.API
+dotnet run --project RecipeBook/src/API
 ```
 
 In Bash use `export Authentication__Jwt__PrivateKey=...` and the same names. The project has no user-secrets store; use environment variables as shown.
@@ -142,8 +144,8 @@ to RabbitMQ by a background dispatcher. See [ADR 0003](../docs/adr/0003-reliable
 ## Tests
 
 ```bash
-dotnet test --project tests/Happymeal.UnitTests
-dotnet test --project tests/Happymeal.IntegrationTests
+dotnet test --project RecipeBook/tests/Unit
+dotnet test --project RecipeBook/tests/Integration
 ```
 
 Integration tests start PostgreSQL and RabbitMQ containers, so Docker must be running.

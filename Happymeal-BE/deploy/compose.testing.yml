@@ -52,6 +52,24 @@ services:
     image: ghcr.io/juampiii/happymeal-recognizer:${HAPPYMEAL_TAG:?Commit tag required}
     mem_limit: 64m
     restart: unless-stopped
+  # The menu service is optional: neither api nor web depends on it. The deployment creates its database
+  # and user (PostgreSQL only does it on an empty volume), migrates it with menuplanning-migrate and
+  # checks /health on the server's loopback. The web proxy reaches it at menuplanning:8080.
+  menuplanning-migrate:
+    image: ghcr.io/juampiii/happymeal-menuplanning-migrate:${HAPPYMEAL_TAG:?Commit tag required}
+    command: [--connection, "Host=postgres;Port=5432;Database=menuplanning;Username=menuplanning;Password=${MENUPLANNING_DB_PASSWORD:?Set MENUPLANNING_DB_PASSWORD to the password of the menuplanning database user}"]
+    restart: 'no'
+  menuplanning:
+    image: ghcr.io/juampiii/happymeal-menuplanning:${HAPPYMEAL_TAG:?Commit tag required}
+    environment:
+      ConnectionStrings__MenuPlanning: "Host=postgres;Port=5432;Database=menuplanning;Username=menuplanning;Password=${MENUPLANNING_DB_PASSWORD:?Set MENUPLANNING_DB_PASSWORD to the password of the menuplanning database user}"
+      Authentication__ApiAddress: http://api:8080
+      Messaging__Host: rabbitmq
+      Messaging__Username: happymeal
+      Messaging__Password: ${RABBITMQ_PASSWORD}
+    ports:
+      - '127.0.0.1:8093:8080'
+    restart: unless-stopped
   # The API reaches it at rabbitmq:5672, which is not published. Only the management panel is, on the
   # server's loopback (use an SSH tunnel). Neither api nor web depends on it.
   rabbitmq:
