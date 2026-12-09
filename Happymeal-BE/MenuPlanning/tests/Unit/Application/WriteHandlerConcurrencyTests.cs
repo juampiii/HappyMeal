@@ -77,14 +77,14 @@ public class WriteHandlerConcurrencyTests
     }
 
     [Fact]
-    public async Task Add_WhenTheSaveCollidesAgain_AnswersRecipeAlreadyInMeal()
+    public async Task Add_WhenEverySaveCollides_AnswersRecipeAlreadyInMeal_AfterFiveAttempts()
     {
-        var saves = new Saves(_weeks, SaveOutcome.Conflict, SaveOutcome.Conflict);
+        var saves = new Saves(_weeks, Enumerable.Repeat(SaveOutcome.Conflict, 5).ToArray());
 
         var result = await AddHandler(saves).HandleAsync(AddCommand(_recipeId), TestContext.Current.CancellationToken);
 
         result.Error!.Code.Should().Be(MenuErrorCodes.RecipeAlreadyInMeal);
-        saves.Calls.Should().Be(2);
+        saves.Calls.Should().Be(5);
     }
 
     [Fact]
