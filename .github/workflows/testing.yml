@@ -2,7 +2,7 @@ name: HappyMeal testing
 
 on:
   pull_request:
-    branches: [develop, feature/34-manage-recipes, feature/38-plan-weekly-menu]
+    branches: [develop]
   push:
     branches: [develop]
     # Documentation alone builds no images and deploys nothing. Pull requests are not
