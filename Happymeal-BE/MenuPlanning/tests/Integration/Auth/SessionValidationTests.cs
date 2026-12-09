@@ -58,7 +58,7 @@ public class SessionValidationTests(MenuPlanningDatabaseFixture database)
 
         var applied = await context.Database.GetAppliedMigrationsAsync(CancellationToken);
 
-        applied.Should().HaveCount(2);
+        applied.Should().HaveCount(3);
         applied.First().Should().EndWith("_InitialCreate");
     }
 
