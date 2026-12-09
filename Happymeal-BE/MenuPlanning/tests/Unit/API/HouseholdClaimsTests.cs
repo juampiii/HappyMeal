@@ -57,4 +57,14 @@ public class HouseholdClaimsTests
 
         HouseholdClaims.TryRead(user, out _, out _).Should().BeFalse();
     }
+
+    [Fact]
+    public void TryRead_Fails_WhenTheHouseholdIsEmpty()
+    {
+        var user = PrincipalWith(
+            (HouseholdClaims.HouseholdId, Guid.Empty.ToString()),
+            (HouseholdClaims.HouseholdSize, "2"));
+
+        HouseholdClaims.TryRead(user, out _, out _).Should().BeFalse();
+    }
 }

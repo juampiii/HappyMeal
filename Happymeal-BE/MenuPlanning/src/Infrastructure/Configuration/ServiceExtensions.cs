@@ -1,4 +1,5 @@
 using Happymeal.Contracts;
+using Happymeal.MenuPlanning.Application.Common;
 using Happymeal.MenuPlanning.Application.Common.Interfaces;
 using Happymeal.MenuPlanning.Infrastructure.Authentication;
 using Happymeal.MenuPlanning.Infrastructure.Database;
@@ -19,6 +20,28 @@ public static class ServiceExtensions
     /// <summary>Name of this service in the queues it consumes, for example <c>menuplanning.recipe-published</c>.</summary>
     public const string MessagingServiceName = "menuplanning";
 
+    /// <summary>Setting with the id of the time zone in which "today" and the weeks are computed.</summary>
+    public const string TimeZoneSettingName = "MenuPlanning:TimeZone";
+
+    /// <summary>Fails at startup, and not on the first request, when the zone is unknown to the system.</summary>
+    private static TimeZoneInfo ReadTimeZone(IConfiguration configuration)
+    {
+        var id = configuration[TimeZoneSettingName];
+        if (string.IsNullOrWhiteSpace(id))
+        {
+            id = MenuCalendar.DefaultTimeZoneId;
+        }
+
+        try
+        {
+            return TimeZoneInfo.FindSystemTimeZoneById(id.Trim());
+        }
+        catch (Exception exception) when (exception is TimeZoneNotFoundException or InvalidTimeZoneException)
+        {
+            throw new InvalidOperationException($"The time zone '{id}' of '{TimeZoneSettingName}' is not known.", exception);
+        }
+    }
+
     extension(IServiceCollection services)
     {
         public IServiceCollection AddInfrastructure(IConfiguration configuration)
@@ -34,6 +57,8 @@ public static class ServiceExtensions
                 .UseQueryTrackingBehavior(QueryTrackingBehavior.NoTracking));
 
             services.AddSingleton(TimeProvider.System);
+            var timeZone = ReadTimeZone(configuration);
+            services.AddSingleton(provider => new MenuCalendar(provider.GetRequiredService<TimeProvider>(), timeZone));
             services.AddScoped<IRecipeRepository, RecipeRepository>();
             services.AddScoped<IWeeklyMenuRepository, WeeklyMenuRepository>();
             services.AddScoped<IUnitOfWork, UnitOfWork>();
