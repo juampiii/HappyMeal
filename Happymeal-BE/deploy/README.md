@@ -4,6 +4,24 @@ El objetivo es que una PR fusionada en `develop` actualice automáticamente el
 entorno `testing` del homelab. Se admite una interrupción breve de la API.
 Guardar estos archivos en el repositorio no los instala ni activa el despliegue.
 
+## Marcadores y variables locales
+
+Esta guía no publica los datos concretos del servidor. Los valores reales viven fuera
+del repositorio, en el gestor de contraseñas del propietario y en las variables del
+entorno `testing` de GitHub.
+
+| Marcador | Significado |
+|---|---|
+| `<dominio>` | Nombre público del servidor y de la web. |
+| `<ip-lan>` | Dirección reservada en DHCP del homelab dentro de la red local. |
+| `<puerto-ssh>` | Puerto TCP externo del router que redirige al 22 del servidor. |
+| `<usuario>` | Cuenta personal de administración del servidor. |
+
+Los comandos de **PowerShell en el ordenador** leen estas variables de entorno; definirlas
+una vez en el perfil local (`$PROFILE`), nunca en el repositorio: `HOMELAB_USER`,
+`HOMELAB_LAN_IP` y `HOMELAB_HOST` (el `<dominio>`). Los comandos que se ejecutan en el
+servidor llevan el marcador `<usuario>` y hay que sustituirlo a mano.
+
 ## Configuración realizada y estado actual
 
 **Primer despliegue automático completado el 22 de noviembre de 2026** en la
@@ -197,7 +215,7 @@ Antes de instalar, revisar los archivos y confirmar:
 
 - Proyecto Compose existente: `happymeal`.
 - Contenedor de PostgreSQL: `happymeal-postgres`, saludable, con su volumen actual.
-- Carpeta manual existente: `/home/juampi/happymeal`, con su `.env` del servidor.
+- Carpeta manual existente: `/home/<usuario>/happymeal`, con su `.env` del servidor.
 - Usuario `happymeal-deploy` y su clave pública restringida ya creados.
 - Herramientas: Bash, Docker Compose, curl, flock, sudo y GNU find/coreutils.
 
@@ -209,21 +227,21 @@ responden `Permission denied (publickey)`. Para abrir la sesión del servidor (y
 `sudo -i` para ser root):
 
 ```powershell
-ssh -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" <usuario>@<ip-lan>
+ssh -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}"
 ```
 
 Desde **PowerShell en el ordenador**, empaquetar y transferir los archivos:
 
 ```powershell
 tar -czf "$env:TEMP\happymeal-deploy-setup.tgz" -C C:\Repos\HappyMeal\Happymeal-BE deploy
-scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" <usuario>@<ip-lan>:/home/juampi/
+scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}:/home/${env:HOMELAB_USER}/"
 ```
 
 Desde la **sesión SSH del servidor como root**:
 
 ```bash
 install -d -m 700 /root/happymeal-deploy-setup
-tar -xzf /home/juampi/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
+tar -xzf /home/<usuario>/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
 bash /root/happymeal-deploy-setup/deploy/install.sh
 ```
 
@@ -265,7 +283,7 @@ ni el de una clave privada al chat o al repositorio.
 Comprobar la conexión desde **PowerShell**:
 
 ```powershell
-ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\happymeal-actions-testing" happymeal-deploy@<ip-lan>
+ssh -T -o BatchMode=yes -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\happymeal-actions-testing" "happymeal-deploy@${env:HOMELAB_LAN_IP}"
 ```
 
 Debe rechazar la conexión sin orden con `Only deploy ... is accepted` y código
@@ -393,7 +411,7 @@ antes de detener nada. Si falta `WEB_HOST`, `install.sh` y `compose config` fall
 el mensaje `Set WEB_HOST to the public host name of the web container`; añadirlo y
 reintentar. En todos esos casos el servicio de la API no se ha interrumpido.
 
-El `.env` original de `/home/juampi/happymeal` y su copia protegida
+El `.env` original de `/home/<usuario>/happymeal` y su copia protegida
 `/etc/happymeal/runtime.env` pertenecen al servidor. Compose lee esta última para
 configurar PostgreSQL y la API; el workflow no necesita conocer esa contraseña.
 El instalador conserva `runtime.env` al reinstalar, por lo que los cambios de
@@ -509,14 +527,14 @@ sesión en la aplicación web y dejar esa sesión abierta para comprobarla al fi
    ```powershell
    git -C C:\Repos\HappyMeal fetch origin
    git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-deploy-setup.tgz" "origin/feature/45-multi-service-household-auth:Happymeal-BE" deploy
-   scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" <usuario>@<ip-lan>:/home/juampi/
+   scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}:/home/${env:HOMELAB_USER}/"
    ```
 
    En el servidor, como root:
 
    ```bash
    install -d -m 700 /root/happymeal-deploy-setup
-   tar -xzf /home/juampi/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
+   tar -xzf /home/<usuario>/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
    bash /root/happymeal-deploy-setup/deploy/install.sh   # debe terminar con "Installed."
    grep -c JWT_PRIVATE_KEY /etc/happymeal/compose.testing.yml   # no debe ser 0
    ```
@@ -743,9 +761,9 @@ Tras el despliegue, desde el servidor (el nombre es el valor de `WEB_HOST`):
 ```bash
 sudo docker inspect -f '{{.State.Health.Status}}' happymeal-web-1
 sudo docker ps --filter name=happymeal-web-1
-curl --silent --head https://<dominio>/ | head -n 1
-curl --silent --output /dev/null --write-out "%{http_code}\n" https://<dominio>/api/recipes
-curl --silent --output /dev/null --write-out "%{http_code}\n" https://<dominio>/health
+curl --silent --head https://$env:HOMELAB_HOST/ | head -n 1
+curl --silent --output /dev/null --write-out "%{http_code}\n" https://$env:HOMELAB_HOST/api/recipes
+curl --silent --output /dev/null --write-out "%{http_code}\n" https://$env:HOMELAB_HOST/health
 ```
 
 El contenedor `web` debe estar `healthy`; la tercera orden debe responder `HTTP/2 200` con
@@ -817,14 +835,14 @@ Desde **PowerShell en el ordenador**:
 ```powershell
 git -C C:\Repos\HappyMeal fetch origin
 git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-deploy-setup.tgz" "origin/develop:Happymeal-BE" deploy
-scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" <usuario>@<ip-lan>:/home/juampi/
+scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}:/home/${env:HOMELAB_USER}/"
 ```
 
 En el servidor, como root:
 
 ```bash
 install -d -m 700 /root/happymeal-deploy-setup
-tar -xzf /home/juampi/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
+tar -xzf /home/<usuario>/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
 bash /root/happymeal-deploy-setup/deploy/install.sh   # debe mostrar "Installed."
 grep -c 'happymeal-recognizer:' /etc/happymeal/compose.testing.yml   # debe imprimir 1
 grep -c 'pull recognizer' /usr/local/sbin/happymeal-deploy   # debe imprimir 1
@@ -1034,14 +1052,14 @@ despliegue sigue usando el script y el Compose anteriores y no arranca RabbitMQ.
    ```powershell
    git -C C:\Repos\HappyMeal fetch origin
    git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-deploy-setup.tgz" "origin/feature/48-reliable-rabbitmq-messaging:Happymeal-BE" deploy
-   scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" <usuario>@<ip-lan>:/home/juampi/
+   scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}:/home/${env:HOMELAB_USER}/"
    ```
 
    En el servidor, como root:
 
    ```bash
    install -d -m 700 /root/happymeal-deploy-setup
-   tar -xzf /home/juampi/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
+   tar -xzf /home/<usuario>/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
    bash /root/happymeal-deploy-setup/deploy/install.sh   # debe mostrar "Installed."
    grep -c 'RABBITMQ_DEFAULT_PASS' /etc/happymeal/compose.testing.yml   # debe imprimir 1
    grep -c '^deploy_optional rabbitmq' /usr/local/sbin/happymeal-deploy   # debe imprimir 1

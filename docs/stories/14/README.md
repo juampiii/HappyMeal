@@ -345,7 +345,7 @@ en verde y `Healthy deployment` para ese commit.
 | --- | --- | --- | --- |
 | 2 y 5 | La primera propuesta era publicar versiones y desplegar manualmente | Se acordó automatizar al actualizar `develop` | El usuario pidió cubrir también el último paso |
 | 2 | Identificar las imágenes por commit; se habló del SHA corto | La implementación utiliza `sha-` seguido del SHA completo de 40 caracteres | Al advertirlo, el usuario aceptó continuar y posponer el ajuste |
-| 3 | Utilizar un nombre relacionado con HomePiLab | Se registró `<dominio>` | `homepilab.duckdns.org` ya estaba ocupado |
+| 3 | Utilizar un nombre relacionado con HomePiLab | Se registró `<dominio>` | `<otro-dominio>` ya estaba ocupado |
 | 3 | Habilitar el acceso externo mediante IP pública y redirección | Además se añadió una excepción IPv4 persistente al firewall del servidor | El acceso funcionaba en LAN, pero las reglas descartaban las conexiones externas |
 | 3 y 5 | Usar una clave exclusiva de Actions | Se corrigió el contenido del secreto tras un fallo `error in libcrypto` | SSH no podía cargar la clave privada guardada inicialmente |
 | 4 | Automatizar descarga, migración y arranque | Se añadieron instalación controlada por root, comando SSH restringido, bloqueo, orden de ejecuciones y estado de recuperación | Limitar lo que Actions puede ejecutar y evitar actualizaciones simultáneas o reintentos inseguros |
