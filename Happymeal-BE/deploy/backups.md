@@ -23,7 +23,7 @@ admite claves, así que `ssh` y `scp` indican tu clave personal; sin ella respon
 `Permission denied (publickey)`:
 
 ```powershell
-ssh -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" <usuario>@<ip-lan>
+ssh -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}"
 ```
 
 ## Qué está probado y qué no
@@ -158,7 +158,7 @@ los finales de línea LF:
 ```powershell
 git -C C:\Repos\HappyMeal fetch origin
 git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-backup-setup.tgz" "origin/feature/49-scheduled-database-backups:Happymeal-BE" deploy/backup
-scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-backup-setup.tgz" <usuario>@<ip-lan>:/home/juampi/
+scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-backup-setup.tgz" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}:/home/${env:HOMELAB_USER}/"
 ```
 
 Eso vale **antes de fusionar la historia en `develop`**. Después de fusionarla, usar
@@ -170,7 +170,7 @@ Eso vale **antes de fusionar la historia en `develop`**. Después de fusionarla,
 
 ```bash
 install -d -m 700 /root/happymeal-backup-setup
-tar -xzf /home/juampi/happymeal-backup-setup.tgz -C /root/happymeal-backup-setup
+tar -xzf /home/<usuario>/happymeal-backup-setup.tgz -C /root/happymeal-backup-setup
 apt-get update && apt-get install -y rclone curl
 rclone version
 timedatectl     # zona horaria y "System clock synchronized: yes"
@@ -222,7 +222,7 @@ El servidor no tiene navegador. Un túnel SSH permite usar el del ordenador sin 
 secretos. **PowerShell**, abrir la sesión con el túnel:
 
 ```powershell
-ssh -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" -L 53682:127.0.0.1:53682 <usuario>@<ip-lan>
+ssh -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" -L 53682:127.0.0.1:53682 "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}"
 ```
 
 En esa sesión (Bash):
@@ -645,11 +645,11 @@ install -d -m 700 /root/restore
 
 La copia puede ser una local, una descargada en el servidor con `rclone`
 (si conserva su configuración) o la descargada en el PC y enviada con
-`scp` y movida con `mv /home/juampi/<archivo>.dump /root/restore/`. Envío desde
+`scp` y movida con `mv /home/<usuario>/<archivo>.dump /root/restore/`. Envío desde
 **PowerShell**:
 
 ```powershell
-scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$work\dump\$file" <usuario>@<ip-lan>:/home/juampi/
+scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$work\dump\$file" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}:/home/${env:HOMELAB_USER}/"
 ```
 
 ### El servidor funciona, pero los datos están mal
@@ -724,14 +724,14 @@ Si existe `needs-recovery`, resolverlo según
 1. Preparar Debian 13 con Docker y Compose, `curl`, `openssl`, `sudo`, SSH, la cuenta
    `juampi`, la red, el router y el firewall
    ([Ajustes y secretos](#ajustes-y-secretos-que-no-se-copian)).
-2. Crear la cuenta de despliegue y `/home/juampi/happymeal/.env` (misma sección).
+2. Crear la cuenta de despliegue y `/home/<usuario>/happymeal/.env` (misma sección).
 3. Copiar `deploy/` desde `origin/develop`. **PowerShell** en el ordenador (con el
    repositorio clonado en `C:\Repos\HappyMeal`):
 
    ```powershell
    git -C C:\Repos\HappyMeal fetch origin
    git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-deploy-setup.tgz" "origin/develop:Happymeal-BE" deploy
-   scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" <usuario>@<ip-lan>:/home/juampi/
+   scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}:/home/${env:HOMELAB_USER}/"
    ```
 
    En el servidor, **Bash como root**, extraerlo **sin ejecutar aún** `install.sh`
@@ -739,7 +739,7 @@ Si existe `needs-recovery`, resolverlo según
 
    ```bash
    install -d -m 700 /root/happymeal-deploy-setup
-   tar -xzf /home/juampi/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
+   tar -xzf /home/<usuario>/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
    ```
 
 4. Crear PostgreSQL vacío, con el proyecto `happymeal` (`<sha>`: commit completo de
@@ -749,7 +749,7 @@ Si existe `needs-recovery`, resolverlo según
    cd /root/happymeal-deploy-setup/deploy
    sha=<sha>
    env -i PATH="$PATH" HOME=/root HAPPYMEAL_TAG="sha-$sha" docker compose -p happymeal \
-     --env-file /home/juampi/happymeal/.env -f compose.testing.yml up -d postgres
+     --env-file /home/<usuario>/happymeal/.env -f compose.testing.yml up -d postgres
    docker inspect -f '{{.State.Health.Status}}' happymeal-postgres    # repetir hasta healthy
    bash install.sh
    ```
@@ -784,7 +784,7 @@ Si existe `needs-recovery`, resolverlo según
    OAuth, contraseña y salt (con otros, las copias antiguas no se verían).
 3. Ejecutar una copia a mano y [comprobarla](#comprobaciones-después-de-instalar).
 4. Poner `HOMELAB_DEPLOY_ENABLED` en `true` y comprobar un despliegue.
-5. Borrar los `.dump` de `/root/restore/` y `/home/juampi/`. Pasados unos días sin
+5. Borrar los `.dump` de `/root/restore/` y `/home/<usuario>/`. Pasados unos días sin
    problemas y con la aplicación comprobada, borrar las bases sobrantes
    `happymeal_antes_...` y `happymeal_fallida_...`, una a una (**definitivo**). Verlas:
 
@@ -822,7 +822,7 @@ copia a `/etc/happymeal/runtime.env`:
 (
 set -euo pipefail
 umask 077
-file=/home/juampi/happymeal/.env
+file=/home/<usuario>/happymeal/.env
 if [ -e "$file" ]; then echo "$file ya existe"; exit 1; fi
 IFS= read -r -p 'GOOGLE_CLIENT_ID: ' client
 IFS= read -r -p 'HOUSEHOLD_MEMBER_1: ' first
@@ -830,7 +830,7 @@ IFS= read -r -p 'HOUSEHOLD_MEMBER_2: ' second
 IFS= read -r -p 'WEB_HOST: ' host
 database=$(openssl rand -hex 24)
 key=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt -outform DER | base64 -w0)
-install -d -o juampi -g juampi -m 700 /home/juampi/happymeal
+install -d -o <usuario> -g <usuario> -m 700 /home/<usuario>/happymeal
 printf 'POSTGRES_PASSWORD=%s\nJWT_PRIVATE_KEY=%s\nGOOGLE_CLIENT_ID=%s\nHOUSEHOLD_MEMBER_1=%s\nHOUSEHOLD_MEMBER_2=%s\nWEB_HOST=%s\n' \
   "$database" "$key" "$client" "$first" "$second" "$host" > "$file"
 chown juampi:juampi "$file"

@@ -37,7 +37,7 @@ administrador**; la cuenta `happymeal-deploy` tiene el reenvío desactivado. Des
 **PowerShell en el ordenador**, dejando la ventana abierta mientras se usa:
 
 ```powershell
-ssh -N -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" -L 15673:127.0.0.1:15672 <usuario>@<ip-lan>
+ssh -N -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" -L 15673:127.0.0.1:15672 "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}"
 ```
 
 Abrir `http://127.0.0.1:15673` (se usa el 15673 en el ordenador para no chocar con el
