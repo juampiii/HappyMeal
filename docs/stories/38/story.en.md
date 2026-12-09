@@ -23,6 +23,7 @@ From the existing recipe book (checked in the code): "deleting" a recipe only hi
 - Each planned meal has its own number of servings. The default is the number of members of the household, even when the recipe has more servings.
 - Weeks start on Monday. The current week and any future week can be planned; past weeks are read only.
 - Both members can add, change the servings of, replace and remove planned meals. The last change saved wins and both see the same menu.
+- When the servings of a planned meal are more than the number of household members, the member is warned. The warning does not block saving. (Pending round 4: what exactly is compared.)
 - Only recipes visible in the recipe list can be chosen for a new meal. A hidden recipe is not offered.
 - A hidden recipe that was already planned stays in the menu and can still be read, with a warning that it is hidden. The user decides whether to keep it or replace it.
 - The weekly view is the main, default and priority view. A day view may also be offered.
@@ -37,6 +38,8 @@ From the existing recipe book (checked in the code): "deleting" a recipe only hi
 - Given a slot with one recipe, when a member adds another, then the slot shows both.
 - Given a member who prefers one day, when they open the day view, then they see lunch and dinner of that day.
 
+- Given a planned recipe whose servings are more than the household members, when a member saves it, then a warning is shown and the meal is saved anyway.
+
 ### Errors
 
 - Given a past week, when a member tries to change it, then the change is refused and the week stays as it was.
@@ -50,26 +53,27 @@ From the existing recipe book (checked in the code): "deleting" a recipe only hi
 
 ## Out of scope
 
-Pending confirmation, round 3: the shopping list (#39, #40), the export (#41), weekends, and editing or publishing recipes.
+The shopping list (#39, #40), the export (#41), weekends, and editing or publishing recipes. Confirmed in round 3.
 
 ## Confirmed decisions
 
 - Round 1: lunch and dinner, Monday to Friday to start with; several recipes per slot; servings per planned meal defaulting to the household member count; Monday-based weeks with past weeks read only.
+- Round 3: out of scope confirmed as listed; servings above the member count raise a warning (what is compared is still open).
 - Round 2: weekends out of this story; hidden planned recipes stay readable with a warning; hidden recipes not offered for new meals; both members edit, last change wins; weekly view is the main one, with an optional day view.
 
 ## Pending proposals
 
-Round 3 (see the questions below).
+Round 4 (see the questions below).
 
 ## Open questions
 
-Blocking, round 3:
+Blocking, round 4:
 
-1. Out of scope: do you confirm the list above (shopping list, export, weekends, recipe editing)? Proposal (pending): yes.
-2. Can the same recipe appear twice in the same slot? Proposal (pending): no; to eat more, change the servings.
-3. Do the acceptance criteria above reflect what you want? Proposal (pending): yes, as written.
+1. Same recipe twice in one slot (same day and same meal): your lentils example (2 servings on Monday, 1 on Wednesday) is different slots and is allowed. Proposal (pending): the same recipe cannot be added twice to the same slot; change its servings instead.
+2. Servings warning: what is compared? Proposal (pending): each planned recipe against the household member count, because a slot may hold a main and a side that are each for everybody. Adding the servings of the whole day or slot would warn all the time.
+3. Acceptance criteria: to be reviewed together; they are listed in the chat.
 
-Non-blocking, technical, for planning: how the planner knows the number of members of the household. The user suggests a claim in the session token; alternatives are to be weighed during planning.
+Non-blocking, technical, for planning: how the planner knows the number of members of the household. The user suggests a claim in the session token or a local replica of the household data in the planner; to be weighed during planning.
 
 ## Dependencies
 
