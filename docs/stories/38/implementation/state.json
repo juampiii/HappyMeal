@@ -151,13 +151,14 @@
             "GET /api/menus/recipes per the contract, filter by name",
             "RabbitMqFixture moves to Shared/Testing (Happymeal.Testing) and is used by both services' integration tests"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "7c6adf1",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "minor: operations.md requirement 12 lacked the Messaging settings (fixed by the orchestrator)"
+          },
+          "base_sha": "2839d94"
         },
         {
           "id": "be5a",
