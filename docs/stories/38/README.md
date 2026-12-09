@@ -31,7 +31,8 @@ scaling ingredient quantities are out of scope.
   sends `recipe.published` (id, household, version, name, servings, tags, ingredients) and
   `recipe.hidden`. **Drafts are never sent**, so the planner can only offer published
   recipes. This narrows the story rule "recipes visible in the recipe list": a draft is
-  visible in the list but cannot be planned until it is published. No consumer exists yet;
+  visible in the list but cannot be planned until it is published. The owner agreed this
+  narrowing on 2026-12-09. No consumer exists yet;
   this story builds the first one, which closes the pending work that story 48 left for it.
 - [Story 45](../45/README.md) made sessions checkable by any service: an ES256 token whose
   claims carry the member and `household_id`, with the public key read from the API.
@@ -53,7 +54,10 @@ scaling ingredient quantities are out of scope.
   in the deployment, like the recognizer. If it fails, the API and the web stay deployed and
   only the menu screens stop working.
 - **The proxy changes.** The `web` image gets a new route, `/api/menus*`, to `MenuPlanning`.
-  The recipe book must keep working when that service is stopped (checked in step 3).
+  The recipe book must keep working when that service is stopped. Checked on 2026-12-09
+  with the Caddy version of the `web` image (2.11.4): with the upstream missing, Caddy
+  starts, serves the application and `/healthz`, and answers `502` only on `/api/menus*`.
+  Step 3 keeps a test of it.
 - **The session token changes.** It gains the household size. Sessions issued before the
   deployment lack it for up to 15 minutes. `MenuPlanning` answers `401` to them and the
   frontend already refreshes the session and retries once after a `401`.
@@ -70,21 +74,24 @@ scaling ingredient quantities are out of scope.
 | Same PostgreSQL container, a different database and its own user. | One extra line in `databases.conf`; no other container, volume or memory to pay on an 8 GB server. | A second PostgreSQL container: more isolation, more cost. |
 | One Compose file, one deployment script and one SHA for all services. The service is built so that it could be deployed alone later (own images, own database, contact only through contracts). | Keeps this story about the menu, not about deployment machinery. | A separate Compose and deployment flow for `MenuPlanning`: duplicates the scripts, the CI job and the manual installation, and needs a shared network with the proxy. |
 | `MenuPlanning` is optional in the deployment. | The recipe book already works and holds real data. | Required: a menu failure would stop the whole deployment. |
-| Backend folders: `Shared/` (`Common`, `Contracts`, `Messaging`), `RecipeBook/` and `MenuPlanning/`, each service with its own `src/`, `tests/` and `Dockerfile`. Moving code does not rename it: the recipe book keeps `Happymeal.*` names; the new service uses `Happymeal.MenuPlanning.*`. | Folders are short because the service folder gives the context; assembly and namespace names stay unique. Moving a service later is moving a folder. | Moving and renaming to `Happymeal.RecipeBook.*` (changes hundreds of files); names such as `BuildingBlocks`. |
+| Backend folders: `Shared/` (`Common`, `Contracts`, `Messaging`, and `Testing` from step 4), `RecipeBook/` and `MenuPlanning/`, each service with its own `src/`, `tests/` and `Dockerfile`. Moving code does not rename it: the recipe book keeps `Happymeal.*` names; the new service uses `Happymeal.MenuPlanning.*`. | Folders are short because the service folder gives the context; assembly and namespace names stay unique. Moving a service later is moving a folder. | Moving and renaming to `Happymeal.RecipeBook.*` (changes hundreds of files); names such as `BuildingBlocks`. |
 | The reorganization is its own step and its own pull request, with only moves. | The diff can be reviewed and the later steps start from the final structure. | Mixing it with the new service. |
 | The service only plans from recipes it has received, and it offers its own list of recipes that can be chosen. | The picker can only show what the service can accept, hidden recipes are never offered, and it works with the API stopped. | Reading the recipe list from the recipe book API: it includes drafts and could show a recipe that has not arrived yet. |
 | The week starts on Monday in the time zone `Europe/Madrid`, configurable. A past week is one that ended before the current Monday. | The household is in Spain and the day changes at their midnight, not at UTC. | UTC. |
 | Replacing a planned recipe keeps its servings. Replacing with a recipe already in that meal is refused. | Only the dish changes; the rule "no recipe twice in a meal" holds. | Resetting servings to the household size. |
 | The day view is included, as a route over the same data. The home page stays the recipe list and the menu has its own entry; inside the menu the weekly view is the default. | The story asks for the weekly view as the main one and the day view as an option. | Leaving the day view out. |
 | The server tells the warning: every planned recipe of a week carries `exceedsHouseholdSize`, and its recipe-hidden state. | One place decides the rule and both members see the same warning. | Computing it in the frontend. |
+| Only published, not hidden recipes can be planned; a draft cannot until it is published. This narrows the story rule "visible in the recipe list". | Story 48 never sends drafts, and a published recipe cannot be edited, so what is planned is always the final version. | Publishing drafts too, which reopens story 48 and needs a rule for a planned draft that is edited or deleted. |
+| The menu service is deployed once, at the final merge. Step 3 is verified with deployment tests in disposable containers and with Compose locally; the real server is first verified in step 7. | It is the normal flow of the story skills and the one story 48 followed. The service is optional, so a failure cannot stop the recipe book. | Merging steps 1 to 3 first to prove the empty service on the server: two merges into `develop` and an earlier manual installation. |
+| The RabbitMQ test fixture moves to a small test-support project, `Shared/Testing` (`Happymeal.Testing`), used by the integration tests of both services. Fixtures tied to a service (its API factory and its database) stay in that service's tests. | The fixture is generic: it needs only the messaging library and Testcontainers. A copy of its 113 lines would drift. | A copy in each service. |
+
+All the decisions above were agreed with the owner on 2026-12-09, one by one.
 
 ### Pending doubts
 
 | Doubt | How it will be resolved | Step that depends on it |
 | --- | --- | --- |
-| Does the proxy start and serve the recipe book when the `menuplanning` upstream does not exist? | Start the `web` image without that container in the deployment tests. If not, the route is made tolerant to its absence. | 3 |
 | How does session validation behave when the API address cannot be read at start? | Start the service without the API and check that it starts, answers its own health check and answers `401` until the API is back. | 3 |
-| Where do the RabbitMQ and PostgreSQL test fixtures live so both services' integration tests use them? | Read the fixtures after the reorganization; a small test-support project under `Shared` or a copy. | 4 |
 
 ## 4. Steps overview
 
@@ -216,9 +223,9 @@ works.
 **How we will check it is finished**
 
 - The deployment tests pass in the three cases above, and the web serves the recipe book with
-  `menuplanning` stopped (first pending doubt).
+  `menuplanning` stopped.
 - With Compose locally, `/health` of the service answers and its database has the migration.
-- The service starts without the API reachable (second pending doubt) and answers `401` to
+- The service starts without the API reachable (pending doubt above) and answers `401` to
   requests with no valid session.
 
 **If something fails**
@@ -247,8 +254,9 @@ book.
   if it was never seen, and keep the last known name when a recipe is hidden.
 - Add `GET /api/menus/recipes`: the available recipes of the caller's household, with an
   optional name filter, that the picker will use.
-- Integration tests with RabbitMQ and PostgreSQL containers; decide where the fixtures live
-  (third pending doubt).
+- Move `RabbitMqFixture` from the recipe book integration tests to the new test-support
+  project `Shared/Testing` and use it from both services; fixtures tied to a service stay in
+  its tests. Write the integration tests with RabbitMQ and PostgreSQL containers.
 
 **What you need to understand**
 
@@ -265,7 +273,8 @@ and the inbox stops a repeated delivery from having a second effect.
 
 **Result of this step**
 
-Consumers and the copy in `MenuPlanning/src`, their tests, and the list endpoint.
+Consumers and the copy in `MenuPlanning/src`, their tests, the list endpoint and
+`Shared/Testing`.
 
 ### Step 5 · Plan the meals of each week through the `MenuPlanning` API
 
