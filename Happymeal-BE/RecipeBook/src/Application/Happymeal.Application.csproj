@@ -12,8 +12,8 @@
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\Happymeal.Common\Happymeal.Common.csproj" />
-    <ProjectReference Include="..\Happymeal.Domain\Happymeal.Domain.csproj" />
+    <ProjectReference Include="..\..\..\Shared\Common\Happymeal.Common.csproj" />
+    <ProjectReference Include="..\Domain\Happymeal.Domain.csproj" />
   </ItemGroup>
 
   <ItemGroup>

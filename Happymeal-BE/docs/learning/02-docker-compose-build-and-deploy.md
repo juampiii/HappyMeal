@@ -80,7 +80,7 @@ If the version is lower than `10.0.400`, the build will fail and you need a more
 
 ### Build context and `.dockerignore`
 
-The API references the Application, Domain, Infrastructure and Common projects. The build context must contain all of them. That means the context is the `Happymeal-BE` folder, where `Happymeal.slnx` lives. The Dockerfile can be in that same folder.
+The API references the Application, Domain, Infrastructure and Common projects, and the Infrastructure also references Contracts and Messaging. The build context must contain all of them. That means the context is the `Happymeal-BE` folder, where `Happymeal.slnx` lives. The Dockerfile is `RecipeBook/Dockerfile`, so Compose and the publication script pass it with `dockerfile: RecipeBook/Dockerfile` or `--file`.
 
 Without a `.dockerignore`, Docker sends everything to the daemon. Here that includes build output from your Windows machine. A `bin` or `obj` folder from outside Docker can break `dotnet restore` inside the image, because it contains paths and caches from another operating system.
 
@@ -101,13 +101,13 @@ The file has four named stages: `build`, `migrations-build`, `migrate` and `fina
 |---|---|---|
 | `FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build` | Starts from the SDK image and names the stage `build`. | The compiler is only needed here. |
 | `WORKDIR /src` | Sets the folder for the next commands. | A predictable place for the source. |
-| `COPY` of `global.json` and the five production `.csproj` files | Copies SDK selection and project definitions first. | See the cache note below. The solution and test projects are not needed to publish the API. |
-| `RUN dotnet restore src/Happymeal.API/Happymeal.API.csproj` | Downloads the NuGet packages. | Restoring only the API restores only the projects it references. |
+| `COPY` of `global.json` and the seven production `.csproj` files (three in `Shared/`, four in `RecipeBook/src/`) | Copies SDK selection and project definitions first. | See the cache note below. The solution and test projects are not needed to publish the API. |
+| `RUN dotnet restore RecipeBook/src/API/Happymeal.API.csproj` | Downloads the NuGet packages. | Restoring only the API restores only the projects it references. |
 | `COPY .editorconfig ./` | Copies the repository's compiler and style settings. | Keeps the build consistent with local development. |
-| `COPY src/ src/` | Copies the source code. | Now the code is available to compile. |
-| `RUN dotnet publish src/Happymeal.API/Happymeal.API.csproj -c Release -o /app/publish --no-restore` | Compiles and writes the output to `/app/publish`. | `--no-restore` reuses the restore layer. `-c Release` builds optimized code. |
+| `COPY Shared/ Shared/` and `COPY RecipeBook/src/ RecipeBook/src/` | Copies the source code. | Now the code is available to compile. |
+| `RUN dotnet publish RecipeBook/src/API/Happymeal.API.csproj -c Release -o /app/publish --no-restore` | Compiles and writes the output to `/app/publish`. | `--no-restore` reuses the restore layer. `-c Release` builds optimized code. |
 
-**The cache note.** NuGet packages change rarely, and source code changes all the time. If you copy only the `.csproj` files and restore before you copy the source, the restore layer stays in the cache while you edit code. A build after a code change then skips the slow package download. The difficulty: `COPY src/*/*.csproj ./` would flatten the folders, so you need one `COPY` line per project file to keep the structure.
+**The cache note.** NuGet packages change rarely, and source code changes all the time. If you copy only the `.csproj` files and restore before you copy the source, the restore layer stays in the cache while you edit code. A build after a code change then skips the slow package download. The difficulty: `COPY RecipeBook/src/*/*.csproj ./` would flatten the folders, so you need one `COPY` line per project file to keep the structure.
 
 **Stages 2 and 3: migration bundle and runner**
 
@@ -235,7 +235,7 @@ Copy-Item .env.example .env
 
 Edit `.env` to choose the password and base version. In Bash, use `cp .env.example .env`. The same variables are required on the server, but use a separate password there. The fallback password in `appsettings.Development.json` is not updated by Compose. If you run the API with `dotnet run`, provide `ConnectionStrings__Happymeal` with the actual local password; .NET does not load `.env` itself.
 
-Start the complete local stack with `docker compose up -d --build`. Check `http://localhost:8080/health` and `http://localhost:8080/api/recipes`. For development with the local SDK, start only `docker compose up -d postgres`, configure the connection string and run `dotnet run --project src/Happymeal.API`; Scalar is then available at `https://localhost:7180/scalar/v1`.
+Start the complete local stack with `docker compose up -d --build`. Check `http://localhost:8080/health` and `http://localhost:8080/api/recipes`. For development with the local SDK, start only `docker compose up -d postgres`, configure the connection string and run `dotnet run --project RecipeBook/src/API`; Scalar is then available at `https://localhost:7180/scalar/v1`.
 
 ### Ports and network
 
@@ -356,7 +356,7 @@ nano .env
 
 ### Release steps
 
-1. **Check the code.** Commit the release changes and run `dotnet test --project tests/Happymeal.UnitTests`.
+1. **Check the code.** Commit the release changes and run `dotnet test --project RecipeBook/tests/Unit`.
 2. **Build and export both images** on Windows PowerShell:
    ```powershell
    ./build.ps1

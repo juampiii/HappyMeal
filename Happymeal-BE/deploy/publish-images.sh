@@ -18,19 +18,22 @@ for component in api migrate web recognizer; do
     cat "$error_file" >&2
     exit 1
   fi
-  # api and migrate are stages of the backend Dockerfile; web and recognizer are the
+  # api and migrate are stages of the backend Dockerfile (RecipeBook/Dockerfile); web and recognizer are the
   # default (final) stage of their own Dockerfile.
   context=$root/Happymeal-BE
+  dockerfile=(--file "$context/RecipeBook/Dockerfile")
   target=(--target final)
   [[ $component != migrate ]] || target=(--target migrate)
   if [[ $component == web ]]; then
     context=$root/Happymeal-FE
+    dockerfile=()
     target=()
   elif [[ $component == recognizer ]]; then
     context=$root/Happymeal-Recognizer
+    dockerfile=()
     target=()
   fi
-  docker buildx build --platform linux/amd64 "${target[@]}" \
+  docker buildx build --platform linux/amd64 "${dockerfile[@]}" "${target[@]}" \
     --label "org.opencontainers.image.source=https://github.com/juampiii/HappyMeal" \
     --label "org.opencontainers.image.revision=$sha" \
     --tag "$image" --push "$context"

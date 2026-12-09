@@ -5,7 +5,7 @@ description: Consult for the API factory, PostgreSQL container, Respawn reset, c
 
 ## Pieces
 
-All in `tests/Happymeal.IntegrationTests/Infrastructure/`:
+All in `RecipeBook/tests/Integration/Infrastructure/`:
 
 | Type | Role |
 |------|------|
