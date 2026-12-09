@@ -3,6 +3,7 @@
     <Project Path="Shared/Common/Happymeal.Common.csproj" />
     <Project Path="Shared/Contracts/Happymeal.Contracts.csproj" />
     <Project Path="Shared/Messaging/Happymeal.Messaging.csproj" />
+    <Project Path="Shared/Testing/Happymeal.Testing.csproj" />
   </Folder>
   <Folder Name="/RecipeBook/src/">
     <Project Path="RecipeBook/src/API/Happymeal.API.csproj" />

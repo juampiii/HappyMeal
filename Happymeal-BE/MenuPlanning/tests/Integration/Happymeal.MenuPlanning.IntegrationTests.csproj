@@ -20,6 +20,9 @@
   </ItemGroup>
   <ItemGroup>
     <ProjectReference Include="..\..\src\API\Happymeal.MenuPlanning.API.csproj" />
+    <ProjectReference Include="..\..\..\Shared\Contracts\Happymeal.Contracts.csproj" />
+    <ProjectReference Include="..\..\..\Shared\Messaging\Happymeal.Messaging.csproj" />
+    <ProjectReference Include="..\..\..\Shared\Testing\Happymeal.Testing.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

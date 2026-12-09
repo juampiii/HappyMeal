@@ -64,6 +64,9 @@ services:
     environment:
       ConnectionStrings__MenuPlanning: "Host=postgres;Port=5432;Database=menuplanning;Username=menuplanning;Password=${MENUPLANNING_DB_PASSWORD:?Set MENUPLANNING_DB_PASSWORD to the password of the menuplanning database user}"
       Authentication__ApiAddress: http://api:8080
+      Messaging__Host: rabbitmq
+      Messaging__Username: happymeal
+      Messaging__Password: ${RABBITMQ_PASSWORD}
     ports:
       - '127.0.0.1:8093:8080'
     restart: unless-stopped
