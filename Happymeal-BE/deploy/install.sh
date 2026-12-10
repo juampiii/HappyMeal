@@ -31,7 +31,11 @@ for tool in bws git curl jq flock timeout docker systemctl; do
 done
 docker compose version >/dev/null 2>&1 || refuse 'Docker Compose not found: docker compose version failed'
 # The deployer renders the Compose file of each commit with this option.
-docker compose config --help 2>/dev/null | grep -q -- '--no-env-resolution' ||
+# The help is read whole first: grep -q in a pipe stops reading at the match, and under pipefail a
+# plugin killed by SIGPIPE would make a valid Compose look unsupported.
+compose_help=$(docker compose config --help 2>/dev/null) ||
+  refuse 'docker compose config --help failed; check Docker Compose'
+grep -q -- '--no-env-resolution' <<< "$compose_help" ||
   refuse 'This Docker Compose has no config --no-env-resolution; update Docker Compose'
 for file in happymeal-deploy happymeal-deploy.service happymeal-deploy.timer; do
   [[ -s $source_dir/$file ]] || refuse "Missing file: $source_dir/$file"

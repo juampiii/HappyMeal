@@ -26,9 +26,10 @@ for tool in bws git curl jq; do
   printf '#!/bin/sh\necho "Unexpected call: %s $*" >&2\nexit 1\n' "$tool" > "/usr/local/bin/$tool"
   chmod 755 "/usr/local/bin/$tool"
 done
-# /tmp/compose: ok, missing (no Compose plugin) or old (no config --no-env-resolution).
+# /tmp/compose: ok, missing (no Compose plugin), old (no config --no-env-resolution) or helpfail (the
+# help command fails after printing the option).
 cat > /usr/local/bin/docker <<'MOCK'
-#!/bin/sh
+#!/bin/bash
 printf '%s\n' "$*" >> /tmp/docker-calls
 mode=$(cat /tmp/compose)
 case "$*" in
@@ -38,7 +39,13 @@ case "$*" in
   'compose config --help')
     [ "$mode" != missing ] || exit 1
     echo 'Usage:  docker compose config [OPTIONS] [SERVICE...]'
-    [ "$mode" = old ] || echo '      --no-env-resolution      Do not resolve service env files' ;;
+    [ "$mode" = old ] || echo '      --no-env-resolution      Do not resolve service env files'
+    [ "$mode" != helpfail ] || exit 1
+    # More help after the option than a pipe holds (64 KiB): a reader that stops at the match
+    # closes the pipe, and this write then fails as the plugin would (killed by SIGPIPE, 141).
+    for _ in $(seq 4000); do
+      printf '      --other-option-%s      More help text of the real command\n' "$_" || exit 141
+    done ;;
   *) echo "Unexpected Docker call: $*" >&2; exit 1 ;;
 esac
 MOCK
@@ -98,6 +105,8 @@ echo missing > /tmp/compose
 refused 'Docker Compose not found' "$good"
 echo old > /tmp/compose
 refused 'no config --no-env-resolution' "$good"
+echo helpfail > /tmp/compose
+refused 'docker compose config --help failed' "$good"
 echo ok > /tmp/compose
 for missing in happymeal-deploy happymeal-deploy.service happymeal-deploy.timer; do
   rm -rf /tmp/incomplete
