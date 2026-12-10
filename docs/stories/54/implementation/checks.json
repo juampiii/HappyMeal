@@ -1,0 +1,10 @@
+{
+  "checks": [],
+  "manual": [
+    "GitHub shows the merged commit as deployed to the testing environment with status success.",
+    "healthchecks.io deployment check receives a ping every 5 minutes and is up.",
+    "On the server, happymeal-deploy status shows the merged commit as deployed and every container is healthy.",
+    "Data that existed before is present (recipes list after signing in) and pre-migration copies of happymeal and menuplanning exist.",
+    "After step 8: from mobile data the former SSH port does not answer; from the home network the administrator can still log in."
+  ]
+}

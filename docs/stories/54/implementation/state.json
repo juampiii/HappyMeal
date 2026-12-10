@@ -1,0 +1,288 @@
+{
+  "story": { "id": "54", "title": "Simplify the homelab deployment pipeline" },
+  "story_doc": "docs/stories/54/README.md",
+  "story_branch": "feature/54-simplify-homelab-deployment",
+  "mode": "sequential",
+  "contract": "",
+  "operations": "docs/stories/54/implementation/operations.md",
+  "permissions": {
+    "commit": true,
+    "push_and_open_pr": true,
+    "cleanup": "local-auto"
+  },
+  "preflight": {
+    "tools": [
+      { "name": "dotnet SDK 10.0.405", "status": "ok", "decision": "" },
+      { "name": "node 24 / gh 2.106", "status": "ok", "decision": "" },
+      { "name": "Docker Desktop (Compose v5.7.0)", "status": "missing", "decision": "User starts Docker Desktop; container tests, compose up --wait and integration tests run locally" },
+      { "name": "Docker Compose on the homelab server", "status": "missing", "decision": "Version unknown (SSH key not usable from this session). The plan's fallback (compose run for one-shot services) applies if it does not support up --wait with service_completed_successfully; to confirm before step 6" }
+    ],
+    "external_data": [
+      { "what": "docker compose version on the server", "where": "Owner, from the home network", "status": "pending" },
+      { "what": "Bitwarden machine account token, GHCR read:packages token, GitHub deployments token, healthchecks.io URL", "where": "Owner, at step 6 (never in the repository or chat)", "status": "pending" }
+    ]
+  },
+  "repos": [
+    {
+      "id": "be",
+      "role": "backend",
+      "path": "C:/Repos/HappyMeal",
+      "scope": [
+        "Happymeal-BE/RecipeBook/src/API",
+        "Happymeal-BE/MenuPlanning/src/API",
+        "Happymeal-BE/Shared/Common",
+        "Happymeal-BE/RecipeBook/Dockerfile",
+        "Happymeal-BE/MenuPlanning/Dockerfile",
+        "Happymeal-BE/RecipeBook/tests",
+        "Happymeal-BE/MenuPlanning/tests"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "cd Happymeal-BE && dotnet build Happymeal.slnx -c Release -p:EnforceCodeStyleInBuild=true",
+        "unit_tests": "cd Happymeal-BE && dotnet test --project RecipeBook/tests/Unit -c Release --no-build && dotnet test --project MenuPlanning/tests/Unit -c Release --no-build",
+        "style": "covered by the build (EnforceCodeStyleInBuild)",
+        "integration_tests": "cd Happymeal-BE && dotnet test --project RecipeBook/tests/Integration -c Release --no-build && dotnet test --project MenuPlanning/tests/Integration -c Release --no-build",
+        "e2e_tests": ""
+      },
+      "bootstrap": ["cd Happymeal-BE && dotnet restore Happymeal.slnx && dotnet tool restore"],
+      "integration_local": "allowed",
+      "plan_steps": ["1"],
+      "branch": "feature/54-simplify-homelab-deployment-be",
+      "worktree": "C:/Repos/HappyMeal-worktrees/54-be",
+      "substeps": [
+        {
+          "id": "be-1",
+          "title": "Health probe mode in both API images",
+          "outcome": "The api and menuplanning images declare a Docker HEALTHCHECK that works without shell tools, so docker compose up --wait can wait for them.",
+          "acceptance_criteria": [
+            "Running the API assembly with the single argument --health-probe performs GET http://127.0.0.1:8080/health with a short timeout, exits 0 on 2xx and non-zero otherwise, and does not build or start the web host",
+            "The same for the menu planning API",
+            "The probe logic is written once (Shared/Common) and covered by unit tests (success, non-success status, connection refused, timeout)",
+            "RecipeBook/Dockerfile and MenuPlanning/Dockerfile final stages declare HEALTHCHECK with the exec form calling dotnet <assembly> --health-probe",
+            "No new production package; build with EnforceCodeStyleInBuild and unit tests pass",
+            "A locally built image of each service reports healthy when /health answers and unhealthy when it does not (evidence: docker inspect output)"
+          ],
+          "status": "pending",
+          "fix_rounds": 0,
+          "base_sha": null,
+          "commit": null,
+          "review": { "verdict": null, "report": null }
+        }
+      ],
+      "full_review": { "verdict": null, "report": null },
+      "pr": null
+    },
+    {
+      "id": "iac",
+      "role": "iac",
+      "path": "C:/Repos/HappyMeal",
+      "scope": [
+        ".github",
+        ".workflow/project.example.json",
+        "Happymeal-BE/deploy",
+        "Happymeal-BE/docker-compose.prod.yml",
+        "Happymeal-BE/README.md",
+        "Happymeal-BE/docs/learning",
+        "Happymeal-BE/skills/architecture/references",
+        "README.md"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "bash -n on every script under Happymeal-BE/deploy (and backup/)",
+        "unit_tests": "The container test steps of .github/workflows/testing.yml that cover Happymeal-BE/deploy (test-deploy.sh, installer test, backup tests), run with docker exactly as CI runs them",
+        "style": "",
+        "integration_tests": "The compose up --wait check of the workflow, with locally built images",
+        "e2e_tests": ""
+      },
+      "bootstrap": [],
+      "integration_local": "allowed",
+      "plan_steps": ["1", "2", "3", "4", "5"],
+      "branch": "feature/54-simplify-homelab-deployment-iac",
+      "worktree": "C:/Repos/HappyMeal-worktrees/54-iac",
+      "substeps": [
+        {
+          "id": "iac-1",
+          "title": "Deployment Compose starts with up --wait; delete docker-compose.prod.yml",
+          "outcome": "compose.testing.yml brings the whole application up healthy from an empty project with docker compose up --wait, checked in CI.",
+          "acceptance_criteria": [
+            "Project name and volume names unchanged; container_name happymeal-postgres kept",
+            "migrate, menuplanning-db (role and database creation, idempotent, as in docker-compose.prod.yml) and menuplanning-migrate are one-shot services; api depends on postgres healthy and migrate completed successfully; menuplanning on menuplanning-migrate completed successfully, which depends on menuplanning-db",
+            "Every long-running service has a health check usable by --wait (api and menuplanning through the image HEALTHCHECK of be-1, web and recognizer through theirs, postgres and rabbitmq in Compose)",
+            "Every secret is ${NAME:?message}; a missing one fails docker compose config (including RABBITMQ_PASSWORD in api and menuplanning)",
+            "No host-path or Docker-socket mounts, privileged, network_mode/pid host, cap_add or devices",
+            "Comments no longer describe optional services, root installation under /etc/happymeal or SSH tunnels as the deployment model",
+            "Happymeal-BE/docker-compose.prod.yml deleted and its mention removed from the deployment guide",
+            "A CI step builds the six images locally (tag via HAPPYMEAL_TAG / image override), runs docker compose up --wait from an empty project and fails if it fails, then stops and removes it with volumes",
+            "A CI scenario with a migration made to fail shows up --wait failing and the api container never started",
+            "Both scenarios run green locally with docker (evidence)"
+          ],
+          "status": "pending",
+          "fix_rounds": 0,
+          "base_sha": null,
+          "commit": null,
+          "review": { "verdict": null, "report": null }
+        },
+        {
+          "id": "iac-2",
+          "title": "Move the develop tag in GHCR and drop the SSH deploy job",
+          "outcome": "After publish, every image has develop pointing to sha-<commit>, API last; no job connects to the server.",
+          "acceptance_criteria": [
+            "At the end of the publish job, after publish-images.sh succeeds, docker buildx imagetools create points ghcr.io/juampiii/happymeal-<c>:develop to :sha-<commit> for the six images, api last",
+            "The deploy job, its testing environment use and the workflow_dispatch deploy input are removed; workflow_dispatch itself stays",
+            "No job uses SSH, HOMELAB_* secrets or variables",
+            "The workflow is valid YAML and passes actionlint if available (or a documented parse check)"
+          ],
+          "status": "pending",
+          "fix_rounds": 0,
+          "base_sha": null,
+          "commit": null,
+          "review": { "verdict": null, "report": null }
+        },
+        {
+          "id": "iac-3a",
+          "title": "Pull deployer: detection and checks before stopping anything",
+          "outcome": "happymeal-deploy (root-installed) decides whether there is something to deploy and prepares it without changing the running application.",
+          "acceptance_criteria": [
+            "Takes the existing lock /var/lib/happymeal-deploy/state/lock (shared with scheduled backups)",
+            "Downloads secrets with bws into a root-only file under /run, logs in to GHCR with GHCR_READ_TOKEN into a temporary DOCKER_CONFIG under /run, reads the commit from the org.opencontainers.image.revision label of happymeal-api:develop",
+            "Computes a SHA-256 fingerprint of the secrets; if commit and fingerprint equal the deployed pair, or the pair is marked failed, stops with nothing to do",
+            "Fetches that commit of the public repository into a root-only checkout and rejects its Compose file if it has host-path or Docker-socket mounts, privileged, network_mode: host, pid: host, cap_add or devices, before anything is stopped",
+            "Runs docker compose config and pulls the images with the GHCR login; any failure in these phases stops nothing and is retried at the next run",
+            "The secrets file and temporary Docker configuration are always deleted; the state directory keeps only fingerprints",
+            "test-deploy.sh (stubs for registry, git, bws and docker) covers: unchanged tag does nothing, new tag proceeds, each rejected setting, Bitwarden failure, registry or wrong token failure, cleanup of secrets and login"
+          ],
+          "status": "pending",
+          "fix_rounds": 0,
+          "base_sha": null,
+          "commit": null,
+          "review": { "verdict": null, "report": null }
+        },
+        {
+          "id": "iac-3b",
+          "title": "Pull deployer: deploy, failure policy, retry and status",
+          "outcome": "happymeal-deploy stops, backs up, deploys with up --wait and applies the agreed failure policy.",
+          "acceptance_criteria": [
+            "Stops api and menuplanning, dumps happymeal and menuplanning, checks the dumps with pg_restore --list, keeps the last three pre-migration copies",
+            "Runs docker compose up -d --wait --remove-orphans with the commit's Compose file and project name happymeal, and records commit and fingerprint as deployed",
+            "A failure after stopping marks the pair as failed and moves its copy out of the rotation; the next run does not retry it; a newer commit or a changed secret is still deployed",
+            "happymeal-deploy retry clears the failed mark of the current pair and deploys at once; happymeal-deploy status shows deployed and failed commits",
+            "Changed secret with the same commit is deployed; unchanged is not",
+            "test-deploy.sh covers all of the above with a real temporary PostgreSQL for the dumps, and runs green in the CI container locally"
+          ],
+          "status": "pending",
+          "fix_rounds": 0,
+          "base_sha": null,
+          "commit": null,
+          "review": { "verdict": null, "report": null }
+        },
+        {
+          "id": "iac-4",
+          "title": "systemd service and timer, smaller installer",
+          "outcome": "install.sh installs the deployer, units, /etc/happymeal/deploy.conf and the token file, and checks its tools.",
+          "acceptance_criteria": [
+            "happymeal-deploy.service (oneshot, root) and happymeal-deploy.timer every 5 minutes",
+            "install.sh installs the script, the units and deploy.conf (Bitwarden project id, healthchecks.io URL) and the machine account token file with root-only permissions, checks bws, git, curl and docker compose, and does not deploy or stop anything",
+            "No SSH, sudoers or deploy account logic in install.sh",
+            "An installer test in a Debian container (systemd-analyze verify of the units, permissions, missing tool fails) runs in CI and green locally"
+          ],
+          "status": "pending",
+          "fix_rounds": 0,
+          "base_sha": null,
+          "commit": null,
+          "review": { "verdict": null, "report": null }
+        },
+        {
+          "id": "iac-5",
+          "title": "Report to GitHub deployments and healthchecks.io",
+          "outcome": "Each deployment appears in GitHub on testing and every run pings healthchecks.io.",
+          "acceptance_criteria": [
+            "On deploy start, creates a GitHub deployment for the commit on environment testing (auto_merge false, no required contexts) with GITHUB_DEPLOYMENTS_TOKEN and sets in_progress; at the end success or failure with a short reason and no secret or log content",
+            "Pings healthchecks.io on every run: success when nothing to do or deployed, failure otherwise, and failure when GitHub could not be updated; a GitHub failure does not fail the deployment",
+            "The healthchecks.io URL is read from deploy.conf, so a Bitwarden outage is still reported",
+            ".workflow/project.example.json describes the verify settings for the deployment-status mode",
+            "test-deploy.sh asserts the expected GitHub requests and pings for success, failure and nothing-to-do"
+          ],
+          "status": "pending",
+          "fix_rounds": 0,
+          "base_sha": null,
+          "commit": null,
+          "review": { "verdict": null, "report": null }
+        },
+        {
+          "id": "iac-6",
+          "title": "Remove the SSH pieces and rewrite the deployment guide",
+          "outcome": "The repository holds only the new deployer and a short guide that explains it.",
+          "acceptance_criteria": [
+            "happymeal-ssh-dispatch, happymeal-deploy.sudoers and the SSH parts of the tests and CI steps are deleted",
+            "No file outside docs/stories refers to happymeal-ssh-dispatch, HOMELAB_SSH_KEY or docker-compose.prod.yml",
+            "Happymeal-BE/deploy/README.md rewritten: what runs where, installation, Bitwarden secrets and their names, adding a service or secret, rotating a secret, renewing the two GitHub tokens, status, retry, restoring a pre-migration copy, manual recovery (POSTGRES_PASSWORD rotation with ALTER ROLE first), and the step 6 and step 8 instructions for the owner; ssh commands use the owner's personal key form",
+            "messaging.md, backups.md, the architecture skill reference and docs/learning updated only where they would become wrong"
+          ],
+          "status": "pending",
+          "fix_rounds": 0,
+          "base_sha": null,
+          "commit": null,
+          "review": { "verdict": null, "report": null }
+        }
+      ],
+      "full_review": { "verdict": null, "report": null },
+      "pr": null
+    }
+  ],
+  "created": [
+    {
+      "kind": "remote-branch",
+      "name": "feature/54-simplify-homelab-deployment",
+      "location": "origin",
+      "created_at": "before intake (start-feature)",
+      "how_to_remove": "git push origin --delete feature/54-simplify-homelab-deployment, after the final PR is merged",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/54-simplify-homelab-deployment-plan",
+      "location": "local and origin (PR #85 merged)",
+      "created_at": "before intake (plan-feature)",
+      "how_to_remove": "git branch -D feature/54-simplify-homelab-deployment-plan; git push origin --delete feature/54-simplify-homelab-deployment-plan",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "54-plan",
+      "location": "C:/Repos/HappyMeal-worktrees/54-plan",
+      "created_at": "before intake (plan-feature)",
+      "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/54-plan",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "54-story",
+      "location": "C:/Repos/HappyMeal-worktrees/54-story",
+      "created_at": "2026-12-10T09:11:31Z",
+      "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/54-story (after the documents are delivered)",
+      "cleanup": "auto",
+      "status": "active"
+    }
+  ],
+  "queue": [],
+  "related_work": [
+    {
+      "what": "ai-tools verifier: follow GitHub deployment status (needed by verify-release in step 7)",
+      "where": "separate session verifier-deploy-status (local_ea8e3c24-24d5-438d-8fdd-5dc643089e57), PR in ai-tools",
+      "status": "running"
+    }
+  ],
+  "wrap_up": {
+    "verify_release": null,
+    "document": null,
+    "docs": null,
+    "clean": null
+  },
+  "phase": "execute",
+  "updated": "2026-12-10T09:11:31Z"
+}
