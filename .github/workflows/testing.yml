@@ -5,24 +5,21 @@ on:
     branches: [develop]
   push:
     branches: [develop]
-    # Documentation alone builds no images and deploys nothing. Pull requests are not
+    # Documentation alone builds no images and moves no `develop` tag. Pull requests are not
     # filtered, because `develop` requires their `test` check.
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
   workflow_dispatch:
-    inputs:
-      deploy:
-        description: Deploy after publishing (disable for initial GHCR setup)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
-# Do not interrupt an in-progress migration. PRs have independent validation.
+# Runs on `develop` share one group and are never cancelled, so two publications never race
+# on the `develop` tag: they run one after the other and the latest one moves the tag last.
+# PRs have independent validation.
 concurrency:
-  group: happymeal-testing-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'deployment' }}
+  group: happymeal-testing-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'publish' }}
   cancel-in-progress: false
 
 jobs:
@@ -149,41 +146,24 @@ jobs:
         run: |
           docker buildx create --use --name happymeal-ci
           bash Happymeal-BE/deploy/publish-images.sh "$COMMIT_SHA"
+      - name: Move the develop tag of every image to this commit, API last
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # A tag is a movable name for an existing digest; nothing is rebuilt. The server
+          # reads the API tag, so it moves last, when the other five already point here.
+          for component in migrate web recognizer menuplanning menuplanning-migrate api; do
+            image="ghcr.io/juampiii/happymeal-$component"
+            docker buildx imagetools create --tag "$image:develop" "$image:sha-$COMMIT_SHA"
+          done
       - name: Summary
         env:
           COMMIT_SHA: ${{ github.sha }}
         run: |
-          printf 'Published API, migration, web and recognizer images: `sha-%s`\n' "$COMMIT_SHA" >> "$GITHUB_STEP_SUMMARY"
-
-  deploy:
-    needs: publish
-    if: github.ref == 'refs/heads/develop' && vars.HOMELAB_DEPLOY_ENABLED == 'true' && (github.event_name == 'push' || inputs.deploy)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment: testing
-    steps:
-      - name: Deploy through the restricted SSH command
-        env:
-          DEPLOY_KEY: ${{ secrets.HOMELAB_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.HOMELAB_KNOWN_HOSTS }}
-          DEPLOY_HOST: ${{ vars.HOMELAB_HOST }}
-          DEPLOY_PORT: ${{ vars.HOMELAB_SSH_PORT }}
-          COMMIT_SHA: ${{ github.sha }}
-          WORKFLOW_RUN: ${{ github.run_number }}
-        run: |
-          set -euo pipefail
-          [[ -n "$DEPLOY_KEY" && -n "$KNOWN_HOSTS" ]]
-          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
-          [[ "$DEPLOY_PORT" =~ ^[0-9]{1,5}$ ]]
-          (( 10#$DEPLOY_PORT >= 1 && 10#$DEPLOY_PORT <= 65535 ))
-          umask 077
-          ssh_dir=$(mktemp -d)
-          trap 'rm -rf -- "$ssh_dir"' EXIT
-          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
-          printf '%s\n' "$KNOWN_HOSTS" > "$ssh_dir/known_hosts"
-          ssh -T -i "$ssh_dir/key" -p "$DEPLOY_PORT" \
-            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$ssh_dir/known_hosts" -o ConnectTimeout=15 \
-            -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
-            "happymeal-deploy@$DEPLOY_HOST" "deploy $COMMIT_SHA $WORKFLOW_RUN"
-          printf 'Healthy deployment: `%s`\n' "$COMMIT_SHA" >> "$GITHUB_STEP_SUMMARY"
+          # The backticks are Markdown code spans for the summary, not command substitutions.
+          # shellcheck disable=SC2016
+          {
+            printf 'Published API, migration, web and recognizer images: `sha-%s`\n' "$COMMIT_SHA"
+            printf 'Moved the `develop` tag of every image to `sha-%s`\n' "$COMMIT_SHA"
+          } >> "$GITHUB_STEP_SUMMARY"
