@@ -117,7 +117,7 @@ or touch any container.
 | `/etc/happymeal/deploy.conf` | root, `600` | Data, never executed: exactly `BWS_PROJECT_ID=<uuid>` and `HEALTHCHECKS_URL=<url>`. Blank lines and `#` lines are allowed; any other key stops every run. |
 | `/etc/happymeal/bws-token` | root, `600` | The access token on one line. |
 | `/usr/local/sbin/happymeal-deploy` | root, `755` | The deployer. |
-| `/etc/systemd/system/happymeal-deploy.service` and `.timer` | root, `644` | The service ends a run after 90 minutes; the timer runs at every multiple of 5 minutes, with up to 30 s of random delay. |
+| `/etc/systemd/system/happymeal-deploy.service` and `.timer` | root, `644` | The service ends a run after 90 minutes (`TimeoutStartSec`) and then gives the script 5 more minutes (`TimeoutStopSec`) to start the stopped writers again; the timer runs at every multiple of 5 minutes, with up to 30 s of random delay. |
 
 The deployer refuses to run when `deploy.conf` or `bws-token` belong to another user or can be read by
 others. To change a value later, run `install.sh` again and answer `y` for that file.
@@ -309,7 +309,7 @@ minutes. The pre-migration copy of that run moves to `/var/backups/happymeal/fai
 three-copy rotation, and is never deleted automatically. The next deployment happens when:
 
 - a newer commit reaches `develop` (the usual fix: merge a fix or a revert);
-- a secret changes (a new fingerprint);
+- a secret other than the two GitHub tokens changes (a new fingerprint);
 - root runs `happymeal-deploy retry`, after fixing a cause outside the code. It clears the failed mark
   of the current pair and deploys at once in the terminal.
 
@@ -341,7 +341,8 @@ before it. A folder ending in `.incomplete` is not usable.
    [[ -d $copy && $copy != *.incomplete ]]
    exec 9>/var/lib/happymeal-deploy/state/lock
    flock -w 600 9
-   docker stop happymeal-api-1 happymeal-menuplanning-1
+   docker stop happymeal-api-1 happymeal-menuplanning-1 ||
+     { echo 'Could not stop api or menuplanning (see the error above); nothing was changed'; exit 1; }
    stamp=$(date -u +%Y%m%d%H%M%S)
    for database in happymeal menuplanning; do
      dump=$copy/$database.dump
@@ -416,8 +417,8 @@ Changing a rule means changing `happymeal-deploy` and reinstalling it as root.
 ## Tests
 
 The CI `test` job runs these from the repository root, with Docker, in disposable containers; the same
-commands work locally in Bash (Git Bash on Windows). They never contact the server, a registry, GitHub,
-Bitwarden or healthchecks.io.
+commands work locally in Bash (Git Bash on Windows). They never contact the server, GHCR, GitHub,
+Bitwarden or healthchecks.io (they only pull public base images and distribution packages).
 
 Deployer and `publish-images.sh`:
 
@@ -483,16 +484,21 @@ Story 54, step 6. Nothing here stops or changes the running application.
    secret).
 4. **Switch off the old job:** [retirement, part 1](#retiring-the-ssh-deployment), second point.
 5. **Server.** Install the tools and the deployer from the story branch
-   (`--branch feature/54-simplify-homelab-deployment`), as in [Installation](#installation), run it once
-   by hand and enable the timer.
+   (`--branch feature/54-simplify-homelab-deployment`), as in [Installation](#installation), and run it
+   once by hand: that run already proves Bitwarden, the token and the registry login. Enable the timer
+   just before merging: until the merge publishes `:develop`, every run stops at the pull and sends a
+   failure ping.
 6. **Check.** The names arrive from Bitwarden:
 
    ```bash
    BWS_ACCESS_TOKEN=$(cat /etc/happymeal/bws-token) bws secret list "$(sed -n 's/^BWS_PROJECT_ID=//p' /etc/happymeal/deploy.conf)" --output env | sed 's/=.*//'
    ```
 
-   `journalctl -u happymeal-deploy` shows a run every 5 minutes and healthchecks.io receives the
-   pings. Until the merge creates the `develop` tag, the runs end at `cannot pull ...:develop`.
+   Once the timer is enabled, `journalctl -u happymeal-deploy` shows a run every 5 minutes and
+   healthchecks.io receives the pings. Until the merge creates the `develop` tag, the runs end at
+   `cannot pull ...:develop`. There is no separate dry run of the Compose file with these secrets: a
+   missing or wrong secret shows up at the first check after the merge, as a failure before anything
+   is stopped (`docker compose config failed`), and is retried once it is fixed in Bitwarden.
 
 ## Retiring the SSH deployment
 
