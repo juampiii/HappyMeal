@@ -676,8 +676,7 @@ Desde la historia 42 el despliegue también ejecuta el contenedor `web` (servici
 sirve la aplicación en los puertos 80 y 443, obtiene y renueva el certificado por sí
 mismo cuando `WEB_HOST` es un nombre real y solo reenvía `/api/*` a la API, de modo
 que el navegador usa un único origen. Los certificados se guardan en volúmenes de
-Compose (`happymeal-web-data` y `happymeal-web-config`). El Compose local
-`docker-compose.prod.yml` no cambia con esta historia.
+Compose (`happymeal-web-data` y `happymeal-web-config`).
 
 Los pasos 3, 4 y 5 del propietario están **hechos el 30 de noviembre de 2026** (ver
 abajo). Todo lo demás está **pendiente**, y este documento no acredita que los

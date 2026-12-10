@@ -90,6 +90,12 @@ jobs:
           echo "Recognizer did not become healthy: $status" >&2
           docker logs recognizer-smoke
           exit 1
+      - name: Deployment Compose starts healthy with up --wait and stops on a failed migration
+        run: |
+          # Reuse the web and recognizer images of the smoke tests; the script builds the other four.
+          docker tag happymeal-web:smoke ghcr.io/juampiii/happymeal-web:ci
+          docker tag happymeal-recognizer:ci ghcr.io/juampiii/happymeal-recognizer:ci
+          bash Happymeal-BE/deploy/test-compose.sh ci
       - name: Deployment failure scenarios
         run: |
           bash -n Happymeal-BE/deploy/install.sh
