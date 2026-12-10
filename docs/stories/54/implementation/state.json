@@ -1,5 +1,8 @@
 {
-  "story": { "id": "54", "title": "Simplify the homelab deployment pipeline" },
+  "story": {
+    "id": "54",
+    "title": "Simplify the homelab deployment pipeline"
+  },
   "story_doc": "docs/stories/54/README.md",
   "story_branch": "feature/54-simplify-homelab-deployment",
   "mode": "sequential",
@@ -12,14 +15,38 @@
   },
   "preflight": {
     "tools": [
-      { "name": "dotnet SDK 10.0.405", "status": "ok", "decision": "" },
-      { "name": "node 24 / gh 2.106", "status": "ok", "decision": "" },
-      { "name": "Docker Desktop (Compose v5.7.0)", "status": "missing", "decision": "User starts Docker Desktop; container tests, compose up --wait and integration tests run locally" },
-      { "name": "Docker Compose on the homelab server", "status": "missing", "decision": "Version unknown (SSH key not usable from this session). The plan's fallback (compose run for one-shot services) applies if it does not support up --wait with service_completed_successfully; to confirm before step 6" }
+      {
+        "name": "dotnet SDK 10.0.405",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "node 24 / gh 2.106",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "Docker Desktop (Compose v5.7.0)",
+        "status": "missing",
+        "decision": "User starts Docker Desktop; container tests, compose up --wait and integration tests run locally"
+      },
+      {
+        "name": "Docker Compose on the homelab server: v5.6.0",
+        "status": "ok",
+        "decision": "Supports up --wait with depends_on service_completed_successfully; the plan fallback (compose run before up --wait) is not needed"
+      }
     ],
     "external_data": [
-      { "what": "docker compose version on the server", "where": "Owner, from the home network", "status": "pending" },
-      { "what": "Bitwarden machine account token, GHCR read:packages token, GitHub deployments token, healthchecks.io URL", "where": "Owner, at step 6 (never in the repository or chat)", "status": "pending" }
+      {
+        "what": "docker compose version on the server",
+        "where": "Owner, from the home network",
+        "status": "provided (v5.6.0, 2026-12-10)"
+      },
+      {
+        "what": "Bitwarden machine account token, GHCR read:packages token, GitHub deployments token, healthchecks.io URL",
+        "where": "Owner, at step 6 (never in the repository or chat)",
+        "status": "pending"
+      }
     ]
   },
   "repos": [
@@ -45,9 +72,13 @@
         "integration_tests": "cd Happymeal-BE && dotnet test --project RecipeBook/tests/Integration -c Release --no-build && dotnet test --project MenuPlanning/tests/Integration -c Release --no-build",
         "e2e_tests": ""
       },
-      "bootstrap": ["cd Happymeal-BE && dotnet restore Happymeal.slnx && dotnet tool restore"],
+      "bootstrap": [
+        "cd Happymeal-BE && dotnet restore Happymeal.slnx && dotnet tool restore"
+      ],
       "integration_local": "allowed",
-      "plan_steps": ["1"],
+      "plan_steps": [
+        "1"
+      ],
       "branch": "feature/54-simplify-homelab-deployment-be",
       "worktree": "C:/Repos/HappyMeal-worktrees/54-be",
       "substeps": [
@@ -63,14 +94,21 @@
             "No new production package; build with EnforceCodeStyleInBuild and unit tests pass",
             "A locally built image of each service reports healthy when /health answers and unhealthy when it does not (evidence: docker inspect output)"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "base_sha": null,
-          "commit": null,
-          "review": { "verdict": null, "report": null }
+          "base_sha": "a1aa913da2c7b5b737e341bcbb9891f1319572ee",
+          "commit": "c4b6b87",
+          "gate": "build OK; RecipeBook unit 243/243, MenuPlanning unit 95/95 (2026-12-10)",
+          "review": {
+            "verdict": "pass",
+            "report": "no findings (2026-12-10)"
+          }
         }
       ],
-      "full_review": { "verdict": null, "report": null },
+      "full_review": {
+        "verdict": "pass",
+        "report": "No findings; operations.md needs no row. Criterion 6 observed by the orchestrator at the iac-1 gate: api and menuplanning healthy under up --wait, unhealthy (\"did not answer within 3 s\") 75 s after stopping postgres."
+      },
       "pr": null
     },
     {
@@ -98,7 +136,13 @@
       },
       "bootstrap": [],
       "integration_local": "allowed",
-      "plan_steps": ["1", "2", "3", "4", "5"],
+      "plan_steps": [
+        "1",
+        "2",
+        "3",
+        "4",
+        "5"
+      ],
       "branch": "feature/54-simplify-homelab-deployment-iac",
       "worktree": "C:/Repos/HappyMeal-worktrees/54-iac",
       "substeps": [
@@ -118,11 +162,15 @@
             "A CI scenario with a migration made to fail shows up --wait failing and the api container never started",
             "Both scenarios run green locally with docker (evidence)"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "base_sha": null,
-          "commit": null,
-          "review": { "verdict": null, "report": null }
+          "base_sha": "c4b6b87a71f95d165c37cdb3e1a9bff855201541",
+          "commit": "8a7eeba",
+          "review": {
+            "verdict": "pass",
+            "report": "Minor: test job timeout 20 min unproven with the new step (check first pushed run); test-compose.sh committed without executable bit."
+          },
+          "gate": "bash -n all deploy scripts OK; test-compose.sh: scenario 1 all healthy and one-shots exit 0, scenario 2 migrate exit 1 and api never started, COMPOSE TEST PASSED (2026-12-10, observed by orchestrator); CI step not yet run in Actions"
         },
         {
           "id": "iac-2",
@@ -134,11 +182,15 @@
             "No job uses SSH, HOMELAB_* secrets or variables",
             "The workflow is valid YAML and passes actionlint if available (or a documented parse check)"
           ],
-          "status": "pending",
-          "fix_rounds": 0,
-          "base_sha": null,
-          "commit": null,
-          "review": { "verdict": null, "report": null }
+          "status": "done",
+          "fix_rounds": 2,
+          "base_sha": "8a7eeba",
+          "commit": "203da5c",
+          "review": {
+            "verdict": "pass",
+            "report": "Re-review after 2 fix rounds: no findings. Confirm on the first Actions run: log shows \"Current develop tag: none; decision: move\"."
+          },
+          "gate": "actionlint (docker rhysd/actionlint) exit 0 with no output; no HOMELAB_ or environment: left (2026-12-10)"
         },
         {
           "id": "iac-3a",
@@ -153,11 +205,15 @@
             "The secrets file and temporary Docker configuration are always deleted; the state directory keeps only fingerprints",
             "test-deploy.sh (stubs for registry, git, bws and docker) covers: unchanged tag does nothing, new tag proceeds, each rejected setting, Bitwarden failure, registry or wrong token failure, cleanup of secrets and login"
           ],
-          "status": "pending",
-          "fix_rounds": 0,
-          "base_sha": null,
-          "commit": null,
-          "review": { "verdict": null, "report": null }
+          "status": "done",
+          "fix_rounds": 1,
+          "base_sha": "203da5c",
+          "commit": "c2851a0",
+          "review": {
+            "verdict": "pass",
+            "report": "Re-review after fix round 1: all findings resolved. New minors: redaction order (sent to iac-3b); label_file/env_file shape confirmed by the orchestrator on Compose v5.7.0: config --no-env-resolution keeps both keys visible (label_file also copies the values into labels in memory), so the filter rejects the commit before anything runs."
+          },
+          "gate": "round 1: bash -n OK; test-deploy.sh && test-publish.sh in CI container: exit 0, 22 PASS; check_raw_compose run by the orchestrator on the real compose.testing.yml: passes (2026-12-10)"
         },
         {
           "id": "iac-3b",
@@ -171,11 +227,15 @@
             "Changed secret with the same commit is deployed; unchanged is not",
             "test-deploy.sh covers all of the above with a real temporary PostgreSQL for the dumps, and runs green in the CI container locally"
           ],
-          "status": "pending",
-          "fix_rounds": 0,
-          "base_sha": null,
-          "commit": null,
-          "review": { "verdict": null, "report": null }
+          "status": "done",
+          "fix_rounds": 1,
+          "base_sha": "c2851a0",
+          "commit": "eebe46d",
+          "review": {
+            "verdict": "pass",
+            "report": "Re-review after fix round 1: no findings."
+          },
+          "gate": "round 1: bash -n OK; test-deploy.sh && test-publish.sh in CI container: exit 0, 31 PASS (2026-12-10)"
         },
         {
           "id": "iac-4",
@@ -187,11 +247,15 @@
             "No SSH, sudoers or deploy account logic in install.sh",
             "An installer test in a Debian container (systemd-analyze verify of the units, permissions, missing tool fails) runs in CI and green locally"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "base_sha": null,
-          "commit": null,
-          "review": { "verdict": null, "report": null }
+          "base_sha": "eebe46d",
+          "commit": "300a039",
+          "review": {
+            "verdict": "pass",
+            "report": "Minor: compose config --help | grep -q under pipefail can fail on SIGPIPE and refuse a valid Compose; sent back as a small fix (gate only, no re-review)."
+          },
+          "gate": "after minor fix: test-install.sh CI way exit 0, 8 PASS (2026-12-10)"
         },
         {
           "id": "iac-5",
@@ -204,11 +268,15 @@
             ".workflow/project.example.json describes the verify settings for the deployment-status mode",
             "test-deploy.sh asserts the expected GitHub requests and pings for success, failure and nothing-to-do"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "base_sha": null,
-          "commit": null,
-          "review": { "verdict": null, "report": null }
+          "base_sha": "300a039",
+          "commit": "6f12aca",
+          "review": {
+            "verdict": "pass",
+            "report": "One minor: missing tool before deploy.conf is read sends no failure ping (decision 36). Deployer output matches the ai-tools verifier deployment mode."
+          },
+          "gate": "CI step exit 0 (test-deploy 36 PASS + test-publish); test-publish.sh 20 runs, 0 failures; test-install.sh 8 PASS; no containers left (2026-12-10)"
         },
         {
           "id": "iac-6",
@@ -220,15 +288,28 @@
             "Happymeal-BE/deploy/README.md rewritten: what runs where, installation, Bitwarden secrets and their names, adding a service or secret, rotating a secret, renewing the two GitHub tokens, status, retry, restoring a pre-migration copy, manual recovery (POSTGRES_PASSWORD rotation with ALTER ROLE first), and the step 6 and step 8 instructions for the owner; ssh commands use the owner's personal key form",
             "messaging.md, backups.md, the architecture skill reference and docs/learning updated only where they would become wrong"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "base_sha": null,
-          "commit": null,
-          "review": { "verdict": null, "report": null }
+          "base_sha": "6f12aca",
+          "commit": "ed67669",
+          "review": {
+            "verdict": "pass",
+            "report": "5 minor guide text findings sent back to the implementer (no re-review)"
+          },
+          "gate": "12d79ea: four CI deploy steps green; ed67669 README-only (5 minor guide fixes)"
         }
       ],
-      "full_review": { "verdict": null, "report": null },
-      "pr": null
+      "full_review": {
+        "verdict": null,
+        "report": null
+      },
+      "pr": null,
+      "branch_review": {
+        "status": "pass",
+        "range": "feature/54-simplify-homelab-deployment...fe93890",
+        "verdict": "pass",
+        "report": "Re-review on 1c77c3a passed; minor dry-check fixes in fe93890 (README only); row 7e typo fixed"
+      }
     }
   ],
   "created": [
@@ -267,6 +348,87 @@
       "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/54-story (after the documents are delivered)",
       "cleanup": "auto",
       "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "54-be",
+      "location": "C:/Repos/HappyMeal-worktrees/54-be",
+      "created_at": "2026-12-10T09:15:00Z",
+      "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/54-be",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/54-simplify-homelab-deployment-be",
+      "location": "local",
+      "created_at": "2026-12-10T09:15:00Z",
+      "how_to_remove": "git branch -D feature/54-simplify-homelab-deployment-be (and origin once its PR is merged)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "folder",
+      "name": "54-review",
+      "location": "C:/Users/jprod/AppData/Local/Temp/claude/s/381772046814/scratchpad/54-review",
+      "created_at": "2026-12-10",
+      "how_to_remove": "rm -rf the folder",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "BuildKit build cache from be-1 image builds",
+      "location": "local Docker Desktop",
+      "created_at": "2026-12-10",
+      "how_to_remove": "docker builder prune (removes all unused build cache, not only this run's)",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "54-iac",
+      "location": "C:/Repos/HappyMeal-worktrees/54-iac",
+      "created_at": "2026-12-10",
+      "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/54-iac",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/54-simplify-homelab-deployment-iac",
+      "location": "local",
+      "created_at": "2026-12-10",
+      "how_to_remove": "git branch -D feature/54-simplify-homelab-deployment-iac (and origin once its PR is merged)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "ghcr.io/juampiii/happymeal-*:gate54 and compose projects happymeal-compose-test / happymeal-gate54",
+      "location": "local Docker Desktop",
+      "created_at": "2026-12-10",
+      "how_to_remove": "docker compose -p <project> down -v; docker rmi ghcr.io/juampiii/happymeal-<c>:gate54 (the gate script removes them itself)",
+      "cleanup": "auto",
+      "status": "removed"
+    },
+    {
+      "kind": "image",
+      "name": "rhysd/actionlint:latest",
+      "location": "local Docker Desktop",
+      "created_at": "2026-12-10",
+      "how_to_remove": "docker image rm rhysd/actionlint:latest",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "debian:trixie-slim, postgres:18-alpine (pulled by tests)",
+      "location": "local Docker Desktop",
+      "created_at": "2026-12-10",
+      "how_to_remove": "docker image rm <image> (only if nothing else uses it)",
+      "cleanup": "ask",
+      "status": "active"
     }
   ],
   "queue": [],
@@ -274,7 +436,7 @@
     {
       "what": "ai-tools verifier: follow GitHub deployment status (needed by verify-release in step 7)",
       "where": "separate session verifier-deploy-status (local_ea8e3c24-24d5-438d-8fdd-5dc643089e57), PR in ai-tools",
-      "status": "running"
+      "status": "PR open, not merged: https://github.com/juampiii/ai-tools/pull/25 (not tried against real GitHub deployments yet)"
     }
   ],
   "wrap_up": {
@@ -283,6 +445,23 @@
     "docs": null,
     "clean": null
   },
-  "phase": "execute",
-  "updated": "2026-12-10T09:11:31Z"
+  "phase": "deliver",
+  "updated": "2026-12-10T11:00 local",
+  "pending_evidence": [
+    {
+      "what": "be-1 criterion 6: api and menuplanning images report healthy under up --wait and unhealthy after postgres is stopped",
+      "when": "iac-1 gate",
+      "status": "done"
+    },
+    {
+      "what": "First Actions run on develop: compose check in test job within timeout; develop tag step logs decision move",
+      "when": "final merge (step 7)",
+      "status": "pending"
+    }
+  ],
+  "integration": {
+    "run": "2026-12-10",
+    "be": "RecipeBook integration 176/176, MenuPlanning integration 118/118 (Testcontainers), on c4b6b87",
+    "iac": "test-compose.sh passed at iac-1 (compose unchanged since); all deploy CI steps green on 12d79ea; test-install 8 PASS on 1c77c3a; actionlint 0 on ed67669"
+  }
 }
