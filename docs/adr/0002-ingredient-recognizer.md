@@ -1,7 +1,7 @@
 # ADR 0002 · Ingredient recognizer service
 
 - **Date:** 2026-12-03
-- **Status:** Accepted. Implemented in the repository; not yet verified in `testing`.
+- **Status:** Accepted. Deployed to `testing` and verified on 2026-12-04.
 - **Story:** [37](../stories/37/README.md)
 
 ## Context
