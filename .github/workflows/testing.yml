@@ -135,6 +135,8 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          # The develop tag step compares commits of the history of `develop`.
+          fetch-depth: 0
       - name: Log in to GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -146,42 +148,69 @@ jobs:
         run: |
           docker buildx create --use --name happymeal-ci
           bash Happymeal-BE/deploy/publish-images.sh "$COMMIT_SHA"
-      - name: Move the develop tag of every image to this commit, API last, if it is still the head of develop
+      - name: Move the develop tag of every image to this commit, API last, unless that moves it backwards
         id: develop-tag
         env:
           COMMIT_SHA: ${{ github.sha }}
-          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          # Re-running an older run must not move `develop` back: the server would deploy it.
-          # Move the tags only while this commit is the head of `develop`; a newer head has its
-          # own run, which moves them. Fail rather than move on doubt.
-          head=$(git ls-remote --exit-code "https://github.com/$REPOSITORY.git" refs/heads/develop | cut -f1)
-          [[ $head =~ ^[0-9a-f]{40}$ ]] || { echo "Cannot read the head of develop: '$head'" >&2; exit 1; }
-          if [[ $head != "$COMMIT_SHA" ]]; then
-            echo "moved=false" >> "$GITHUB_OUTPUT"
-            echo "develop is at $head; its own run moves the tag"
-            exit 0
+          # Never move `develop` backwards: re-running an older run would make the server deploy
+          # an older commit. Move the tags only when this commit is on `develop` and the commit
+          # behind `happymeal-api:develop` is an ancestor of it (or there is none yet). Fail
+          # rather than move on doubt.
+          # Prints move, newer or off-develop for the run commit $1 and the current commit $2
+          # (empty when the tag does not exist); returns non-zero when git cannot tell.
+          decide_develop_tag() {
+            local rc=0
+            git merge-base --is-ancestor "$1" origin/develop || rc=$?
+            if (( rc == 1 )); then echo off-develop; return 0; fi
+            (( rc == 0 )) || return 1
+            if [[ -z $2 ]]; then echo move; return 0; fi
+            rc=0
+            git merge-base --is-ancestor "$2" "$1" || rc=$?
+            case $rc in
+              0) echo move ;;
+              1) echo newer ;;
+              *) return 1 ;;
+            esac
+          }
+          git fetch --no-tags origin +refs/heads/develop:refs/remotes/origin/develop
+          # The images are single-platform (an index with an attestation), so `.Image` is one config.
+          api=ghcr.io/juampiii/happymeal-api:develop
+          error_file=$(mktemp)
+          trap 'rm -f -- "$error_file"' EXIT
+          if current=$(docker buildx imagetools inspect "$api" \
+              --format '{{ index .Image.Config.Labels "org.opencontainers.image.revision" }}' 2>"$error_file"); then
+            [[ $current =~ ^[0-9a-f]{40}$ ]] || { echo "Unexpected revision behind $api: '$current'" >&2; exit 1; }
+          elif grep -Fq "$api: not found" "$error_file"; then
+            current=
+          else
+            echo "Cannot read the commit behind $api" >&2
+            cat "$error_file" >&2
+            exit 1
           fi
+          decision=$(decide_develop_tag "$COMMIT_SHA" "$current")
+          echo "decision=$decision" >> "$GITHUB_OUTPUT"
+          echo "Current develop tag: ${current:-none}; decision: $decision"
+          [[ $decision == move ]] || exit 0
           # A tag is a movable name for an existing digest; nothing is rebuilt. The server
           # reads the API tag, so it moves last, when the other five already point here.
           for component in migrate web recognizer menuplanning menuplanning-migrate api; do
             image="ghcr.io/juampiii/happymeal-$component"
             docker buildx imagetools create --tag "$image:develop" "$image:sha-$COMMIT_SHA"
           done
-          echo "moved=true" >> "$GITHUB_OUTPUT"
       - name: Summary
         env:
           COMMIT_SHA: ${{ github.sha }}
-          TAG_MOVED: ${{ steps.develop-tag.outputs.moved }}
+          TAG_DECISION: ${{ steps.develop-tag.outputs.decision }}
         run: |
           # The backticks are Markdown code spans for the summary, not command substitutions.
           # shellcheck disable=SC2016
           {
             printf 'Published the six images (API, migration, web, recognizer, menu planning and its migration): `sha-%s`\n' "$COMMIT_SHA"
-            if [[ $TAG_MOVED == true ]]; then
-              printf 'Moved the `develop` tag of every image to `sha-%s`\n' "$COMMIT_SHA"
-            else
-              printf 'Did not move the `develop` tag: a newer commit is the head of `develop` and its own run moves the tag\n'
-            fi
+            case $TAG_DECISION in
+              move) printf 'Moved the `develop` tag of every image to `sha-%s`\n' "$COMMIT_SHA" ;;
+              newer) printf 'Did not move the `develop` tag: it already points to a newer commit\n' ;;
+              off-develop) printf 'Did not move the `develop` tag: this commit is no longer on `develop`\n' ;;
+            esac
           } >> "$GITHUB_STEP_SUMMARY"
