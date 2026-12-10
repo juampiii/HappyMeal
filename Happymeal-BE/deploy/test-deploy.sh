@@ -377,6 +377,8 @@ case "$*" in
     mkdir -p "$dir/Happymeal-BE/deploy"
     if [[ $scenario == compose-symlink ]]; then
       ln -s /etc/os-release "$dir/Happymeal-BE/deploy/compose.testing.yml"
+    elif [[ -f /test/compose-file ]]; then
+      cp /test/compose-file "$dir/Happymeal-BE/deploy/compose.testing.yml"
     else
       cp /source/compose.testing.yml "$dir/Happymeal-BE/deploy/"
     fi
@@ -426,9 +428,15 @@ case "$*" in
     [[ $(cut -d= -f1 "$secrets" | sort) == "$(cat /test/variables)" ]] ||
       violation 'the secrets file does not hold exactly the variables of the Compose file'
     [[ -f $checkout/Happymeal-BE/deploy/compose.testing.yml ]] || violation 'no Compose file in the checkout'
+    # The download of Bitwarden is gone, and no file that Compose could read holds a token.
+    [[ ! -e /run/happymeal-deploy/bitwarden.env ]] || violation 'the Bitwarden download is still on disk'
+    for token in "$(sed -n 's/^GHCR_READ_TOKEN="\(.*\)"$/\1/p' /test/bitwarden.env)" \
+      "$(sed -n 's/^GITHUB_DEPLOYMENTS_TOKEN="\(.*\)"$/\1/p' /test/bitwarden.env)"; do
+      ! grep -rqF -- "$token" /run/happymeal-deploy || violation 'a token is in a file of the run'
+    done
     call="$*"
     case ${call#"$prefix"} in
-      'config --no-env-resolution --format json')
+      "--profile * config --no-env-resolution --format json")
         if [[ $scenario == config-fail ]]; then
           # Compose quotes values in some of its messages.
           echo "invalid interpolation format for $(grep '^POSTGRES_PASSWORD=' "$secrets")" >&2; exit 15
@@ -462,7 +470,7 @@ reset_case() {
   sed -n 's/^GHCR_READ_TOKEN="\(.*\)"$/\1/p' /test/base.env > /test/registry-token
   printf '%s\n' "$commit_a" > /test/label
   echo . > /test/mutation
-  rm -rf "$state" "$checkout"
+  rm -rf "$state" "$checkout" /test/compose-file
   write_settings
 }
 record() { install -d -m 700 "$state"; printf '%s %s\n' "$2" "$3" > "$state/$1"; }
@@ -597,6 +605,11 @@ rejections=(
                                         '.volumes["happymeal-web-data"].driver_opts = {"type": "none", "o": "bind", "device": "/"}'
   'secret s: file'                      '.secrets = {"s": {"name": "happymeal_s", "file": "/etc/shadow"}}'
   'config c: file'                      '.configs = {"c": {"name": "happymeal_c", "file": "/etc/shadow"}}'
+  'network default: host or external'   '.networks.default = {"name": "host", "external": true}'
+  'network hostnet: host or external'   '.networks.hostnet = {"name": "host", "external": true} | .services.api.networks = {"hostnet": null}'
+  'network shared: host or external'    '.networks.shared = {"name": "happymeal-shared", "external": true}'
+  'service api: deploy device reservations'
+                                        '.services.api.deploy = {"resources": {"reservations": {"devices": [{"capabilities": ["gpu"]}]}}}'
 )
 for ((i = 0; i < ${#rejections[@]}; i += 2)); do
   reset_case success
@@ -615,6 +628,61 @@ echo '.services.api.security_opt = ["no-new-privileges:true"] | .services.api.vo
 run_deployer 0
 prepared "$commit_a"
 echo 'PASS: no-new-privileges and tmpfs mounts are accepted'
+
+# Compose reads the files of include and extends while it renders, as root, and they never show in the
+# rendered configuration: the raw file is refused before Compose reads it, also when YAML spells the
+# key without writing it.
+# with_service TEXT: the Compose file of the commit with TEXT as the first lines under services.
+with_service() {
+  sed "/^services:\$/r /dev/stdin" /source/compose.testing.yml <<< "$1" > /test/compose-file
+}
+raw_rejections=(
+  'uses include or extends'
+  'include'
+  'uses include or extends'
+  'extends'
+  'has a \x, \u or \U escape'
+  'escape'
+  'has a ! (YAML tag)'
+  'binary'
+  'has a \x, \u or \U escape or a backslash at the end of a line'
+  'continued'
+  'has characters other than printable ASCII'
+  'utf16'
+)
+for ((i = 0; i < ${#raw_rejections[@]}; i += 2)); do
+  reset_case success
+  case ${raw_rejections[i + 1]} in
+    # Its env file would interpolate the tokens of the download into a service.
+    include)
+      { cat /source/compose.testing.yml
+        printf 'include:\n  - path: ./extra.yml\n    env_file: /run/happymeal-deploy/bitwarden.env\n'; } > /test/compose-file ;;
+    extends) with_service $'  extra:\n    extends:\n      file: /etc/happymeal/extra.yml\n      service: api' ;;
+    escape) with_service $'  extra:\n    "\\x65xtends": {file: /etc/happymeal/extra.yml, service: api}' ;;
+    # base64 of "extends".
+    binary) with_service $'  extra:\n    ? !!binary ZXh0ZW5kcw==\n    : {file: /etc/happymeal/extra.yml, service: api}' ;;
+    continued) with_service $'  extra:\n    "ext\\\n      ends": {file: /etc/happymeal/extra.yml, service: api}' ;;
+    utf16) { printf '\xff\xfe'; cat /source/compose.testing.yml; } > /test/compose-file ;;
+  esac
+  run_deployer 1
+  grep -qF "${raw_rejections[i]}" /test/output
+  refute grep -q '^docker compose ' /test/calls
+done
+echo "PASS: include, extends and the YAML that can spell them are refused before Compose reads the file"
+
+for value in 'pa$word-secret' 'pa\ss-secret' '${GHCR_READ_TOKEN}'; do
+  reset_case success
+  sed -i '/^POSTGRES_PASSWORD=/d' /test/bitwarden.env
+  printf 'POSTGRES_PASSWORD="%s"\n' "$value" >> /test/bitwarden.env
+  run_deployer 1
+  grep -qF 'Bitwarden secret POSTGRES_PASSWORD has a $ or a backslash' /test/output
+  refute grep -q '^docker ' /test/calls
+done
+reset_case success
+echo 'COMPOSE_FILE="other.yml"' >> /test/bitwarden.env
+run_deployer 1
+grep -q 'Bitwarden secret COMPOSE_FILE: names starting with COMPOSE_ are Compose settings' /test/output
+echo 'PASS: values that Compose would change and names that are Compose settings are refused'
 
 reset_case bws-fail
 run_deployer 1

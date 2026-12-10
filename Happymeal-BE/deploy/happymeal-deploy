@@ -35,12 +35,12 @@ registry=ghcr.io
 registry_user=juampiii
 # Root-only files of one run, under /run: always deleted at the end of the run.
 runtime=/run/happymeal-deploy
+# The download of Bitwarden only lives until the two tokens are taken out of it.
 download=$runtime/bitwarden.env
 secrets_file=$runtime/secrets.env
 docker_config=$runtime/docker
 run_home=$runtime/home
 rendered=$runtime/compose.json
-messages=$runtime/messages
 
 # The single place where the result of a run is known. It is set right before exiting:
 # nothing (nothing to deploy) or prepared; empty means failed, with the reason in $reason.
@@ -52,6 +52,14 @@ project_id=''
 healthchecks_url=''
 commit=''
 fingerprint=''
+# Secrets are kept in variables, never in a file that Compose could read: the access token, the two
+# tokens of the Bitwarden project and every value, for the redaction of messages.
+access_token=''
+ghcr_token=''
+# For the GitHub report of the run.
+# shellcheck disable=SC2034
+deployments_token=''
+secret_values=()
 
 fail() {
   reason=$1
@@ -88,30 +96,16 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
-# Prints its standard input with every secret value replaced, for messages of tools that may quote
-# one. Values shorter than 4 characters are left alone: they would mangle every message.
-redact() {
-  awk -v secrets="$download" -v token="$token_file" '
-    BEGIN {
-      while ((getline line < secrets) > 0) {
-        sub(/^[^=]*=/, "", line); sub(/^"/, "", line); sub(/"$/, "", line)
-        if (length(line) >= 4) values[++n] = line
-      }
-      if ((getline line < token) > 0 && length(line) >= 4) values[++n] = line
-    }
-    {
-      for (i = 1; i <= n; i++)
-        while ((p = index($0, values[i])) > 0)
-          $0 = substr($0, 1, p - 1) "***" substr($0, p + length(values[i]))
-      print
-    }'
-}
-
-# redacted COMMAND...: runs the command with its error messages redacted. Standard output is kept.
+# redacted COMMAND...: runs the command with every secret value in its error messages replaced; the
+# messages stay in memory. Standard output is kept. Values shorter than 4 characters are left alone:
+# they would mangle every message.
 redacted() {
-  local status=0
-  "$@" 2> "$messages" || status=$?
-  redact < "$messages" >&2
+  local status=0 output value
+  { output=$("$@" 2>&1 1>&3 3>&-) || status=$?; } 3>&1
+  for value in "${secret_values[@]}"; do
+    (( ${#value} < 4 )) || output=${output//"$value"/***}
+  done
+  [[ -z $output ]] || printf '%s\n' "$output" >&2
   return "$status"
 }
 
@@ -142,6 +136,9 @@ read_configuration() {
       *) fail "Unknown setting ${BASH_REMATCH[1]} on line $number of $config_file" ;;
     esac
   done < "$config_file"
+  IFS= read -r access_token < "$token_file" || [[ -n $access_token ]] || fail "$token_file is empty"
+  [[ -n $access_token ]] || fail "$token_file is empty"
+  secret_values+=("$access_token" "$healthchecks_url")
   [[ $project_id =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
     fail "BWS_PROJECT_ID in $config_file must be the id of the Bitwarden project"
   # No trailing slash or query, so that /fail can be appended, as in the backups.
@@ -169,39 +166,50 @@ prepare_run_files() {
 # The access token reaches bws through its environment, never as an argument. HOME is the run's, so
 # bws keeps no state between runs.
 list_secrets() {
-  local token
-  IFS= read -r token < "$token_file" || [[ -n $token ]] || return 1
-  BWS_ACCESS_TOKEN=$token HOME=$run_home timeout 120 \
+  BWS_ACCESS_TOKEN=$access_token HOME=$run_home timeout 120 \
     bws secret list "$project_id" --output env > "$download"
 }
 
-# Phase 1 · secrets: one NAME="value" line per secret, which Compose reads as an env file.
+# Phase 1 · secrets: one NAME="value" line per secret, which Compose reads as an env file. Anything
+# else (a name that bws comments out, a quote or a line break in a value) is not guessed. Values
+# with $ or a backslash are refused too: Compose would interpolate or unescape them in a
+# double-quoted value and the containers would get another value. Names starting with COMPOSE_ are
+# refused, as Compose reads them from the env file as its own settings.
 download_secrets() {
-  local line number=0 repeated hint='check the secret names and that no value has a quote or a line break'
+  local line number=0 name value hint='check the secret names and that no value has a quote or a line break'
+  local -A seen=()
   redacted list_secrets || fail "Bitwarden did not return the secrets (exit $?)"
   [[ -s $download ]] || fail 'the Bitwarden project has no secrets'
-  # Anything else (a name that bws comments out, a quote or a line break in a value) is not guessed.
+  : > "$secrets_file" || fail 'cannot write the secrets file'
   while IFS= read -r line || [[ -n $line ]]; do
     number=$((number + 1))
-    [[ $line =~ ^[A-Za-z_][A-Za-z0-9_]*=\"[^\"]*\"$ ]] ||
+    [[ $line =~ ^([A-Za-z_][A-Za-z0-9_]*)=\"([^\"]*)\"$ ]] ||
       fail "line $number of the Bitwarden secrets is not NAME=\"value\" ($hint)"
+    name=${BASH_REMATCH[1]}
+    value=${BASH_REMATCH[2]}
+    [[ -z ${seen[$name]:-} ]] || fail "more than one Bitwarden secret is named $name"
+    seen[$name]=1
+    [[ $name != COMPOSE_* ]] || fail "Bitwarden secret $name: names starting with COMPOSE_ are Compose settings"
+    [[ $value != *[\$\\]* ]] ||
+      fail "Bitwarden secret $name has a \$ or a backslash, which Compose would change; use other characters"
+    secret_values+=("$value")
+    # The two tokens are used by this script only. Leaving them out of what Compose reads keeps them
+    # out of the containers, and out of the fingerprint: rotating only a token does not deploy again.
+    case $name in
+      GHCR_READ_TOKEN) ghcr_token=$value ;;
+      GITHUB_DEPLOYMENTS_TOKEN) deployments_token=$value ;;
+      *) printf '%s\n' "$line" >> "$secrets_file" || fail 'cannot write the secrets file' ;;
+    esac
   done < "$download"
-  repeated=$(cut -d= -f1 "$download" | sort | uniq -d | paste -sd ' ') || fail 'Cannot read the secrets'
-  [[ -z $repeated ]] || fail "more than one Bitwarden secret is named $repeated"
-  # The two tokens are used by this script only. Leaving them out of what Compose reads keeps them out
-  # of the containers, and out of the fingerprint: rotating only a token does not deploy again.
-  { grep -v -E '^(GHCR_READ_TOKEN|GITHUB_DEPLOYMENTS_TOKEN)=' "$download" || (( $? == 1 )); } \
-    > "$secrets_file" || fail 'Cannot write the secrets file'
-  fingerprint=$(sort "$secrets_file" | sha256sum) || fail 'Cannot compute the secrets fingerprint'
+  rm -f -- "$download" || fail "cannot delete $download"
+  fingerprint=$(sort "$secrets_file" | sha256sum) || fail 'cannot compute the secrets fingerprint'
   fingerprint=${fingerprint%% *}
 }
 
 # Phase 1 · registry login with the read:packages token, through standard input.
 log_in_to_registry() {
-  local token
-  token=$(sed -n 's/^GHCR_READ_TOKEN="\(.*\)"$/\1/p' "$download") || fail 'Cannot read GHCR_READ_TOKEN'
-  [[ -n $token ]] || fail 'GHCR_READ_TOKEN is missing in the Bitwarden project'
-  printf '%s\n' "$token" |
+  [[ -n $ghcr_token ]] || fail 'GHCR_READ_TOKEN is missing in the Bitwarden project'
+  printf '%s\n' "$ghcr_token" |
     redacted timeout 60 docker login "$registry" --username "$registry_user" --password-stdin >/dev/null ||
     fail "login to $registry failed (check GHCR_READ_TOKEN)"
 }
@@ -209,7 +217,7 @@ log_in_to_registry() {
 # Phase 1 · the commit behind the develop tag, from the label that CI sets on the image.
 read_channel_commit() {
   timeout 300 docker pull --quiet "$channel_image" >/dev/null || fail "cannot pull $channel_image"
-  commit=$(docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+  commit=$(timeout 60 docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
     "$channel_image") || fail "cannot inspect $channel_image"
   [[ $commit =~ ^[0-9a-f]{40}$ ]] ||
     fail "$channel_image has no valid org.opencontainers.image.revision label"
@@ -266,8 +274,36 @@ compose() {
     -f "$checkout/$compose_path" "$@"
 }
 
-# Rejected in the rendered configuration, where Compose has already resolved short syntax, includes
-# and extends. Besides the settings of the plan (host paths, the Docker socket, privileged, host
+# Phase 2 · checks on the raw Compose file, before Compose reads it. Compose resolves include (with its
+# own env files and project folder) and extends with a file while it renders, reading files of the
+# server as root that never show in the rendered configuration, so both are refused here. The check is
+# on the text, as no YAML parser is installed, and fails closed against YAML that can spell a key
+# without writing it:
+# - only printable ASCII, tabs and line feeds: no other encoding (UTF-16 hides every word) and no
+#   look-alike characters;
+# - no "include" or "extends" anywhere, in any case, comments included. Anchors, aliases and merge
+#   keys only reuse text written elsewhere in the file, so the words would still be found. Plain
+#   extends with another service of the same file is refused too: the file does not use it;
+# - no "!", which starts a YAML tag: !!binary turns base64 into any key, and a tag can be written
+#   with %-escapes;
+# - no \x, \u or \U escape and no backslash at the end of a line, the only ways in which a double-
+#   quoted key can spell letters it does not contain.
+# A Compose file that needs any of these must change this script, which is installed by root.
+# Rendering as an unprivileged user was not used: Compose silently skips an optional env file of an
+# include that it cannot read, and root would then read it.
+check_raw_compose() {
+  local file=$checkout/$compose_path others
+  others=$(LC_ALL=C tr -d '\011\012\040-\176' < "$file" | wc -c) || fail "cannot read $compose_path"
+  (( others == 0 )) || fail "$compose_path of $commit has characters other than printable ASCII"
+  ! grep -q -i -E 'include|extends' "$file" ||
+    fail "$compose_path of $commit uses include or extends, which read other files"
+  ! grep -q -F '!' "$file" || fail "$compose_path of $commit has a ! (YAML tag)"
+  ! grep -q -E '\\[xuU]|\\$' "$file" ||
+    fail "$compose_path of $commit has a \\x, \\u or \\U escape or a backslash at the end of a line"
+}
+
+# Rejected in the rendered configuration, where Compose has already resolved short syntax and
+# variables. Besides the settings of the plan (host paths, the Docker socket, privileged, host
 # network, PID and IPC namespaces, cap_add, devices, security_opt that lowers confinement):
 # - mounts other than named volumes and tmpfs, the only kinds the file uses (a bind is a host path);
 # - volumes_from, which copies the mounts of another container, and a top-level volume with
@@ -275,7 +311,10 @@ compose() {
 # - env_file and label_file, which copy a file of the server into the container;
 # - the other host namespaces (uts, userns_mode, cgroup) and joining the network, PID or IPC
 #   namespace of another container, which may be the host's;
-# - gpus and device_cgroup_rules, which give device access as devices does;
+# - a top-level network named host or external (the host network can be joined that way without
+#   network_mode; the file declares no network);
+# - gpus, device_cgroup_rules and device reservations under deploy, which give device access as
+#   devices does;
 # - build, which would run the Dockerfile of the checkout: only registry images are deployed;
 # - provider, for which Compose runs a program of the server;
 # - post_start and pre_stop hooks that run privileged;
@@ -300,6 +339,7 @@ rejection_filter='
     (select((.devices // []) | length > 0) | "devices"),
     (select((.device_cgroup_rules // []) | length > 0) | "device_cgroup_rules"),
     (select(.gpus != null) | "gpus"),
+    (select((.deploy.resources.reservations.devices // []) | length > 0) | "deploy device reservations"),
     (select((.security_opt // []) | all(confining) | not) | "security_opt"),
     (select((.volumes_from // []) | length > 0) | "volumes_from"),
     (select(.env_file != null) | "env_file"),
@@ -308,16 +348,20 @@ rejection_filter='
     (select(.provider != null) | "provider"),
     (select((.post_start // []) + (.pre_stop // []) | any(.privileged == true)) | "a privileged hook")
   ) | "service \($service): \(.)"),
+  (.networks // {} | to_entries[] | select(.value.name == "host" or (.value.external // false) != false)
+    | "network \(.key): host or external"),
   (.volumes // {} | to_entries[] | select(.value.driver_opts != null) | "volume \(.key): driver_opts"),
   (.secrets // {} | to_entries[] | select(.value.file != null) | "secret \(.key): file"),
   (.configs // {} | to_entries[] | select(.value.file != null) | "config \(.key): file")
 '
 
 # Phase 2 · render the Compose file of the commit and check it before anything uses it. env files
-# are not resolved, so that env_file is still visible to the check.
+# are not resolved, so that env_file is still visible to the check, and every profile is enabled, so
+# that services of a profile are checked too.
 check_compose() {
   local findings line
-  redacted compose config --no-env-resolution --format json > "$rendered" ||
+  check_raw_compose
+  redacted compose --profile '*' config --no-env-resolution --format json > "$rendered" ||
     fail "docker compose config failed for $compose_path of $commit"
   findings=$(jq -r "$rejection_filter" "$rendered") || fail 'cannot check the rendered Compose configuration'
   if [[ -n $findings ]]; then

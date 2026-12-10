@@ -100,7 +100,7 @@ jobs:
           docker run --rm --entrypoint sh -e HAPPYMEAL_DEPLOY_TEST=1 \
             --mount "type=bind,source=$PWD/Happymeal-BE/deploy,target=/source,readonly" \
             postgres:18-alpine -c \
-            'apk add --no-cache bash util-linux coreutils findutils jq >/dev/null && bash /source/test-deploy.sh'
+            'apk add --no-cache bash util-linux coreutils findutils jq >/dev/null && bash /source/test-deploy.sh && bash /source/test-publish.sh'
       - name: Debian installer and restricted SSH
         run: |
           docker run --rm --entrypoint bash -e HAPPYMEAL_DEPLOY_TEST=1 \
