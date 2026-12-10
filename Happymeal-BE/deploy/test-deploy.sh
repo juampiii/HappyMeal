@@ -449,7 +449,7 @@ case "$*" in
     [[ ! -e /run/happymeal-deploy/bitwarden.env ]] || violation 'the Bitwarden download is still on disk'
     for token in "$(sed -n 's/^GHCR_READ_TOKEN="\(.*\)"$/\1/p' /test/bitwarden.env)" \
       "$(sed -n 's/^GITHUB_DEPLOYMENTS_TOKEN="\(.*\)"$/\1/p' /test/bitwarden.env)"; do
-      ! grep -rqF -- "$token" /run/happymeal-deploy || violation 'a token is in a file of the run'
+      [[ -z $token ]] || ! grep -rqF -- "$token" /run/happymeal-deploy || violation 'a token is in a file of the run'
     done
     call="$*"
     case ${call#"$prefix"} in
@@ -493,6 +493,9 @@ case "$*" in
         if [[ $scenario == up-fail ]]; then
           # Compose diagnostics may quote values: they belong in the private log, redacted.
           echo "container happymeal-api-1 is unhealthy: $(grep '^POSTGRES_PASSWORD=' "$secrets")" >&2; exit 1
+        elif [[ $scenario == up-term ]]; then
+          # systemd stops the service during up.
+          pkill -TERM -f '^/bin/bash /usr/local/sbin/happymeal-deploy'; exit 1
         fi
         rm -f /test/stopped ;;
       *) violation "unexpected call: $*"; exit 1 ;;
@@ -515,7 +518,75 @@ cat > /usr/local/bin/timeout <<STUB
 if [[ \$* == '60 docker volume ls '* ]]; then shift; exec $real_timeout 1 "\$@"; fi
 exec $real_timeout "\$@"
 STUB
-chmod 755 /usr/local/bin/bws /usr/local/bin/git /usr/local/bin/docker /usr/local/bin/timeout
+# curl receives the token and the ping address only on its standard input, as its configuration. It
+# records its arguments in /test/curl-args (checked for secrets like every other call) and one line per
+# request in /test/requests, with the ping address replaced by PING: "github PATH BODY" or "ping[/fail]
+# BODY". /test/github says how GitHub answers: ok, down (every request fails) or final-fails (only the
+# success and failure statuses fail).
+cat > /usr/local/bin/curl <<'STUB'
+#!/bin/bash
+set -u
+printf 'curl %s\n' "$*" >> /test/curl-args
+violation() { printf 'curl: %s\n' "$*" >> /test/violations; }
+token=$(sed -n 's/^GITHUB_DEPLOYMENTS_TOKEN="\(.*\)"$/\1/p' /test/bitwarden.env)
+ping=https://hc-ping.com/ping-secret-value-11
+[[ $* != *"$ping"* && $* != *ping-secret-value-11* && ( -z $token || $* != *"$token"* ) ]] ||
+  violation 'a secret is in the arguments'
+[[ $1 == -q && " $* " == *' --config - '* && " $* " == *' --max-time '* && " $* " == *' --retry 2 '* ]] ||
+  violation "unexpected arguments: $*"
+# Only the escapes that the deployer writes: \\ and \".
+unquote() {
+  local text=$1 out='' character
+  while [[ -n $text ]]; do
+    character=${text:0:1}
+    text=${text:1}
+    if [[ $character == \\ ]]; then character=${text:0:1}; text=${text:1}; fi
+    out+=$character
+  done
+  printf '%s' "$out"
+}
+url='' data='' headers=()
+while IFS= read -r line; do
+  [[ $line =~ ^([a-z-]+)\ =\ \"(.*)\"$ ]] || { violation "unexpected configuration line"; continue; }
+  value=$(unquote "${BASH_REMATCH[2]}")
+  case ${BASH_REMATCH[1]} in
+    url) url=$value ;;
+    header) headers+=("$value") ;;
+    data-raw) data=$value ;;
+    *) violation "unexpected option ${BASH_REMATCH[1]}" ;;
+  esac
+done
+github=$(cat /test/github)
+case $url in
+  https://api.github.com/repos/juampiii/HappyMeal/*)
+    path=${url#https://api.github.com/repos/juampiii/HappyMeal}
+    printf 'github %s %s\n' "$path" "$(jq -c . <<< "$data")" >> /test/requests
+    [[ ${#headers[@]} == 4 && ${headers[0]} == "Authorization: Bearer $token" &&
+       ${headers[1]} == 'Accept: application/vnd.github+json' && ${headers[2]} == 'X-GitHub-Api-Version: 2022-11-28' &&
+       ${headers[3]} == 'Content-Type: application/json' ]] || violation "unexpected GitHub headers"
+    [[ $github != down ]] || exit 22
+    case $path in
+      /deployments)
+        # Created once the preparation succeeded, right before anything is stopped: the last call was the
+        # listing of the running writers.
+        [[ $(tail -n 1 /test/calls) == 'docker compose '*' ps --status running --services api menuplanning' ]] ||
+          violation 'the GitHub deployment is not created right before stopping'
+        echo '{"id": 4242, "environment": "testing"}' ;;
+      /deployments/4242/statuses)
+        if [[ $github == final-fails && $(jq -r .state <<< "$data") != in_progress ]]; then exit 22; fi
+        echo '{"id": 1}' ;;
+      *) violation "unexpected GitHub path $path"; exit 22 ;;
+    esac ;;
+  "$ping" | "$ping/fail")
+    printf 'ping%s %s\n' "${url#"$ping"}" "$data" >> /test/requests
+    (( ${#headers[@]} == 0 )) || violation 'headers are sent to healthchecks.io'
+    lock=/var/lib/happymeal-deploy/state/lock
+    [[ ! -e $lock ]] || flock -n "$lock" true || violation 'the lock is held while reporting'
+    echo OK ;;
+  *) violation "unexpected address"; exit 6 ;;
+esac
+STUB
+chmod 755 /usr/local/bin/bws /usr/local/bin/git /usr/local/bin/docker /usr/local/bin/timeout /usr/local/bin/curl
 
 commit_a=$(printf 'a%.0s' {1..40})
 commit_b=$(printf 'b%.0s' {1..40})
@@ -531,6 +602,9 @@ reset_case() {
   printf '%s\n' "$1" > /test/scenario
   : > /test/calls
   : > /test/violations
+  : > /test/curl-args
+  : > /test/requests
+  echo ok > /test/github
   cp /test/base.env /test/bitwarden.env
   sed -n 's/^GHCR_READ_TOKEN="\(.*\)"$/\1/p' /test/base.env > /test/registry-token
   printf '%s\n' "$commit_a" > /test/label
@@ -548,6 +622,9 @@ refute() {
 run_deployer() {
   local expected=$1 code=0 value
   shift
+  # The requests of this run only.
+  : > /test/curl-args
+  : > /test/requests
   HAPPYMEAL_TEST_OUTSIDE=1 BWS_SERVER_URL=https://elsewhere.invalid "$deployer" "$@" > /test/output 2>&1 || code=$?
   if [[ $code != "$expected" ]]; then
     echo "Expected exit $expected, got $code ($(cat /test/scenario))" >&2; cat /test/output >&2; exit 1
@@ -557,10 +634,13 @@ run_deployer() {
   [[ -z $(find /run/happymeal-deploy -mindepth 1 2>/dev/null) ]]
   # No secret value in the output, in the arguments of any call or in the state.
   while IFS= read -r value; do
-    if grep -rqF -- "$value" /test/output /test/calls /var/lib/happymeal-deploy; then
+    if grep -rqF -- "$value" /test/output /test/calls /test/curl-args /test/requests /var/lib/happymeal-deploy; then
       echo "Secret value leaked ($(cat /test/scenario))" >&2; exit 1
     fi
   done < <(sed 's/^[^=]*="\(.*\)"$/\1/' /test/bitwarden.env; cat /test/access-token; echo ping-secret-value-11)
+  # At most one ping per run, after every GitHub request.
+  (( $(grep -c '^ping' /test/requests) <= 1 ))
+  [[ ! -s /test/requests ]] || refute grep -q '^ping' < <(sed '$d' /test/requests)
   # The state holds only the lock, the two pairs and the private log, which is root-only.
   if [[ -d $state ]]; then
     refute grep -q -v -x -E 'lock|deployed|failed|deployment\.log' < <(ls -A "$state")
@@ -1021,3 +1101,107 @@ deployed "$commit_a"
 [[ -n $(copies | grep -x "[0-9T]*-$commit_a") ]]
 [[ $(copies | grep -c "^2099010[23]T000000000000000-$commit_b$") == 2 ]]
 echo 'PASS: the copy of the run is kept even when its name sorts as the oldest'
+
+# Reporting. reports: one line per request of the last run, in order: "create REF ENVIRONMENT",
+# "status STATE", "ping" or "ping/fail".
+reports() {
+  local kind path body
+  while IFS=' ' read -r kind path body; do
+    case $kind:$path in
+      github:/deployments) jq -r '"create \(.ref) \(.environment)"' <<< "$body" ;;
+      github:*) jq -r '"status \(.state)"' <<< "$body" ;;
+      *) echo "$kind" ;;
+    esac
+  done < /test/requests
+}
+# github_body PATH: the body of the last GitHub request to PATH.
+github_body() { grep "^github $1 " /test/requests | tail -n 1 | cut -d' ' -f3-; }
+# status_body STATE: the body of the status STATE of the deployment.
+status_body() {
+  grep '^github /deployments/4242/statuses ' /test/requests | cut -d' ' -f3- |
+    jq -s --arg state "$1" 'map(select(.state == $state))[0]'
+}
+ping_message() { sed -n 's/^ping[^ ]* //p' /test/requests; }
+deployment_reports=$(printf '%s\n' "create $commit_a testing" 'status in_progress')
+
+reset_case success
+record deployed "$commit_a" "$(fingerprint)"
+keep_state=1 run_deployer 0
+[[ $(reports) == ping && $(ping_message) == 'Nothing to deploy' ]]
+refute grep -q 'Bearer' /test/curl-args
+echo 'PASS: nothing to deploy only pings success'
+
+reset_case success
+run_deployer 0
+deployed "$commit_a"
+[[ $(reports) == "$deployment_reports"$'\nstatus success\nping' ]]
+github_body /deployments | jq -e --arg ref "$commit_a" '.ref == $ref and .environment == "testing" and .auto_merge == false
+  and .required_contexts == [] and (.description | length > 0 and length <= 140)' > /dev/null
+status_body success | jq -e '.description | length > 0 and length <= 140' > /dev/null
+[[ $(ping_message) == "Deployed $commit_a" ]]
+grep -c '^curl -q --config - ' /test/curl-args | grep -qx 4
+echo 'PASS: a deployment creates a GitHub deployment on testing, in progress, then success, and pings success'
+
+for scenario in bws-fail project-pull-fail postgres-stopped; do
+  reset_case "$scenario"
+  run_deployer 1
+  [[ $(reports) == ping/fail ]]
+  ping_message | grep -q '^Failed before stopping anything: '
+done
+reset_case success
+rm /etc/happymeal/bws-token
+run_deployer 1
+[[ $(reports) == ping/fail ]]
+grep -q '/etc/happymeal/bws-token not found' <(ping_message)
+reset_case success
+chmod 644 /etc/happymeal/deploy.conf
+run_deployer 1
+[[ ! -s /test/requests ]]
+grep -q 'No notice was sent to healthchecks.io' /test/output
+echo 'PASS: a failure before stopping, Bitwarden included, creates no GitHub deployment and pings failure; an unsafe deploy.conf sends nothing'
+
+reset_case up-fail
+run_deployer 1
+[[ $(reports) == "$deployment_reports"$'\nstatus failure\nping/fail' ]]
+status_body failure | jq -e '.description | startswith("docker compose up did not finish") and length <= 140' > /dev/null
+refute grep -q unhealthy /test/requests
+[[ $(cat "$state/failed") == "$commit_a $(fingerprint)" ]]
+ping_message | grep -q '^Failed after stopping the services: docker compose up did not finish'
+reset_case up-term
+run_deployer 143
+[[ $(reports) == "$deployment_reports"$'\nstatus failure\nping/fail' ]]
+status_body failure | jq -e '.description == "unexpected error (exit 143)"' > /dev/null
+[[ $(cat "$state/failed") == "$commit_a $(fingerprint)" ]]
+echo 'PASS: a failure after stopping, also on a signal, sets the GitHub deployment to failure with a short reason and pings failure'
+
+for github in down final-fails; do
+  reset_case success
+  echo "$github" > /test/github
+  run_deployer 0
+  deployed "$commit_a"
+  [[ ! -e $state/failed ]]
+  if [[ $github == down ]]; then
+    [[ $(reports) == "create $commit_a testing"$'\nping/fail' ]]
+    grep -q "^Could not create the GitHub deployment of $commit_a" /test/output
+  else
+    [[ $(reports) == "$deployment_reports"$'\nstatus success\nping/fail' ]]
+    grep -q "^Could not set the GitHub deployment of $commit_a to success" /test/output
+  fi
+  ping_message | grep -q "^GitHub could not be updated. Deployed $commit_a"
+done
+reset_case success
+sed -i '/^GITHUB_DEPLOYMENTS_TOKEN=/d' /test/bitwarden.env
+run_deployer 0
+deployed "$commit_a"
+[[ $(reports) == ping/fail ]]
+grep -q '^GITHUB_DEPLOYMENTS_TOKEN is missing' /test/output
+echo 'PASS: a GitHub failure or a missing token pings failure but the deployment and its state stand'
+
+reset_case success
+record failed "$commit_a" "$(fingerprint)"
+keep_state=1 run_deployer 0 retry
+deployed "$commit_a"
+[[ $(reports) == "$deployment_reports"$'\nstatus success\nping' ]]
+keep_state=1 run_deployer 0 status
+[[ ! -s /test/requests && ! -s /test/curl-args ]]
+echo 'PASS: retry reports like a deployment, and status sends nothing'

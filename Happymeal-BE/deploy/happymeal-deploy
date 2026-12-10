@@ -66,6 +66,9 @@ copy_name=''
 owns_runtime=''
 project_id=''
 healthchecks_url=''
+# No trailing slash or query, so that /fail can be appended, as in the backups, and only characters
+# that cannot change the curl configuration.
+ping_url_pattern='^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9_-]+)+$'
 commit=''
 fingerprint=''
 # Secrets are kept in variables, never in a file that Compose could read: the access token, the two
@@ -73,9 +76,13 @@ fingerprint=''
 access_token=''
 ghcr_token=''
 # For the GitHub report of the run.
-# shellcheck disable=SC2034
 deployments_token=''
 secret_values=()
+# The GitHub deployment of this run, once created, and whether any GitHub request failed.
+github_api=https://api.github.com/repos/juampiii/HappyMeal
+github_environment=testing
+github_deployment=''
+github_failed=''
 
 fail() {
   reason=$1
@@ -139,8 +146,8 @@ finish() {
   esac
   remove_run_files || echo "Could not delete the files of this run in $runtime" >&2
   exec 9>&-
-  # Reporting the run (GitHub deployment status, healthchecks.io) from $outcome, once per run, goes
-  # here; status reports nothing.
+  # The lock is not held while reporting, which is bounded and never changes the result or the state.
+  report_run "${reason:-unexpected error (exit $code)}"
   exit "$code"
 }
 trap finish EXIT
@@ -178,6 +185,108 @@ logged() {
   return "$status"
 }
 
+# ---- Reporting: a GitHub deployment on testing and a healthchecks.io ping ----
+# The token and the ping address are secrets: they reach curl through its standard input, as its
+# configuration, never as arguments, and curl is silent because its messages may hold the address.
+# Every call is bounded to about a minute; a report that cannot be sent never changes the result.
+
+# short_text TEXT: TEXT redacted, as one line of printable ASCII of at most 140 characters.
+short_text() {
+  local text
+  text=$(redact "$1")
+  text=${text//[^[:print:]]/ }
+  printf '%s' "${text:0:140}"
+}
+# config_quote TEXT: TEXT escaped for a double-quoted string of the curl configuration.
+config_quote() {
+  local text=${1//\\/\\\\}
+  printf '%s' "${text//\"/\\\"}"
+}
+
+# github_post PATH BODY: posts the JSON BODY to PATH of the repository and prints the answer.
+github_post() {
+  # Only characters that cannot change the curl configuration.
+  [[ $deployments_token =~ ^[A-Za-z0-9_]+$ ]] || return 1
+  printf 'url = "%s"\nheader = "%s"\nheader = "%s"\nheader = "%s"\nheader = "%s"\ndata-raw = "%s"\n' \
+    "$github_api$1" "Authorization: Bearer $deployments_token" 'Accept: application/vnd.github+json' \
+    'X-GitHub-Api-Version: 2022-11-28' 'Content-Type: application/json' "$(config_quote "$2")" |
+    timeout 60 curl -q --config - --silent --fail --max-time 15 --retry 2 --retry-max-time 40 2>/dev/null
+}
+
+# set_github_status STATE DESCRIPTION
+set_github_status() {
+  local body
+  body=$(jq -nc --arg state "$1" --arg description "$(short_text "$2")" \
+    '{state: $state, description: $description}') &&
+    github_post "/deployments/$github_deployment/statuses" "$body" >/dev/null || {
+    github_failed=1
+    echo "Could not set the GitHub deployment of $commit to $1" >&2
+    return 1
+  }
+}
+
+# Right before the services are stopped: a deployment of the commit on testing, in progress. A
+# failure is reported to healthchecks.io at the end and does not stop the deployment.
+start_github_deployment() {
+  local body answer id
+  if [[ -z $deployments_token ]]; then
+    github_failed=1
+    echo 'GITHUB_DEPLOYMENTS_TOKEN is missing in the Bitwarden project: GitHub is not updated' >&2
+    return 0
+  fi
+  body=$(jq -nc --arg ref "$commit" --arg environment "$github_environment" \
+    '{ref: $ref, environment: $environment, auto_merge: false, required_contexts: [],
+      description: "Pull deployment by happymeal-deploy"}') &&
+    answer=$(github_post /deployments "$body") &&
+    id=$(jq -r '.id // empty' <<< "$answer" 2>/dev/null) && [[ $id =~ ^[0-9]+$ ]] || {
+    github_failed=1
+    echo "Could not create the GitHub deployment of $commit" >&2
+    return 0
+  }
+  github_deployment=$id
+  set_github_status in_progress 'Stopping the writers, copying the databases and starting every service' || true
+}
+
+# send_ping success|fail MESSAGE: the address comes from deploy.conf, so that a run that fails
+# before or at Bitwarden is reported too.
+send_ping() {
+  local url=$healthchecks_url
+  if [[ ! $url =~ $ping_url_pattern ]]; then
+    echo 'No notice was sent to healthchecks.io: HEALTHCHECKS_URL could not be read' >&2
+    return 0
+  fi
+  [[ $1 == success ]] || url+=/fail
+  printf 'url = "%s"\ndata-raw = "%s"\n' "$url" "$(config_quote "$(short_text "$2")")" |
+    timeout 60 curl -q --config - --silent --fail --max-time 10 --retry 2 --retry-max-time 30 \
+      >/dev/null 2>&1 ||
+    echo "The $1 notice could not be sent to healthchecks.io (curl exit $?)" >&2
+}
+
+# report_run REASON: called once by finish, from $outcome; status reports nothing. Only a run that
+# created a GitHub deployment gives it a final status.
+report_run() {
+  local ping=success message
+  case $outcome in
+    status) return 0 ;;
+    nothing) message='Nothing to deploy' ;;
+    deployed) message="Deployed $commit" ;;
+    failed-before-stopping) ping=fail; message="Failed before stopping anything: $1" ;;
+    *) ping=fail; message="Failed after stopping the services: $1" ;;
+  esac
+  if [[ -n $github_deployment ]]; then
+    if [[ $outcome == deployed ]]; then
+      set_github_status success 'Deployed with every service healthy'
+    else
+      set_github_status failure "$1"
+    fi
+  fi
+  if [[ -n $github_failed ]]; then
+    ping=fail
+    message="GitHub could not be updated. $message"
+  fi
+  send_ping "$ping" "$message"
+}
+
 # Fails unless the file exists, belongs to root and nobody else can read or change it.
 check_private_file() {
   local owner mode
@@ -189,11 +298,11 @@ check_private_file() {
 # Phase 1 · settings: "NAME=value" lines; blank lines and lines starting with # are ignored.
 read_configuration() {
   local tool line number=0
-  for tool in bws docker flock git jq; do
+  for tool in bws curl docker flock git jq; do
     command -v "$tool" >/dev/null || fail "$tool is not installed"
   done
   check_private_file "$config_file"
-  check_private_file "$token_file"
+  # Read before the token file is checked, so that a missing or unsafe token is reported too.
   while IFS= read -r line || [[ -n $line ]]; do
     number=$((number + 1))
     [[ ! $line =~ ^[[:space:]]*(#|$) ]] || continue
@@ -205,13 +314,14 @@ read_configuration() {
       *) fail "Unknown setting ${BASH_REMATCH[1]} on line $number of $config_file" ;;
     esac
   done < "$config_file"
+  secret_values+=("$healthchecks_url")
+  check_private_file "$token_file"
   IFS= read -r access_token < "$token_file" || [[ -n $access_token ]] || fail "$token_file is empty"
   [[ -n $access_token ]] || fail "$token_file is empty"
-  secret_values+=("$access_token" "$healthchecks_url")
+  secret_values+=("$access_token")
   [[ $project_id =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
     fail "BWS_PROJECT_ID in $config_file must be the id of the Bitwarden project"
-  # No trailing slash or query, so that /fail can be appended, as in the backups.
-  [[ $healthchecks_url =~ ^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9_-]+)+$ ]] ||
+  [[ $healthchecks_url =~ $ping_url_pattern ]] ||
     fail "HEALTHCHECKS_URL in $config_file must be an https URL without a trailing slash or query"
 }
 
@@ -497,6 +607,7 @@ stop_writers() {
   local running
   running=$(logged compose ps --status running --services "${writers[@]}") || fail 'cannot list the services'
   [[ -z $running ]] || mapfile -t was_running <<< "$running"
+  start_github_deployment
   stopping=1
   logged compose stop -t 60 "${writers[@]}" >/dev/null ||
     fail "cannot stop ${writers[*]}; root can read $deployment_log"
