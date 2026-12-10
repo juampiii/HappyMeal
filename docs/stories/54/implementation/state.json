@@ -429,6 +429,33 @@
       "how_to_remove": "docker image rm <image> (only if nothing else uses it)",
       "cleanup": "ask",
       "status": "active"
+    },
+    {
+      "kind": "folder",
+      "name": "54-review (PR context diffs)",
+      "location": "C:/Repos/HappyMeal-worktrees/54-review",
+      "created_at": "2026-12-10",
+      "how_to_remove": "Remove-Item -Recurse C:/Repos/HappyMeal-worktrees/54-review",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "remote branch",
+      "name": "feature/54-simplify-homelab-deployment-be",
+      "location": "origin (GitHub)",
+      "created_at": "2026-12-10",
+      "how_to_remove": "git push origin --delete feature/54-simplify-homelab-deployment-be (after its PR is merged)",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "remote branch",
+      "name": "feature/54-simplify-homelab-deployment-iac",
+      "location": "origin (GitHub)",
+      "created_at": "2026-12-10",
+      "how_to_remove": "git push origin --delete feature/54-simplify-homelab-deployment-iac (after its PR is merged)",
+      "cleanup": "ask",
+      "status": "active"
     }
   ],
   "queue": [],
@@ -463,5 +490,9 @@
     "run": "2026-12-10",
     "be": "RecipeBook integration 176/176, MenuPlanning integration 118/118 (Testcontainers), on c4b6b87",
     "iac": "test-compose.sh passed at iac-1 (compose unchanged since); all deploy CI steps green on 12d79ea; test-install 8 PASS on 1c77c3a; actionlint 0 on ed67669"
+  },
+  "pull_requests": {
+    "be": "https://github.com/juampiii/HappyMeal/pull/87",
+    "iac": "https://github.com/juampiii/HappyMeal/pull/88"
   }
 }
