@@ -458,16 +458,23 @@ pull_images() {
 # them. A PostgreSQL that is not running while one of its data volumes exists is a failure before
 # stopping: copying is impossible and starting it is a decision for root. A database that does not
 # exist yet (menuplanning before its first deployment) is not copied; up creates it.
+# Every "does not exist" is confirmed by a command that succeeded; any error, time-out or unexpected
+# answer fails before anything is stopped, so a copy is never skipped by doubt.
 existing_databases=()
 find_databases() {
   local container volume volumes listed database
   container=$(logged compose ps --status running --quiet postgres) || fail 'cannot list the containers'
   if [[ -z $container ]]; then
-    volumes=$(jq -r '.services.postgres.volumes // [] | .[] | select(.type == "volume") | .source' "$rendered" |
-      while IFS= read -r volume; do jq -r --arg v "$volume" '.volumes[$v].name // empty' "$rendered"; done) ||
-      fail 'cannot read the data volumes of postgres'
+    # Every named volume of postgres, by its Docker name; a volume without a name is not guessed.
+    volumes=$(jq -r '. as $config | .services.postgres.volumes // [] | .[] | select(.type == "volume")
+      | $config.volumes[.source].name // ""' "$rendered") || fail 'cannot read the data volumes of postgres'
     while IFS= read -r volume; do
-      [[ -z $volume ]] || ! timeout 60 docker volume inspect "$volume" >/dev/null 2>&1 ||
+      [[ -n $volume || -z $volumes ]] || fail 'a data volume of postgres has no name in the rendered configuration'
+      [[ -n $volume ]] || continue
+      # The name filter matches parts of names: only an exact name in a successful listing counts.
+      listed=$(timeout 60 docker volume ls -q --filter "name=$volume") ||
+        fail "cannot find out whether the data volume $volume exists"
+      ! grep -qxF -- "$volume" <<< "$listed" ||
         fail "PostgreSQL is not running but its data volume $volume exists; start it before deploying"
     done <<< "$volumes"
     echo 'No PostgreSQL and no data volume yet: there is nothing to copy'
@@ -528,10 +535,13 @@ list_copies() {
     grep -E '^[0-9]{8}T[0-9]{15}-[0-9a-f]{40}$' | sort -r || true
 }
 
-# Only after a successful deployment, so that failed runs never rotate a good copy away.
+# Only after a successful deployment, so that failed runs never rotate a good copy away. The copy of
+# this run is always kept, with the newest others up to the limit: names carry the time of the server,
+# and after a wrong or corrected clock the new copy may sort among the oldest.
 rotate_copies() {
-  local copy
-  list_copies | tail -n +$((kept_copies + 1)) | while IFS= read -r copy; do
+  local copy others=$kept_copies
+  [[ -z $copy_name ]] || others=$((kept_copies - 1))
+  list_copies | { grep -vxF -- "${copy_name:-.}" || true; } | tail -n +$((others + 1)) | while IFS= read -r copy; do
     rm -rf -- "${backups:?}/$copy" && echo "Removed the old copy $backups/$copy"
   done || echo "Could not remove the old copies in $backups" >&2
 }

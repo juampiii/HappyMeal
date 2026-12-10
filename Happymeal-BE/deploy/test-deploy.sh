@@ -465,7 +465,7 @@ case "$*" in
         logged_in || violation 'the project is pulled without the registry login'
         [[ $scenario != project-pull-fail ]] || { echo 'manifest unknown' >&2; exit 18; } ;;
       'ps --status running --quiet postgres')
-        [[ $scenario == fresh || $scenario == postgres-stopped ]] || echo postgres-container ;;
+        [[ $scenario =~ ^(fresh|postgres-stopped|volume-error|volume-timeout)$ ]] || echo postgres-container ;;
       'ps --status running --services api menuplanning')
         [[ $scenario == fresh ]] || printf 'api\nmenuplanning\n' ;;
       'stop -t 60 api menuplanning')
@@ -497,13 +497,25 @@ case "$*" in
         rm -f /test/stopped ;;
       *) violation "unexpected call: $*"; exit 1 ;;
     esac ;;
-  'volume inspect happymeal_happymeal-postgres-data')
-    [[ $scenario != fresh ]] || { echo 'no such volume' >&2; exit 1; }
-    echo '[{"Name": "happymeal_happymeal-postgres-data"}]' ;;
+  'volume ls -q --filter name=happymeal_happymeal-postgres-data')
+    case $scenario in
+      # The name filter also matches longer names: only the exact one is the data volume.
+      fresh) echo happymeal_happymeal-postgres-data-old ;;
+      volume-error) echo 'Cannot connect to the Docker daemon' >&2; exit 1 ;;
+      volume-timeout) exec sleep 30 ;;
+      *) printf '%s\n' happymeal_happymeal-postgres-data-old happymeal_happymeal-postgres-data ;;
+    esac ;;
   *) violation "unexpected call: $*"; exit 1 ;;
 esac
 STUB
-chmod 755 /usr/local/bin/bws /usr/local/bin/git /usr/local/bin/docker
+# Only the volume listing is shortened, so that its time limit can be reached in the test.
+real_timeout=$(command -v timeout)
+cat > /usr/local/bin/timeout <<STUB
+#!/bin/bash
+if [[ \$* == '60 docker volume ls '* ]]; then shift; exec $real_timeout 1 "\$@"; fi
+exec $real_timeout "\$@"
+STUB
+chmod 755 /usr/local/bin/bws /usr/local/bin/git /usr/local/bin/docker /usr/local/bin/timeout
 
 commit_a=$(printf 'a%.0s' {1..40})
 commit_b=$(printf 'b%.0s' {1..40})
@@ -983,10 +995,29 @@ refute grep -q -E 'pg_dump|start ' /test/calls
 reset_case postgres-stopped
 run_deployer 1
 grep -q 'PostgreSQL is not running but its data volume happymeal_happymeal-postgres-data exists' /test/output
+# An error or a time-out of the listing is not an absence: nothing is stopped, the next check retries.
+for scenario in volume-error volume-timeout; do
+  reset_case "$scenario"
+  run_deployer 1
+  grep -q 'cannot find out whether the data volume happymeal_happymeal-postgres-data exists' /test/output
+  refute grep -q -E '^docker compose .* (stop|up) ' /test/calls
+  [[ ! -e $state/failed ]]
+done
 reset_case success
 pg -d postgres -c 'DROP DATABASE menuplanning'
 run_deployer 0
 deployed "$commit_a"
 grep -q '^Database menuplanning does not exist yet: it is not copied' /test/output
 [[ -s $backups/$(copies)/happymeal.dump && ! -e $backups/$(copies)/menuplanning.dump ]]
-echo 'PASS: a fresh server deploys without copies, a stopped PostgreSQL with data stops, a missing database is not copied'
+echo 'PASS: a fresh server deploys without copies; a stopped PostgreSQL with data, or a volume that cannot be checked, stops before anything; a missing database is not copied'
+
+# With a clock that was ahead, earlier copies sort as newer: the copy of this run is still kept.
+reset_case success
+install -d -m 700 "$backups"
+for number in 1 2 3; do install -d -m 700 "$backups/2099010${number}T000000000000000-$commit_b"; done
+run_deployer 0
+deployed "$commit_a"
+[[ $(copies | wc -l) == 3 ]]
+[[ -n $(copies | grep -x "[0-9T]*-$commit_a") ]]
+[[ $(copies | grep -c "^2099010[23]T000000000000000-$commit_b$") == 2 ]]
+echo 'PASS: the copy of the run is kept even when its name sorts as the oldest'
