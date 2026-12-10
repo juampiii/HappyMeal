@@ -130,10 +130,11 @@ happymeal-deploy status
 systemctl enable --now happymeal-deploy.timer
 ```
 
-The run must end with `Nothing to deploy`, `Deployed <commit>` or a clear reason. Before the
-`develop` tag exists (until the first merge that moves it), it ends with
+The run must end with `Nothing to deploy`, `Deployed <commit>` or a clear reason. Before the first
+merge that publishes the `develop` tag, it ends with
 `Deployment check failed: cannot pull ghcr.io/juampiii/happymeal-api:develop`: Bitwarden and the GHCR
-login already worked, nothing was changed, and healthchecks.io records a failure until the tag exists.
+login already worked and nothing was changed. In that case enable the timer just before that merge,
+or accept healthchecks.io failure pings until then.
 
 Files the deployer creates by itself: `/run/happymeal-deploy` (700, emptied after every run, where the
 secrets of a run live), `/var/lib/happymeal-deploy/state` (700) and `/var/lib/happymeal-deploy/checkout`
@@ -485,20 +486,45 @@ Story 54, step 6. Nothing here stops or changes the running application.
 4. **Switch off the old job:** [retirement, part 1](#retiring-the-ssh-deployment), second point.
 5. **Server.** Install the tools and the deployer from the story branch
    (`--branch feature/54-simplify-homelab-deployment`), as in [Installation](#installation), and run it
-   once by hand: that run already proves Bitwarden, the token and the registry login. Enable the timer
-   just before merging: until the merge publishes `:develop`, every run stops at the pull and sends a
-   failure ping.
-6. **Check.** The names arrive from Bitwarden:
+   once by hand: it ends at `cannot pull ...:develop`, which already proves Bitwarden, the token and
+   the registry login. Enable the timer just before merging, or accept failure pings until then: until
+   the merge publishes `:develop`, every run stops at the pull.
+6. **Dry check of the secrets**, as root, against the Compose file of the installed checkout. It
+   downloads the secrets as the deployer does (token through the environment, an empty HOME, no
+   `BWS_*` settings) into a root-only folder under `/run`, which it always deletes. It applies the
+   deployer's line rules, leaves out the two GitHub tokens as the deployer does (Compose does not use
+   them), and renders the file with a dummy image tag. It prints no value:
 
    ```bash
-   BWS_ACCESS_TOKEN=$(cat /etc/happymeal/bws-token) bws secret list "$(sed -n 's/^BWS_PROJECT_ID=//p' /etc/happymeal/deploy.conf)" --output env | sed 's/=.*//'
+   (
+   set -euo pipefail
+   umask 077
+   unset "${!BWS_@}"
+   dir=$(mktemp -d /run/happymeal-dry-check.XXXXXX)
+   trap 'rm -rf -- "$dir"' EXIT
+   mkdir "$dir/home"
+   IFS= read -r token < /etc/happymeal/bws-token
+   project=$(sed -n 's/^BWS_PROJECT_ID=//p' /etc/happymeal/deploy.conf)
+   BWS_ACCESS_TOKEN=$token HOME=$dir/home timeout 120 \
+     bws secret list "$project" --output env > "$dir/bitwarden.env"
+   unset token
+   bad=$(grep -nvE '^[A-Za-z_][A-Za-z0-9_]*="[^"$\\]*"$' "$dir/bitwarden.env" | cut -d: -f1 | tr '\n' ' ' || true)
+   [[ -z $bad ]] || { echo "Lines of the download that the deployer would refuse: $bad"; exit 1; }
+   grep -vE '^(GHCR_READ_TOKEN|GITHUB_DEPLOYMENTS_TOKEN)=' "$dir/bitwarden.env" > "$dir/secrets.env" || true
+   env -i PATH="$PATH" HOME="$dir/home" HAPPYMEAL_TAG=dry-check docker compose --project-name happymeal \
+     --env-file "$dir/secrets.env" -f /root/happymeal-install/Happymeal-BE/deploy/compose.testing.yml \
+     config --quiet
+   echo 'Dry check passed'
+   )
    ```
 
-   Once the timer is enabled, `journalctl -u happymeal-deploy` shows a run every 5 minutes and
+   Success prints only `Dry check passed`. A missing or misnamed secret fails with
+   `required variable <NAME> is missing a value`; a value with a quote, `$` or backslash fails with
+   the line numbers to fix in Bitwarden. Fix the project and run it again. (The deployer also refuses
+   repeated names and names starting with `COMPOSE_`.)
+7. **Check the timer**, once enabled: `journalctl -u happymeal-deploy` shows a run every 5 minutes and
    healthchecks.io receives the pings. Until the merge creates the `develop` tag, the runs end at
-   `cannot pull ...:develop`. There is no separate dry run of the Compose file with these secrets: a
-   missing or wrong secret shows up at the first check after the merge, as a failure before anything
-   is stopped (`docker compose config failed`), and is retried once it is fixed in Bitwarden.
+   `cannot pull ...:develop`.
 
 ## Retiring the SSH deployment
 
