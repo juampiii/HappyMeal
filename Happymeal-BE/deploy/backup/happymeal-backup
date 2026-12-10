@@ -279,7 +279,7 @@ for entry in "${databases[@]}"; do
 done
 
 # The deployment lock is held only while dumping, so no dump is taken during a migration.
-# A pending deployment recovery does not stop the backup.
+# A deployment marked as failed does not stop the backup.
 install -d -o root -g root -m 700 "$state" "$backups" "$scheduled"
 exec 9>"$state/lock"
 flock -w 600 9 || { echo 'Deployment lock not obtained; no backup was taken' >&2; exit 1; }

@@ -27,7 +27,7 @@ There is no Aspire, no ServiceDefaults and no MigrationService. Logging is the d
 
 Compose reads the database password from `.env`; the password in `appsettings.Development.json` is only a local fallback and may differ. `appsettings.json` keeps the connection string empty. Other environments must provide `ConnectionStrings__Happymeal`. Startup fails fast when it is missing.
 
-`docker-compose.prod.yml` is a standalone deployment file, used with `docker compose -f docker-compose.prod.yml ...`. It loads prebuilt API and migration images with the same `HAPPYMEAL_TAG`, publishes only the API on port 8091, and keeps PostgreSQL internal. The [deployment guide](../../../docs/learning/02-docker-compose-build-and-deploy.md) covers building, transferring both images, verifying and rolling back.
+`deploy/compose.testing.yml` is the only deployment file. The server's pull deployer runs it with project name `happymeal`, the GHCR images of one commit (`HAPPYMEAL_TAG=sha-<commit>`) and the secrets of a Bitwarden project, and starts it with `docker compose up --wait`, so every long-running service needs a health check and one-shot jobs (migrations, menu database creation) gate the services that depend on them. Only the web container publishes public ports (80 and 443); the API, the menu service and the RabbitMQ panel listen on the server's loopback, and PostgreSQL stays internal. The deployer refuses Compose settings that reach the host (host paths, the Docker socket, `privileged`, host namespaces and more): see the [deployment guide](../../../deploy/README.md#rules-for-the-compose-file).
 
 ## Database and Migrations
 

@@ -39,7 +39,7 @@ Generate the key in Bash (Git Bash on Windows) and put the output after `JWT_PRI
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt -outform DER | base64 -w0
 ```
 
-Outside the `Testing` environment the API also does not start when the value is not a P-256 private key. `JWT_SIGNING_KEY` is no longer read; an existing `.env` needs `JWT_PRIVATE_KEY`. For the testing server, see [the deployment guide](deploy/README.md#clave-de-firma-de-las-sesiones) (release order and key replacement).
+Outside the `Testing` environment the API also does not start when the value is not a P-256 private key. `JWT_SIGNING_KEY` is no longer read; an existing `.env` needs `JWT_PRIVATE_KEY`. For the testing server, the key is a Bitwarden secret: see [the deployment guide](deploy/README.md#rotating-a-secret) to replace it.
 
 Never commit real values.
 
@@ -87,22 +87,7 @@ In Development the API applies migrations at startup. It reaches the recognizer 
 
 ## Deploy to the homelab
 
-For automated deployment from `develop` to `testing` using GitHub Actions and
-GHCR, follow the [setup guide](deploy/README.md). The manual procedure below
-remains available; do not run it concurrently with automated deployment.
-
-Build the images with `./build.ps1` from PowerShell. It appends the Git short SHA to the version in `.env` and sets `$env:HAPPYMEAL_TAG` for that shell. Transfer both `happymeal-api:<tag>` and `happymeal-migrate:<tag>` to the server. Put `docker-compose.prod.yml` and a server-specific `.env` in the deployment folder, with `HAPPYMEAL_TAG` set to that exact tag, then run:
-
-```bash
-docker compose -f docker-compose.prod.yml up -d
-docker compose -f docker-compose.prod.yml ps -a
-docker compose -f docker-compose.prod.yml logs --tail 50 migrate api
-curl --fail-with-body http://127.0.0.1:8091/health   # run on the server; see deploy/README.md for the web checks
-```
-
-The server `.env` must also define `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`, `HOUSEHOLD_MEMBER_1` and `HOUSEHOLD_MEMBER_2` (see [Access settings](#access-settings)); Compose refuses to start without them. The production file does not include the recognizer, so ingredient recognition is unavailable there. It does not include RabbitMQ either, so publications and hidings stay pending in the outbox. It uses prebuilt images, publishes the API on port 8091 and keeps PostgreSQL on the internal network. A successful `migrate` container exits with code 0. Keep the deployment folder (Compose project name) unchanged to reuse the database volume.
-
-See the [build and deployment guide](docs/learning/02-docker-compose-build-and-deploy.md#deploy-by-hand-to-the-debian-server) for image transfer, backups, migration checks and rollback.
+Every merge into `develop` is deployed to the `testing` environment without manual steps: CI publishes the images to GHCR and moves their `develop` tag, and a timer on the server deploys that commit with [`deploy/compose.testing.yml`](deploy/compose.testing.yml) and the secrets of a Bitwarden project. Installation, secrets, status, recovery and the rules the deployer applies to the Compose file are in the [deployment guide](deploy/README.md). The [build and deployment notes](docs/learning/02-docker-compose-build-and-deploy.md) explain the images and Compose behind it.
 
 ## Endpoints
 

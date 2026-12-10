@@ -60,8 +60,9 @@ The integration tests start PostgreSQL and RabbitMQ containers, so Docker must b
 
 ## Delivery
 
-A merged pull request into `develop` runs CI (build, tests, container images) and deploys to the
-testing environment through GitHub Actions and GHCR. See [the deployment guide](Happymeal-BE/deploy/README.md).
+A merged pull request into `develop` runs CI (build, tests, container images in GHCR). A timer on
+the homelab server then deploys that commit to the testing environment by itself, and GitHub shows
+the result. See [the deployment guide](Happymeal-BE/deploy/README.md).
 
 ## How it is built
 
