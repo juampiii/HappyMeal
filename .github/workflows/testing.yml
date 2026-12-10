@@ -140,30 +140,48 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-      - name: Publish API, migration, web and recognizer images without replacing existing commit tags
+      - name: Publish the six images (API, migration, web, recognizer, menu planning and its migration) without replacing existing commit tags
         env:
           COMMIT_SHA: ${{ github.sha }}
         run: |
           docker buildx create --use --name happymeal-ci
           bash Happymeal-BE/deploy/publish-images.sh "$COMMIT_SHA"
-      - name: Move the develop tag of every image to this commit, API last
+      - name: Move the develop tag of every image to this commit, API last, if it is still the head of develop
+        id: develop-tag
         env:
           COMMIT_SHA: ${{ github.sha }}
+          REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
+          # Re-running an older run must not move `develop` back: the server would deploy it.
+          # Move the tags only while this commit is the head of `develop`; a newer head has its
+          # own run, which moves them. Fail rather than move on doubt.
+          head=$(git ls-remote --exit-code "https://github.com/$REPOSITORY.git" refs/heads/develop | cut -f1)
+          [[ $head =~ ^[0-9a-f]{40}$ ]] || { echo "Cannot read the head of develop: '$head'" >&2; exit 1; }
+          if [[ $head != "$COMMIT_SHA" ]]; then
+            echo "moved=false" >> "$GITHUB_OUTPUT"
+            echo "develop is at $head; its own run moves the tag"
+            exit 0
+          fi
           # A tag is a movable name for an existing digest; nothing is rebuilt. The server
           # reads the API tag, so it moves last, when the other five already point here.
           for component in migrate web recognizer menuplanning menuplanning-migrate api; do
             image="ghcr.io/juampiii/happymeal-$component"
             docker buildx imagetools create --tag "$image:develop" "$image:sha-$COMMIT_SHA"
           done
+          echo "moved=true" >> "$GITHUB_OUTPUT"
       - name: Summary
         env:
           COMMIT_SHA: ${{ github.sha }}
+          TAG_MOVED: ${{ steps.develop-tag.outputs.moved }}
         run: |
           # The backticks are Markdown code spans for the summary, not command substitutions.
           # shellcheck disable=SC2016
           {
-            printf 'Published API, migration, web and recognizer images: `sha-%s`\n' "$COMMIT_SHA"
-            printf 'Moved the `develop` tag of every image to `sha-%s`\n' "$COMMIT_SHA"
+            printf 'Published the six images (API, migration, web, recognizer, menu planning and its migration): `sha-%s`\n' "$COMMIT_SHA"
+            if [[ $TAG_MOVED == true ]]; then
+              printf 'Moved the `develop` tag of every image to `sha-%s`\n' "$COMMIT_SHA"
+            else
+              printf 'Did not move the `develop` tag: a newer commit is the head of `develop` and its own run moves the tag\n'
+            fi
           } >> "$GITHUB_STEP_SUMMARY"
