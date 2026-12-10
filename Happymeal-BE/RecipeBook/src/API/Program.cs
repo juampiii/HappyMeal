@@ -1,10 +1,18 @@
 using Happymeal.API.Configuration;
 using Happymeal.Application.Configuration;
+using Happymeal.Common.Health;
 using Happymeal.Infrastructure.Configuration;
 using Happymeal.Infrastructure.Database;
 using Happymeal.Infrastructure.Household;
 using Happymeal.Infrastructure.IntegrationEvents;
 using Microsoft.EntityFrameworkCore;
+
+// The image's health check: asks the running service for /health and exits, without building the host.
+if (HealthProbe.IsRequested(args))
+{
+    Environment.ExitCode = await HealthProbe.RunAsync();
+    return;
+}
 
 var builder = WebApplication.CreateBuilder(args);
 
