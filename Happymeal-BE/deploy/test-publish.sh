@@ -31,26 +31,24 @@ for scenario in missing partial existing; do
   : > /publish-calls
   bash /source/publish-images.sh "$sha" >/test-output
   count=$(grep -c '^buildx build ' /publish-calls || true)
+  # Searched in a variable: a pipe into grep -q could kill the first grep with SIGPIPE under pipefail.
+  builds=$(grep '^buildx build ' /publish-calls || true)
   case "$scenario" in
     missing)
       [[ $count == 6 ]]
-      grep '^buildx build ' /publish-calls | grep -q 'happymeal-web:.* [^ ]*/Happymeal-FE$'
-      grep '^buildx build ' /publish-calls |
-        grep -q "ghcr.io/juampiii/happymeal-recognizer:sha-$sha --push [^ ]*/Happymeal-Recognizer$"
+      grep -q 'happymeal-web:.* [^ ]*/Happymeal-FE$' <<< "$builds"
+      grep -q "ghcr.io/juampiii/happymeal-recognizer:sha-$sha --push [^ ]*/Happymeal-Recognizer$" <<< "$builds"
       refute grep -q -- '--target .*happymeal-recognizer:' /publish-calls
-      [[ $(grep '^buildx build ' /publish-calls | grep -c ' [^ ]*/Happymeal-BE$') == 4 ]]
+      [[ $(grep -c ' [^ ]*/Happymeal-BE$' <<< "$builds") == 4 ]]
       # The menu service images are two stages of its own Dockerfile.
-      grep '^buildx build ' /publish-calls |
-        grep -q -- "--file [^ ]*/MenuPlanning/Dockerfile --target final .*--tag ghcr.io/juampiii/happymeal-menuplanning:sha-$sha --push [^ ]*/Happymeal-BE$"
-      grep '^buildx build ' /publish-calls |
-        grep -q -- "--file [^ ]*/MenuPlanning/Dockerfile --target migrate .*--tag ghcr.io/juampiii/happymeal-menuplanning-migrate:sha-$sha --push [^ ]*/Happymeal-BE$"
-      grep '^buildx build ' /publish-calls |
-        grep -q -- "--file [^ ]*/RecipeBook/Dockerfile --target migrate .*--tag ghcr.io/juampiii/happymeal-migrate:sha-$sha " ;;
+      grep -q -- "--file [^ ]*/MenuPlanning/Dockerfile --target final .*--tag ghcr.io/juampiii/happymeal-menuplanning:sha-$sha --push [^ ]*/Happymeal-BE$" <<< "$builds"
+      grep -q -- "--file [^ ]*/MenuPlanning/Dockerfile --target migrate .*--tag ghcr.io/juampiii/happymeal-menuplanning-migrate:sha-$sha --push [^ ]*/Happymeal-BE$" <<< "$builds"
+      grep -q -- "--file [^ ]*/RecipeBook/Dockerfile --target migrate .*--tag ghcr.io/juampiii/happymeal-migrate:sha-$sha " <<< "$builds" ;;
     partial)
       [[ $count == 5 ]]
-      grep '^buildx build ' /publish-calls | grep -q 'happymeal-recognizer:.* [^ ]*/Happymeal-Recognizer$'
-      grep '^buildx build ' /publish-calls | grep -q 'happymeal-migrate:.* [^ ]*/Happymeal-BE$'
-      grep '^buildx build ' /publish-calls | grep -q 'happymeal-web:.* [^ ]*/Happymeal-FE$' ;;
+      grep -q 'happymeal-recognizer:.* [^ ]*/Happymeal-Recognizer$' <<< "$builds"
+      grep -q 'happymeal-migrate:.* [^ ]*/Happymeal-BE$' <<< "$builds"
+      grep -q 'happymeal-web:.* [^ ]*/Happymeal-FE$' <<< "$builds" ;;
     existing) [[ $count == 0 ]] ;;
   esac
 done

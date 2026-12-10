@@ -190,7 +190,7 @@ fi
 grep -qx 'OnCalendar=\*:0/5' $units/happymeal-deploy.timer
 grep -qx 'WantedBy=timers.target' $units/happymeal-deploy.timer
 # systemd reads the schedule as every 5 minutes of every hour.
-systemd-analyze calendar '*:0/5' | grep -q 'Normalized form: \*-\*-\* \*:00/5:00'
+grep -q 'Normalized form: \*-\*-\* \*:00/5:00' <<< "$(systemd-analyze calendar '*:0/5')"
 echo 'PASS: systemd accepts the units: oneshot root service, bounded, every 5 minutes'
 
 # ---- A repeated installation keeps the existing settings ----

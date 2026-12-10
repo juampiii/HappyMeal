@@ -685,8 +685,8 @@ refute grep -q -E '^docker compose .* start ' /test/calls
 [[ $(copies) =~ ^[0-9]{8}T[0-9]{15}-$commit_a$ ]]
 copy=$backups/$(copies)
 [[ $(stat -c '%U %a' "$copy") == 'root 700' ]]
-pg_restore --list "$copy/happymeal.dump" | grep -q 'TABLE public recipes'
-pg_restore --list "$copy/menuplanning.dump" | grep -q 'TABLE public menus'
+grep -q 'TABLE public recipes' <<< "$(pg_restore --list "$copy/happymeal.dump")"
+grep -q 'TABLE public menus' <<< "$(pg_restore --list "$copy/menuplanning.dump")"
 grep -q "^Copy before deploying: $copy$" /test/output
 grep -q '^\$ compose up -d --wait' "$state/deployment.log"
 echo 'PASS: a new commit is checked, the writers stopped, both databases copied, deployed with up --wait and recorded'
@@ -1139,14 +1139,14 @@ github_body /deployments | jq -e --arg ref "$commit_a" '.ref == $ref and .enviro
   and .required_contexts == [] and (.description | length > 0 and length <= 140)' > /dev/null
 status_body success | jq -e '.description | length > 0 and length <= 140' > /dev/null
 [[ $(ping_message) == "Deployed $commit_a" ]]
-grep -c '^curl -q --config - ' /test/curl-args | grep -qx 4
+[[ $(grep -c '^curl -q --config - ' /test/curl-args) == 4 ]]
 echo 'PASS: a deployment creates a GitHub deployment on testing, in progress, then success, and pings success'
 
 for scenario in bws-fail project-pull-fail postgres-stopped; do
   reset_case "$scenario"
   run_deployer 1
   [[ $(reports) == ping/fail ]]
-  ping_message | grep -q '^Failed before stopping anything: '
+  grep -q '^Failed before stopping anything: ' <<< "$(ping_message)"
 done
 reset_case success
 rm /etc/happymeal/bws-token
@@ -1166,7 +1166,7 @@ run_deployer 1
 status_body failure | jq -e '.description | startswith("docker compose up did not finish") and length <= 140' > /dev/null
 refute grep -q unhealthy /test/requests
 [[ $(cat "$state/failed") == "$commit_a $(fingerprint)" ]]
-ping_message | grep -q '^Failed after stopping the services: docker compose up did not finish'
+grep -q '^Failed after stopping the services: docker compose up did not finish' <<< "$(ping_message)"
 reset_case up-term
 run_deployer 143
 [[ $(reports) == "$deployment_reports"$'\nstatus failure\nping/fail' ]]
@@ -1187,7 +1187,7 @@ for github in down final-fails; do
     [[ $(reports) == "$deployment_reports"$'\nstatus success\nping/fail' ]]
     grep -q "^Could not set the GitHub deployment of $commit_a to success" /test/output
   fi
-  ping_message | grep -q "^GitHub could not be updated. Deployed $commit_a"
+  grep -q "^GitHub could not be updated. Deployed $commit_a" <<< "$(ping_message)"
 done
 reset_case success
 sed -i '/^GITHUB_DEPLOYMENTS_TOKEN=/d' /test/bitwarden.env
