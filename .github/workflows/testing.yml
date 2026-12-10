@@ -101,12 +101,13 @@ jobs:
             --mount "type=bind,source=$PWD/Happymeal-BE/deploy,target=/source,readonly" \
             postgres:18-alpine -c \
             'apk add --no-cache bash util-linux coreutils findutils jq >/dev/null && bash /source/test-deploy.sh && bash /source/test-publish.sh'
-      - name: Debian installer and restricted SSH
+      - name: Deployer installer and systemd units
         run: |
+          bash -n Happymeal-BE/deploy/test-install.sh
           docker run --rm --entrypoint bash -e HAPPYMEAL_DEPLOY_TEST=1 \
             --mount "type=bind,source=$PWD/Happymeal-BE/deploy,target=/source,readonly" \
             debian:trixie-slim -c \
-            'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server sudo curl >/dev/null && bash /source/test-install.sh'
+            'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd strace >/dev/null && bash /source/test-install.sh'
       - name: Scheduled database backups
         run: |
           bash -n Happymeal-BE/deploy/backup/happymeal-backup
