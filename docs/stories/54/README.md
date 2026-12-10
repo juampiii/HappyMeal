@@ -81,6 +81,8 @@ to the scheduled backups of story #49, to Duck DNS or to the HTTPS setup of the 
 | The deployer rejects a Compose file with host-path or Docker-socket mounts, `privileged`, `network_mode: host`, `pid: host`, `cap_add` or `devices` | The current file needs none of them; anything merged still runs only inside containers | An allow list of host paths: more to maintain for nothing that is used today |
 | Secrets come from Bitwarden Secrets Manager through a read-only machine account; its token is the only secret stored on the server | Adding a secret means adding it to Bitwarden and merging | Bitwarden Password Manager (`bw`): unattended unlock needs the master password. Keeping `runtime.env`: keeps a manual step |
 | Each deployment writes the secrets to a root-only file under `/run` and deletes it at the end | Nothing persistent on disk besides the token | Passing them through `bws run`: also valid, but the agreed approach keeps one explicit, testable file |
+| The server pulls from GHCR authenticated, with a classic token of the owner limited to `read:packages`, valid one year and stored in Bitwarden; the login lives in a temporary Docker configuration under `/run`, deleted after each run | A new image works even while its package is still private, so publishing a service needs no visit to the package settings. Fine-grained tokens do not cover GHCR | Keeping every package public: each new package is born private and must be changed by hand, as happened with `happymeal-web` |
+| The deployer keeps a fingerprint (SHA-256) of the downloaded secrets and deploys again when it changes, even if the commit is the same. A failure is marked for the pair commit and fingerprint, so changing a secret again retries | Rotating a value in Bitwarden reaches the containers within minutes without a merge | Deploying only when the commit changes: a rotated secret would wait for the next merge |
 | Results go to a GitHub deployment status on `testing` and to a healthchecks.io check | GitHub shows what is deployed and `verify-release` can follow it; healthchecks.io also notices a server that stops checking | Only one of them: either nothing visible in GitHub, or no alert when the timer dies |
 | The GitHub status uses a fine-grained token of the owner, limited to this repository with *Deployments* read and write, valid one year, stored in Bitwarden. Failing to report to GitHub does not fail the deployment; healthchecks.io reports it | Smallest permission that can publish the status | A GitHub App: more setup for one repository |
 | One healthchecks.io check for deployments, period 5 minutes, grace 30 minutes; its URL lives in a local configuration file | It must work even when Bitwarden does not answer. The backup checks of #49 do not change | Keeping the URL in Bitwarden: a Bitwarden outage could not be reported |
@@ -103,7 +105,7 @@ to the scheduled backups of story #49, to Duck DNS or to the HTTPS setup of the 
 | --- | --- | --- |
 | 1 · Make the deployment Compose start with `up --wait` and delete `docker-compose.prod.yml` | Migrations and database creation as one-shot services, health checks on every service | `docker compose up --wait` brings the whole application up healthy from an empty project in CI |
 | 2 · Move a `develop` tag in GHCR after publishing and drop the SSH deploy job | Tag step at the end of `publish`, `deploy` job removed | After a merge, every image has `develop` pointing to the merged commit; no job connects to the server |
-| 3 · Write the pull deployer for the homelab server | Root-installed script, systemd timer, installer and tests in CI | In CI, the deployer deploys a new tag, ignores an unchanged one, rejects unsafe Compose files and applies the failure policy |
+| 3 · Write the pull deployer for the homelab server | Root-installed script, systemd timer, installer and tests in CI | In CI, the deployer deploys a new tag or changed secrets, ignores an unchanged state, pulls with the GHCR login, rejects unsafe Compose files and applies the failure policy |
 | 4 · Report each deployment to GitHub and healthchecks.io | Deployment status on `testing`, healthchecks.io pings, `verify-release` configuration | A test deployment produces a success or failure status in GitHub and the matching ping |
 | 5 · Remove the SSH pieces from the repository and rewrite the deployment guide | Delete dispatch, sudoers and SSH tests; short guide with installation, operations and recovery | The repository holds only the new deployer, and the guide explains it without the SSH history |
 | 6 · Prepare Bitwarden, GitHub and healthchecks.io and install the deployer on the server | Owner creates the accounts, secrets and token; installation from the story branch | The deployer runs on the server every 5 minutes and reports "nothing to deploy" before the merge |
@@ -199,20 +201,24 @@ is new, safely and without anyone logging in.
 **What we will do**
 
 - Rewrite `Happymeal-BE/deploy/happymeal-deploy`, installed by root, with these phases:
-  1. Take the existing lock and read the commit behind `happymeal-api:develop`. If it is the
-     deployed commit, or marked as failed, stop there.
+  1. Take the existing lock, download the secrets with `bws` into a root-only file under `/run`,
+     log in to GHCR with the `read:packages` token in a temporary Docker configuration, and read
+     the commit behind `happymeal-api:develop`. Compute the fingerprint of the secrets. If the
+     commit and the fingerprint are the deployed ones, or that pair is marked as failed, stop
+     there.
   2. Before stopping anything: fetch that commit of the public repository into a root-only
-     checkout, check its Compose file against the rejected settings, download the secrets with
-     `bws` into a root-only file under `/run`, run `docker compose config` and pull the images.
-     Any failure here changes nothing and is retried at the next check.
+     checkout, check its Compose file against the rejected settings, run
+     `docker compose config` and pull the images. Any failure here, or in phase 1, changes
+     nothing and is retried at the next check.
   3. Stop the API and the menu service, dump `happymeal` and `menuplanning` and check the dumps,
      keeping the last three pre-migration copies as today.
   4. Run `docker compose up -d --wait --remove-orphans` with the commit's Compose file and record
-     the commit as deployed.
-  5. On a failure in phases 3 or 4, mark the commit as failed and move its copy out of the
+     the commit and the fingerprint as deployed.
+  5. On a failure in phases 3 or 4, mark the pair as failed and move its copy out of the
      rotation.
-  6. Always delete the secrets file.
-- Add `happymeal-deploy retry` to clear the failed mark of the current commit and deploy at once,
+  6. Always delete the secrets file and the temporary Docker configuration.
+- Keep only the fingerprint in the state directory, never the values.
+- Add `happymeal-deploy retry` to clear the failed mark of the current pair and deploy at once,
   and `happymeal-deploy status` to show the deployed and failed commits.
 - Add `happymeal-deploy.service` and `happymeal-deploy.timer`, every 5 minutes, and a much smaller
   `install.sh` that installs the script, the units, `/etc/happymeal/deploy.conf` (Bitwarden
@@ -238,7 +244,10 @@ The CI tests show that:
 - a failed migration or unhealthy service marks the commit as failed, keeps its copy outside the
   rotation, is not retried by the next check, and a newer commit is still deployed;
 - `retry` deploys a failed commit again;
-- the secrets file never remains after a run.
+- a changed secret with the same commit is deployed, and an unchanged one is not;
+- after a failure, changing a secret again retries the same commit;
+- images are pulled with the GHCR login, and a wrong token is a failure before stopping anything;
+- neither the secrets file nor the Docker login remains after a run.
 
 **Result this step leaves**
 
@@ -285,9 +294,12 @@ Leave only what the new model needs, and a guide that can be read in minutes.
 - Delete `happymeal-ssh-dispatch`, `happymeal-deploy.sudoers`, `test-install.sh` and their CI
   steps, and the SSH checks of the installer tests.
 - Rewrite `Happymeal-BE/deploy/README.md`: what runs where, installation, the Bitwarden secrets
-  and their names, adding a service or a secret, reading the status, retrying, restoring a
+  and their names, adding a service or a secret, rotating a secret (it is applied within minutes),
+  renewing the two GitHub tokens before they expire, reading the status, retrying, restoring a
   pre-migration copy, and the recovery steps that remain manual (for example rotating
-  `POSTGRES_PASSWORD`). Dated history of earlier stories stays in their story documents.
+  `POSTGRES_PASSWORD`, which needs an `ALTER ROLE` before the new value is set in Bitwarden,
+  because the automatic redeployment would otherwise start the API with a password the database
+  does not know). Dated history of earlier stories stays in their story documents.
 - Update the documents that describe the old flow (`messaging.md`, `backups.md`, the architecture
   skill reference, `docs/learning`) only where they would become wrong.
 
@@ -315,7 +327,8 @@ The owner, with exact instructions from the guide:
 - In Bitwarden, creates (or reuses) the free organization with Secrets Manager, the project
   `happymeal-homelab` with every variable that `runtime.env` holds today, and a read-only machine
   account for it. No value is copied into the chat or the repository.
-- In GitHub, creates the fine-grained token and stores it in that project.
+- In GitHub, creates the fine-grained token for deployments and the classic `read:packages`
+  token for GHCR, and stores both in that project.
 - In healthchecks.io, creates the deployment check (5 minutes, 30 minutes of grace).
 - On the server, from the home network: installs `bws`, runs `install.sh` from the story branch,
   writes the machine account token, and enables the timer.
