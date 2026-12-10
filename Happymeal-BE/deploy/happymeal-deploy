@@ -11,18 +11,15 @@ unset "${!BWS_@}"
 umask 077
 
 usage() {
-  echo 'Usage (as root): happymeal-deploy' >&2
+  echo 'Usage (as root): happymeal-deploy [retry | status]' >&2
+  echo '  without argument: deploys the develop commit if it or the secrets changed' >&2
+  echo '  retry: clears the failed mark of the current commit and secrets and deploys them' >&2
+  echo '  status: shows the deployed and failed commits and the copies kept' >&2
   exit 2
 }
-[[ $EUID == 0 ]] || usage
-if (( $# > 0 )); then
-  case $1 in
-    # Reserved. retry: clear the failed mark of the current pair and deploy it. status: show the
-    # deployed and failed pairs.
-    retry | status) echo "happymeal-deploy $1 is not available yet" >&2; exit 2 ;;
-    *) usage ;;
-  esac
-fi
+[[ $EUID == 0 && $# -le 1 ]] || usage
+action=${1:-check}
+[[ $# == 0 || $action == retry || $action == status ]] || usage
 
 config_file=/etc/happymeal/deploy.conf
 token_file=/etc/happymeal/bws-token
@@ -41,12 +38,31 @@ secrets_file=$runtime/secrets.env
 docker_config=$runtime/docker
 run_home=$runtime/home
 rendered=$runtime/compose.json
+# Pre-migration copies: one folder per deployment, TIMESTAMP-COMMIT, with one dump per database. The
+# last three stay here; the copy of a failed deployment goes to failed/, which nothing deletes. The
+# scheduled backups (deploy/backup) live in scheduled/, which this script never touches.
+backups=/var/backups/happymeal
+failed_backups=$backups/failed
+kept_copies=3
+databases=(happymeal menuplanning)
+# The services that write to the databases; the outbox worker runs inside api.
+writers=(api menuplanning)
+# Compose diagnostics of the last deployment, redacted: root-only, never in the journal.
+deployment_log=$state/deployment.log
 
-# The single place where the result of a run is known. It is set right before exiting:
-# nothing (nothing to deploy) or prepared; empty means failed, with the reason in $reason.
+# The result of the run is set right before a normal exit: status, nothing (nothing to deploy) or
+# deployed; empty means failed, with the reason in $reason. finish() turns it into $outcome, the one
+# place where the result of a run is known.
 result=''
+outcome=''
 reason=''
 skip=''
+# Set right before the services are stopped: from then on a failure marks the pair as failed.
+stopping=''
+# Set right before up: from then on the previous services are not started again (no rollback).
+starting=''
+was_running=()
+copy_name=''
 owns_runtime=''
 project_id=''
 healthchecks_url=''
@@ -72,23 +88,59 @@ remove_run_files() {
   find "$runtime" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
 }
 
+# Failure policy after the services were stopped: the pair is marked as failed, so the next check does
+# not retry it, and the copy of the run leaves the rotation. Before up, the services that were stopped
+# are started again with their previous containers: no database has changed yet. From up on there is
+# no rollback, as migrations only go forward. Called by finish, with the files of the run still there.
+apply_failure_policy() {
+  printf '%s %s\n' "$commit" "$fingerprint" > "$state/failed.tmp" && mv -- "$state/failed.tmp" "$state/failed" ||
+    echo "Could not mark $commit as failed in $state/failed" >&2
+  if [[ -n $copy_name ]]; then
+    install -d -o root -g root -m 700 "$failed_backups" &&
+    if [[ -d $backups/$copy_name ]]; then
+      mv -- "$backups/$copy_name" "$failed_backups/$copy_name" &&
+        echo "The copy taken before this deployment is kept in $failed_backups/$copy_name" >&2
+    elif [[ -d $backups/.pending-$copy_name ]]; then
+      mv -- "$backups/.pending-$copy_name" "$failed_backups/$copy_name.incomplete" &&
+        echo "The incomplete copy is kept in $failed_backups/$copy_name.incomplete" >&2
+    fi || echo "Could not move the copy of this deployment to $failed_backups" >&2
+  fi
+  if [[ -z $starting && ${#was_running[@]} -gt 0 ]]; then
+    if logged compose start "${was_running[@]}" >/dev/null; then
+      echo "Started the previous ${was_running[*]} again" >&2
+    else
+      echo "Could not start the previous ${was_running[*]} again; root can read $deployment_log" >&2
+    fi
+  fi
+}
+
 # Runs on every exit, signals included. A second signal must not cut the cleanup short.
 finish() {
   local code=$?
   trap '' HUP INT TERM
   set +e
-  remove_run_files || echo "Could not delete the files of this run in $runtime" >&2
-  exec 9>&-
   case $result in
-    nothing) echo "Nothing to deploy: $skip" ;;
-    prepared) ;;
+    status) outcome=status ;;
+    nothing) outcome=nothing; echo "Nothing to deploy: $skip" ;;
+    deployed) outcome=deployed; echo "Deployed $commit" ;;
     *)
-      echo "Deployment check failed: ${reason:-unexpected error (exit $code)}." \
-        'Nothing was changed; the next check retries' >&2
       (( code != 0 )) || code=1
+      if [[ -n $stopping ]]; then
+        outcome=failed-after-stopping
+        apply_failure_policy
+        echo "Deployment of $commit failed: ${reason:-unexpected error (exit $code)}. It is marked as failed" \
+          'and not retried until a secret changes, a newer commit arrives or root runs happymeal-deploy retry' >&2
+      else
+        outcome=failed-before-stopping
+        echo "Deployment check failed: ${reason:-unexpected error (exit $code)}." \
+          'Nothing was changed; the next check retries' >&2
+      fi
       ;;
   esac
-  # Reporting the run (GitHub deployment status, healthchecks.io), once per run, goes here.
+  remove_run_files || echo "Could not delete the files of this run in $runtime" >&2
+  exec 9>&-
+  # Reporting the run (GitHub deployment status, healthchecks.io) from $outcome, once per run, goes
+  # here; status reports nothing.
   exit "$code"
 }
 trap finish EXIT
@@ -96,16 +148,33 @@ trap 'exit 129' HUP
 trap 'exit 130' INT
 trap 'exit 143' TERM
 
+# Prints its argument with every secret value replaced, longest first, so that a secret that is part
+# of another one cannot leave the rest of the longer one visible. Values shorter than 4 characters are
+# left alone: they would mangle every message. The values reach sort through a pipe, never as arguments.
+redact() {
+  local text=$1 value
+  while IFS= read -r value; do
+    (( ${#value} < 4 )) || text=${text//"$value"/***}
+  done < <(printf '%s\n' "${secret_values[@]}" | awk '{ print length($0) "\t" $0 }' | sort -rn | cut -f2-)
+  printf '%s' "$text"
+}
+
 # redacted COMMAND...: runs the command with every secret value in its error messages replaced; the
-# messages stay in memory. Standard output is kept. Values shorter than 4 characters are left alone:
-# they would mangle every message.
+# messages stay in memory. Standard output is kept.
 redacted() {
-  local status=0 output value
+  local status=0 output
   { output=$("$@" 2>&1 1>&3 3>&-) || status=$?; } 3>&1
-  for value in "${secret_values[@]}"; do
-    (( ${#value} < 4 )) || output=${output//"$value"/***}
-  done
-  [[ -z $output ]] || printf '%s\n' "$output" >&2
+  [[ -z $output ]] || printf '%s\n' "$(redact "$output")" >&2
+  return "$status"
+}
+
+# logged COMMAND...: as redacted, but the messages go to the private log of the deployment.
+logged() {
+  local status=0 output
+  printf '$ %s\n' "$*" >> "$deployment_log"
+  { output=$("$@" 2>&1 1>&3 3>&-) || status=$?; } 3>&1
+  [[ -z $output ]] || printf '%s\n' "$(redact "$output")" >> "$deployment_log"
+  printf '(exit %s)\n' "$status" >> "$deployment_log"
   return "$status"
 }
 
@@ -237,6 +306,15 @@ check_state() {
   local pair="$commit $fingerprint" deployed failed
   deployed=$(recorded_pair deployed) || fail "invalid state file $state/deployed"
   failed=$(recorded_pair failed) || fail "invalid state file $state/failed"
+  if [[ $action == retry ]]; then
+    if [[ $pair == "$failed" ]]; then
+      rm -f -- "$state/failed" || fail "cannot clear $state/failed"
+      failed=''
+      echo "Cleared the failed mark of $commit with the current secrets"
+    else
+      echo "$commit with the current secrets is not marked as failed"
+    fi
+  fi
   if [[ $pair == "$deployed" ]]; then
     skip="$commit is deployed with the current secrets"
   elif [[ $pair == "$failed" ]]; then
@@ -375,7 +453,111 @@ pull_images() {
   redacted compose pull --quiet || fail "cannot pull the images of $commit"
 }
 
+# Phase 3, still read-only · which databases to copy. A database that exists is always copied. On a
+# fresh server there is no PostgreSQL and no data volume yet: there is nothing to copy and up creates
+# them. A PostgreSQL that is not running while one of its data volumes exists is a failure before
+# stopping: copying is impossible and starting it is a decision for root. A database that does not
+# exist yet (menuplanning before its first deployment) is not copied; up creates it.
+existing_databases=()
+find_databases() {
+  local container volume volumes listed database
+  container=$(logged compose ps --status running --quiet postgres) || fail 'cannot list the containers'
+  if [[ -z $container ]]; then
+    volumes=$(jq -r '.services.postgres.volumes // [] | .[] | select(.type == "volume") | .source' "$rendered" |
+      while IFS= read -r volume; do jq -r --arg v "$volume" '.volumes[$v].name // empty' "$rendered"; done) ||
+      fail 'cannot read the data volumes of postgres'
+    while IFS= read -r volume; do
+      [[ -z $volume ]] || ! timeout 60 docker volume inspect "$volume" >/dev/null 2>&1 ||
+        fail "PostgreSQL is not running but its data volume $volume exists; start it before deploying"
+    done <<< "$volumes"
+    echo 'No PostgreSQL and no data volume yet: there is nothing to copy'
+    return 0
+  fi
+  listed=$(logged compose exec -T postgres psql -U happymeal -d postgres -tA -c \
+    "SELECT datname FROM pg_database WHERE datname IN ('happymeal', 'menuplanning')" < /dev/null) ||
+    fail "cannot list the databases; root can read $deployment_log"
+  for database in "${databases[@]}"; do
+    if grep -qx -- "$database" <<< "$listed"; then
+      existing_databases+=("$database")
+    else
+      echo "Database $database does not exist yet: it is not copied"
+    fi
+  done
+}
+
+# Phase 3 · stop the writers that are running, then copy every existing database.
+stop_writers() {
+  local running
+  running=$(logged compose ps --status running --services "${writers[@]}") || fail 'cannot list the services'
+  [[ -z $running ]] || mapfile -t was_running <<< "$running"
+  stopping=1
+  logged compose stop -t 60 "${writers[@]}" >/dev/null ||
+    fail "cannot stop ${writers[*]}; root can read $deployment_log"
+}
+
+back_up() {
+  local database pending dump
+  (( ${#existing_databases[@]} > 0 )) || return 0
+  copy_name=$(date -u +%Y%m%dT%H%M%S%N)-$commit
+  pending=$backups/.pending-$copy_name
+  install -d -o root -g root -m 700 "$backups" "$pending" || fail "cannot create $pending"
+  for database in "${existing_databases[@]}"; do
+    dump=$pending/$database.dump
+    logged compose exec -T postgres pg_dump -U happymeal -d "$database" -Fc < /dev/null > "$dump" ||
+      fail "the copy of $database failed; root can read $deployment_log"
+    [[ -s $dump ]] || fail "the copy of $database is empty"
+    logged compose exec -T postgres pg_restore --list < "$dump" > /dev/null ||
+      fail "the copy of $database cannot be read back; root can read $deployment_log"
+  done
+  mv -- "$pending" "$backups/$copy_name" || fail "cannot move the copy to $backups/$copy_name"
+  echo "Copy before deploying: $backups/$copy_name"
+}
+
+# Phase 4 · every service healthy, with the checked Compose file of the commit.
+start_services() {
+  starting=1
+  logged compose up -d --wait --wait-timeout 600 --remove-orphans --pull never >/dev/null ||
+    fail "docker compose up did not finish with every service healthy; root can read $deployment_log"
+  printf '%s %s\n' "$commit" "$fingerprint" > "$state/deployed.tmp" &&
+    mv -- "$state/deployed.tmp" "$state/deployed" || fail "cannot record $commit in $state/deployed"
+}
+
+# Prints the copies in the rotation, newest first. Only names generated here count.
+list_copies() {
+  find "$backups" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null |
+    grep -E '^[0-9]{8}T[0-9]{15}-[0-9a-f]{40}$' | sort -r || true
+}
+
+# Only after a successful deployment, so that failed runs never rotate a good copy away.
+rotate_copies() {
+  local copy
+  list_copies | tail -n +$((kept_copies + 1)) | while IFS= read -r copy; do
+    rm -rf -- "${backups:?}/$copy" && echo "Removed the old copy $backups/$copy"
+  done || echo "Could not remove the old copies in $backups" >&2
+}
+
+# Needs neither Bitwarden nor the registry, and never prints a value.
+show_status() {
+  local name pair
+  for name in deployed failed; do
+    pair=$(recorded_pair "$name") || pair='invalid state file'
+    if [[ $pair =~ ^([0-9a-f]{40})\ ([0-9a-f]{12}) ]]; then
+      pair="${BASH_REMATCH[1]} (secrets ${BASH_REMATCH[2]})"
+    fi
+    printf '%-9s %s\n' "${name^}:" "${pair:-none}"
+  done
+  echo "Copies kept in $backups:"
+  list_copies | sed 's/^/  /'
+  echo "Copies of failed deployments in $failed_backups:"
+  find "$failed_backups" -mindepth 1 -maxdepth 1 -printf '  %f\n' 2>/dev/null | sort -r || true
+  result=status
+}
+
 main() {
+  if [[ $action == status ]]; then
+    show_status
+    exit 0
+  fi
   read_configuration
   take_lock
   prepare_run_files
@@ -387,17 +569,20 @@ main() {
     result=nothing
     exit 0
   fi
-  echo "Preparing $commit"
+  echo "Deploying $commit"
   fetch_commit
   check_compose
   pull_images
 
   # ---- Deployment ----
-  # Stopping the API and the menu service, the dumps, up --wait, recording the pair as deployed and the
-  # failure policy go here. Until then nothing running is touched and the pair is not recorded.
-  echo "Prepared $commit: Compose file checked and images pulled. Deploying is not implemented yet;" \
-    'nothing was changed'
-  result=prepared
+  printf 'Deployment of %s, %s\n' "$commit" "$(date -u +%FT%TZ)" > "$deployment_log" ||
+    fail "cannot write $deployment_log"
+  find_databases
+  stop_writers
+  back_up
+  start_services
+  result=deployed
+  rotate_copies
   exit 0
 }
 

@@ -8,6 +8,23 @@ state=/var/lib/happymeal-deploy/state
 checkout=/var/lib/happymeal-deploy/checkout
 install -d /etc/happymeal /usr/local/bin /usr/local/sbin /test
 install -m 755 /source/happymeal-deploy "$deployer"
+backups=/var/backups/happymeal
+
+# A real PostgreSQL answers what the deployer runs inside the postgres container: listing, copying and
+# reading back the databases. Superuser happymeal, as on the server.
+install -d -o postgres -g postgres /tmp/pgdata /tmp/pgsock
+su postgres -s /bin/sh -c "initdb -D /tmp/pgdata -U happymeal --auth=trust >/dev/null \
+  && pg_ctl -D /tmp/pgdata -w -l /tmp/pg.log -o \"-c listen_addresses='' -k /tmp/pgsock\" start >/dev/null"
+pg() { psql -h /tmp/pgsock -U happymeal -v ON_ERROR_STOP=1 -tAq "$@"; }
+pg -d postgres -c 'CREATE DATABASE happymeal'
+pg -d happymeal -c "CREATE TABLE recipes (name text); INSERT INTO recipes VALUES ('soup')"
+ensure_menu_database() {
+  [[ -n $(pg -d postgres -c "SELECT 1 FROM pg_database WHERE datname = 'menuplanning'") ]] || {
+    pg -d postgres -c 'CREATE DATABASE menuplanning'
+    pg -d menuplanning -c "CREATE TABLE menus (week text); INSERT INTO menus VALUES ('2026-W50')"
+  }
+}
+ensure_menu_database
 
 project=0f3c2a8e-1b2c-4d5e-8f90-a1b2c3d4e5f6
 printf '%s\n' "$project" > /test/project
@@ -440,13 +457,49 @@ case "$*" in
         if [[ $scenario == config-fail ]]; then
           # Compose quotes values in some of its messages.
           echo "invalid interpolation format for $(grep '^POSTGRES_PASSWORD=' "$secrets")" >&2; exit 15
+        elif [[ $scenario == config-fail-long ]]; then
+          echo "invalid interpolation format for $(grep '^JWT_PRIVATE_KEY=' "$secrets")" >&2; exit 15
         fi
         sed "s/@TAG@/$HAPPYMEAL_TAG/" /test/fixture.json | jq "$(cat /test/mutation)" ;;
       'pull --quiet')
         logged_in || violation 'the project is pulled without the registry login'
         [[ $scenario != project-pull-fail ]] || { echo 'manifest unknown' >&2; exit 18; } ;;
+      'ps --status running --quiet postgres')
+        [[ $scenario == fresh || $scenario == postgres-stopped ]] || echo postgres-container ;;
+      'ps --status running --services api menuplanning')
+        [[ $scenario == fresh ]] || printf 'api\nmenuplanning\n' ;;
+      'stop -t 60 api menuplanning')
+        [[ $scenario != stop-fail ]] || { echo 'cannot stop container: permission denied' >&2; exit 1; }
+        : > /test/stopped ;;
+      'start api menuplanning') rm -f /test/stopped ;;
+      # The commands inside the postgres container run against the real temporary PostgreSQL.
+      'exec -T postgres psql '* | 'exec -T postgres pg_dump '* | 'exec -T postgres pg_restore '*)
+        while [[ $1 != exec ]]; do shift; done
+        shift 3
+        program=$1
+        shift
+        [[ $program != pg_dump || -e /test/stopped ]] || violation 'a database is copied while the writers run'
+        if [[ $program == pg_dump && $scenario == dump-fail && $* == *menuplanning* ]]; then
+          echo 'pg_dump: error: connection to server failed' >&2; exit 1
+        fi
+        if [[ $program == pg_restore ]]; then exec pg_restore "$@"; fi
+        exec "$program" -h /tmp/pgsock "$@" ;;
+      'up -d --wait --wait-timeout 600 --remove-orphans --pull never')
+        [[ -e /test/stopped ]] || violation 'up runs while the previous writers run'
+        if [[ $scenario != fresh ]]; then
+          copy=$(find /var/backups/happymeal -maxdepth 1 -name "*-$(cat /test/label)" | sort | tail -n 1)
+          [[ -s $copy/happymeal.dump ]] || violation 'up runs without a copy of happymeal'
+        fi
+        if [[ $scenario == up-fail ]]; then
+          # Compose diagnostics may quote values: they belong in the private log, redacted.
+          echo "container happymeal-api-1 is unhealthy: $(grep '^POSTGRES_PASSWORD=' "$secrets")" >&2; exit 1
+        fi
+        rm -f /test/stopped ;;
       *) violation "unexpected call: $*"; exit 1 ;;
     esac ;;
+  'volume inspect happymeal_happymeal-postgres-data')
+    [[ $scenario != fresh ]] || { echo 'no such volume' >&2; exit 1; }
+    echo '[{"Name": "happymeal_happymeal-postgres-data"}]' ;;
   *) violation "unexpected call: $*"; exit 1 ;;
 esac
 STUB
@@ -470,8 +523,9 @@ reset_case() {
   sed -n 's/^GHCR_READ_TOKEN="\(.*\)"$/\1/p' /test/base.env > /test/registry-token
   printf '%s\n' "$commit_a" > /test/label
   echo . > /test/mutation
-  rm -rf "$state" "$checkout" /test/compose-file
+  rm -rf "$state" "$checkout" /test/compose-file /test/stopped "$backups"
   write_settings
+  ensure_menu_database
 }
 record() { install -d -m 700 "$state"; printf '%s %s\n' "$2" "$3" > "$state/$1"; }
 refute() {
@@ -495,27 +549,55 @@ run_deployer() {
       echo "Secret value leaked ($(cat /test/scenario))" >&2; exit 1
     fi
   done < <(sed 's/^[^=]*="\(.*\)"$/\1/' /test/bitwarden.env; cat /test/access-token; echo ping-secret-value-11)
-  # Preparing never records anything: the state holds only the lock.
-  [[ ! -d $state || $(ls -A "$state") == lock || -z $(ls -A "$state") ]] || [[ -n ${keep_state:-} ]]
+  # The state holds only the lock, the two pairs and the private log, which is root-only.
+  if [[ -d $state ]]; then
+    refute grep -q -v -x -E 'lock|deployed|failed|deployment\.log' < <(ls -A "$state")
+    [[ ! -e $state/deployment.log || $(stat -c '%U %a' "$state/deployment.log") == 'root 600' ]]
+  fi
+  # A failure before stopping changes nothing and marks nothing: the next check retries.
+  if grep -q '^Deployment check failed' /test/output; then
+    refute grep -q -E '^docker compose .* (stop|up|start) ' /test/calls
+    [[ ! -e $state/failed || -n ${keep_state:-} ]]
+  fi
 }
-prepared() { grep -q "^Prepared $1: " /test/output; }
+# deployed COMMIT: the run deployed the commit with the current secrets and recorded the pair.
+deployed() {
+  grep -q "^Deployed $1$" /test/output
+  [[ $(cat "$state/deployed") == "$1 $(fingerprint)" ]]
+}
+copies() { find "$backups" -mindepth 1 -maxdepth 1 -type d -name '[0-9]*' -printf '%f\n' 2>/dev/null | sort; }
 
 reset_case success
 install -d -m 700 /run/happymeal-deploy
 echo 'POSTGRES_PASSWORD="left-by-a-killed-run"' > /run/happymeal-deploy/secrets.env
 run_deployer 0
-prepared "$commit_a"
+deployed "$commit_a"
+[[ ! -e $state/failed ]]
 grep -q "^docker pull --quiet ghcr.io/juampiii/happymeal-api:develop$" /test/calls
-login=$(grep -n '^docker login ' /test/calls | cut -d: -f1)
-channel=$(grep -n '^docker pull --quiet ghcr.io/juampiii/happymeal-api:develop$' /test/calls | cut -d: -f1)
-fetch=$(grep -n '^git .* fetch ' /test/calls | cut -d: -f1)
-config=$(grep -n '^docker compose .* config --no-env-resolution --format json$' /test/calls | cut -d: -f1)
-pull=$(grep -n '^docker compose .* pull --quiet$' /test/calls | cut -d: -f1)
-[[ -n $login && -n $channel && -n $fetch && -n $config && -n $pull ]]
-(( login < channel && channel < fetch && fetch < config && config < pull ))
-[[ $(tail -n 1 /test/calls) == "docker compose "*" pull --quiet" ]]
-[[ $(ls -A "$state") == lock ]]
-echo 'PASS: a new commit is fetched, checked and pulled, and nothing is recorded or started'
+line() { grep -n -m 1 -E -- "$1" /test/calls | cut -d: -f1; }
+login=$(line '^docker login ')
+channel=$(line '^docker pull --quiet ghcr.io/juampiii/happymeal-api:develop$')
+fetch=$(line '^git .* fetch ')
+config=$(line '^docker compose .* config --no-env-resolution --format json$')
+pull=$(line '^docker compose .* pull --quiet$')
+stop=$(line '^docker compose .* stop -t 60 api menuplanning$')
+dump=$(line '^docker compose .* exec -T postgres pg_dump -U happymeal -d happymeal -Fc$')
+menu_dump=$(line '^docker compose .* exec -T postgres pg_dump -U happymeal -d menuplanning -Fc$')
+up=$(line '^docker compose .* up -d --wait --wait-timeout 600 --remove-orphans --pull never$')
+[[ -n $login && -n $channel && -n $fetch && -n $config && -n $pull && -n $stop && -n $dump && -n $menu_dump && -n $up ]]
+(( login < channel && channel < fetch && fetch < config && config < pull && pull < stop && stop < dump &&
+   dump < menu_dump && menu_dump < up ))
+[[ $(tail -n 1 /test/calls) == "docker compose "*" up -d --wait "* ]]
+refute grep -q -E '^docker compose .* start ' /test/calls
+# One copy of the run, named after the time and the commit, with both databases readable.
+[[ $(copies) =~ ^[0-9]{8}T[0-9]{15}-$commit_a$ ]]
+copy=$backups/$(copies)
+[[ $(stat -c '%U %a' "$copy") == 'root 700' ]]
+pg_restore --list "$copy/happymeal.dump" | grep -q 'TABLE public recipes'
+pg_restore --list "$copy/menuplanning.dump" | grep -q 'TABLE public menus'
+grep -q "^Copy before deploying: $copy$" /test/output
+grep -q '^\$ compose up -d --wait' "$state/deployment.log"
+echo 'PASS: a new commit is checked, the writers stopped, both databases copied, deployed with up --wait and recorded'
 
 # A stale file in the checkout disappears: every preparation starts from an empty folder.
 reset_case success
@@ -542,21 +624,21 @@ echo 'PASS: a pair marked as failed is not retried'
 reset_case success
 record deployed "$commit_b" "$(fingerprint)"
 keep_state=1 run_deployer 0
-prepared "$commit_a"
+deployed "$commit_a"
 echo 'PASS: a new commit with the same secrets proceeds'
 
 reset_case success
 record deployed "$commit_a" "$(fingerprint)"
 set_secret POSTGRES_PASSWORD pg-secret-value-rotated
 keep_state=1 run_deployer 0
-prepared "$commit_a"
+deployed "$commit_a"
 echo 'PASS: a changed secret with the same commit proceeds'
 
 reset_case success
 record failed "$commit_a" "$(fingerprint)"
 set_secret RABBITMQ_PASSWORD rabbit-secret-value-rotated
 keep_state=1 run_deployer 0
-prepared "$commit_a"
+deployed "$commit_a"
 echo 'PASS: changing a secret again retries a failed commit'
 
 for token in GHCR_READ_TOKEN GITHUB_DEPLOYMENTS_TOKEN; do
@@ -626,7 +708,7 @@ reset_case success
 echo '.services.api.security_opt = ["no-new-privileges:true"] | .services.api.volumes = [{"type": "tmpfs", "target": "/cache"}]' \
   > /test/mutation
 run_deployer 0
-prepared "$commit_a"
+deployed "$commit_a"
 echo 'PASS: no-new-privileges and tmpfs mounts are accepted'
 
 # Compose reads the files of include and extends while it renders, as root, and they never show in the
@@ -733,6 +815,14 @@ run_deployer 1
 grep -q "cannot pull the images of $commit_a" /test/output
 echo 'PASS: a Compose or pull failure stops, with its messages redacted'
 
+# A secret that is part of a longer one: the longer one is replaced first, so nothing of it is left.
+reset_case config-fail-long
+set_secret JWT_PRIVATE_KEY pg-secret-value-1-and-the-rest-of-the-key
+run_deployer 1
+grep -q 'invalid interpolation format for JWT_PRIVATE_KEY="\*\*\*"' /test/output
+refute grep -q 'the-rest-of-the-key' /test/output
+echo 'PASS: secrets are redacted longest first'
+
 reset_case success
 sed -i '/^WEB_HOST=/d' /test/bitwarden.env
 echo '# 1WEB_HOST="host-secret-value-7"' >> /test/bitwarden.env
@@ -779,10 +869,124 @@ grep -q 'invalid state file' /test/output
 refute grep -q -E '^git |^docker compose ' /test/calls
 echo 'PASS: an invalid state file stops before the checkout'
 
-for argument in now retry status; do
-  reset_case success
-  run_deployer 2 "$argument"
-  refute grep -q . /test/calls
+reset_case success
+run_deployer 2 now
+refute grep -q . /test/calls
+run_deployer 2 retry now
+refute grep -q . /test/calls
+grep -q '^Usage (as root): happymeal-deploy \[retry | status\]' /test/output
+echo 'PASS: only a check, retry or status runs'
+
+# Copies: the last three of successful deployments are kept; the scheduled backups are never touched.
+reset_case success
+install -d "$backups/scheduled/happymeal"
+for day in 1 2 3 4 5; do : > "$backups/scheduled/happymeal/2020010${day}T000000000000000.dump"; done
+commits=()
+for number in 1 2 3 4; do
+  commits+=("$(printf '%040x' "$number")")
+  printf '%s\n' "${commits[-1]}" > /test/label
+  run_deployer 0
+  deployed "${commits[-1]}"
 done
-grep -q 'happymeal-deploy status is not available yet' /test/output
-echo 'PASS: only a check without arguments runs'
+[[ $(copies | wc -l) == 3 ]]
+[[ $(copies | sed 's/^[^-]*-//') == "$(printf '%s\n' "${commits[@]:1}")" ]]
+grep -q "^Removed the old copy $backups/[0-9T]*-${commits[0]}$" /test/output
+[[ $(find "$backups/scheduled" -type f | wc -l) == 5 ]]
+echo 'PASS: the last three copies are kept and the scheduled backups are not touched'
+
+# A failing up marks the pair, keeps the copy out of the rotation and starts nothing again.
+reset_case success
+run_deployer 0
+deployed "$commit_a"
+printf '%s\n' "$commit_b" > /test/label
+echo up-fail > /test/scenario
+: > /test/calls
+run_deployer 1
+grep -q "^Deployment of $commit_b failed: docker compose up did not finish with every service healthy; root can read $state/deployment.log" /test/output
+grep -q 'It is marked as failed' /test/output
+refute grep -q 'unhealthy' /test/output
+grep -q 'container happymeal-api-1 is unhealthy: POSTGRES_PASSWORD="\*\*\*"' "$state/deployment.log"
+[[ $(cat "$state/failed") == "$commit_b $(fingerprint)" ]]
+[[ $(cat "$state/deployed") == "$commit_a $(fingerprint)" ]]
+[[ $(copies | sed 's/^[^-]*-//') == "$commit_a" ]]
+failed_copy=$(find "$backups/failed" -mindepth 1 -maxdepth 1 -name "*-$commit_b")
+[[ -s $failed_copy/happymeal.dump && -s $failed_copy/menuplanning.dump ]]
+grep -q "^The copy taken before this deployment is kept in $failed_copy$" /test/output
+refute grep -q -E '^docker compose .* start ' /test/calls
+echo 'PASS: a failing up marks the pair as failed and keeps its copy outside the rotation, without rollback'
+
+echo success > /test/scenario
+: > /test/calls
+keep_state=1 run_deployer 0
+grep -q "^Nothing to deploy: $commit_b failed with the current secrets" /test/output
+refute grep -q -E '^git |^docker compose ' /test/calls
+: > /test/calls
+keep_state=1 run_deployer 0 status
+[[ $(sed -n 1p /test/output) == "Deployed: $commit_a (secrets $(fingerprint | cut -c1-12))" ]]
+[[ $(sed -n 2p /test/output) == "Failed:   $commit_b (secrets $(fingerprint | cut -c1-12))" ]]
+grep -qx "  $(copies)" /test/output
+grep -qx "  ${failed_copy##*/}" /test/output
+refute grep -q "$(fingerprint)" /test/output
+refute grep -q . /test/calls
+echo 'PASS: the next check skips the failed pair, and status shows both pairs and the copies without Bitwarden'
+
+keep_state=1 run_deployer 0 retry
+grep -q "^Cleared the failed mark of $commit_b with the current secrets" /test/output
+deployed "$commit_b"
+[[ ! -e $state/failed ]]
+keep_state=1 run_deployer 0 retry
+grep -q "^$commit_b with the current secrets is not marked as failed" /test/output
+grep -q '^Nothing to deploy' /test/output
+echo 'PASS: retry deploys a failed pair again'
+
+echo up-fail > /test/scenario
+printf '%s\n' "$(printf '%040x' 99)" > /test/label
+keep_state=1 run_deployer 1
+echo success > /test/scenario
+set_secret WEB_HOST host-secret-value-changed
+keep_state=1 run_deployer 0
+deployed "$(printf '%040x' 99)"
+echo up-fail > /test/scenario
+printf '%s\n' "$(printf '%040x' 100)" > /test/label
+keep_state=1 run_deployer 1
+echo success > /test/scenario
+printf '%s\n' "$(printf '%040x' 101)" > /test/label
+keep_state=1 run_deployer 0
+deployed "$(printf '%040x' 101)"
+echo 'PASS: after a failure, a changed secret or a newer commit is deployed'
+
+for scenario in dump-fail stop-fail; do
+  reset_case "$scenario"
+  run_deployer 1
+  grep -q 'It is marked as failed' /test/output
+  [[ $(cat "$state/failed") == "$commit_a $(fingerprint)" ]]
+  [[ ! -e $state/deployed && -z $(copies) ]]
+  refute grep -q -E '^docker compose .* up ' /test/calls
+  grep -q -E '^docker compose .* start api menuplanning$' /test/calls
+  grep -q '^Started the previous api menuplanning again' /test/output
+done
+grep -q -E '^docker compose .* stop ' /test/calls
+[[ -z $(find "$backups/failed" -mindepth 1 2>/dev/null) ]]
+reset_case dump-fail
+run_deployer 1
+grep -q 'the copy of menuplanning failed' /test/output
+incomplete=$(find "$backups/failed" -mindepth 1 -maxdepth 1 -name "*-$commit_a.incomplete")
+[[ -s $incomplete/happymeal.dump ]]
+echo 'PASS: a failed stop or copy stops before up, marks the pair and starts the previous services again'
+
+reset_case fresh
+run_deployer 0
+deployed "$commit_a"
+grep -q '^No PostgreSQL and no data volume yet: there is nothing to copy' /test/output
+refute grep -q -E 'pg_dump|start ' /test/calls
+[[ -z $(copies) ]]
+reset_case postgres-stopped
+run_deployer 1
+grep -q 'PostgreSQL is not running but its data volume happymeal_happymeal-postgres-data exists' /test/output
+reset_case success
+pg -d postgres -c 'DROP DATABASE menuplanning'
+run_deployer 0
+deployed "$commit_a"
+grep -q '^Database menuplanning does not exist yet: it is not copied' /test/output
+[[ -s $backups/$(copies)/happymeal.dump && ! -e $backups/$(copies)/menuplanning.dump ]]
+echo 'PASS: a fresh server deploys without copies, a stopped PostgreSQL with data stops, a missing database is not copied'
