@@ -104,6 +104,7 @@ arguments):
 |---|---|
 | `/etc/happymeal/deploy.conf exists. Replace it? [y/N]` | Only on a reinstallation. Enter keeps it (it is checked as the deployer reads it). |
 | `Bitwarden project id (BWS_PROJECT_ID):` | The project's id, a lower-case UUID. |
+| `Bitwarden cloud (BWS_SERVER_URL; empty for bitwarden.com, or https://vault.bitwarden.eu):` | Empty for an organization on bitwarden.com; `https://vault.bitwarden.eu` for one on the EU cloud (its web vault is at `vault.bitwarden.eu`). Nothing else is accepted. |
 | `healthchecks.io ping URL of the deployment check (HEALTHCHECKS_URL, not shown):` | The `https://hc-ping.com/...` address, without a trailing slash or query. |
 | `/etc/happymeal/bws-token exists. Replace it? [y/N]` | Only on a reinstallation. |
 | `Access token of the Bitwarden machine account (not shown):` | The machine account's access token. |
@@ -114,7 +115,7 @@ or touch any container.
 | Path | Owner and mode | Content |
 |---|---|---|
 | `/etc/happymeal/` | root, `700` | Also holds `backup/` of the scheduled backups. |
-| `/etc/happymeal/deploy.conf` | root, `600` | Data, never executed: exactly `BWS_PROJECT_ID=<uuid>` and `HEALTHCHECKS_URL=<url>`. Blank lines and `#` lines are allowed; any other key stops every run. |
+| `/etc/happymeal/deploy.conf` | root, `600` | Data, never executed: `BWS_PROJECT_ID=<uuid>`, `HEALTHCHECKS_URL=<url>` and, only for an organization on the EU cloud, `BWS_SERVER_URL=https://vault.bitwarden.eu` (`https://vault.bitwarden.com` is also accepted, and is the default when the line is absent). Blank lines and `#` lines are allowed; any other key stops every run. |
 | `/etc/happymeal/bws-token` | root, `600` | The access token on one line. |
 | `/usr/local/sbin/happymeal-deploy` | root, `755` | The deployer. |
 | `/etc/systemd/system/happymeal-deploy.service` and `.timer` | root, `644` | The service ends a run after 90 minutes (`TimeoutStartSec`) and then gives the script 5 more minutes (`TimeoutStopSec`) to start the stopped writers again; the timer runs at every multiple of 5 minutes, with up to 30 s of random delay. |
@@ -470,8 +471,9 @@ it on the server.
 Story 54, step 6. Nothing here stops or changes the running application.
 
 1. **Bitwarden.** In an organization with Secrets Manager (the free plan is enough) on the
-   **bitwarden.com** cloud (`bws` uses its default server; an organization in another region is not
-   found):
+   **bitwarden.com** or the **EU** cloud (`vault.bitwarden.eu`). Without a `BWS_SERVER_URL` line in
+   `deploy.conf`, `bws` uses bitwarden.com and does not find an EU organization; the installer asks
+   for the cloud:
    - create the project `happymeal-homelab` and add the secrets of [the table](#secrets-in-bitwarden).
      On a server that runs the SSH deployment, take the values from it as in
      [retirement, part 1](#retiring-the-ssh-deployment);

@@ -73,7 +73,8 @@ refused() {
   diff /tmp/before /tmp/after
   [[ ! -s /tmp/systemctl-calls ]]
 }
-values() { printf '%s\n%s\n%s\n' "$1" "$2" "$3"; }
+# values PROJECT URL TOKEN [SERVER]: the answers in the order of the prompts; the Bitwarden cloud may be empty.
+values() { printf '%s\n%s\n%s\n%s\n' "$1" "${4:-}" "$2" "$3"; }
 good=$(values "$project_id" "$ping_url" "$access_token")
 
 for script in /source/install.sh /source/happymeal-deploy; do bash -n "$script"; done
@@ -120,6 +121,9 @@ echo 'PASS: not root, a missing tool, an old Docker Compose or a missing file ch
 refused 'BWS_PROJECT_ID must be' "$(values "${project_id^^}" "$ping_url" "$access_token")"
 refused 'BWS_PROJECT_ID must be' "$(values "${project_id:1}" "$ping_url" "$access_token")"
 refused 'BWS_PROJECT_ID must be' "$(values '' "$ping_url" "$access_token")"
+for server in http://vault.bitwarden.eu https://vault.bitwarden.eu/ https://vault.bitwarden.example https://vault.bitwarden.eu:8443; do
+  refused 'BWS_SERVER_URL must be' "$(values "$project_id" "$ping_url" "$access_token" "$server")"
+done
 for url in http://hc-ping.invalid/test-only "$ping_url/" "$ping_url?create=1" https://hc-ping.invalid \
   "https://user@hc-ping.invalid/test-only" "$ping_url extra"; do
   refused 'HEALTHCHECKS_URL must be' "$(values "$project_id" "$url" "$access_token")"
@@ -223,7 +227,7 @@ echo 'PASS: existing settings are kept, with their protection restored, unless t
 other_project=fedcba98-7654-3210-fedc-ba9876543210
 other_url=https://hc-ping.invalid/other-test-only-path
 other_token=0.other-test-only-token
-printf 'y\n%s\n%s\ny\n%s\n' "$other_project" "$other_url" "$other_token" |
+printf 'y\n%s\n\n%s\ny\n%s\n' "$other_project" "$other_url" "$other_token" |
   bash /source/install.sh >/tmp/install-log 2>&1 || { cat /tmp/install-log >&2; exit 1; }
 diff <(printf 'BWS_PROJECT_ID=%s\nHEALTHCHECKS_URL=%s\n' "$other_project" "$other_url") $config
 diff <(printf '%s\n' "$other_token") $token
@@ -233,3 +237,15 @@ diff <(printf '%s\n' "$other_token") $token
 refused 'BWS_PROJECT_ID must be' $'y\nnot-a-uuid\n'
 diff <(printf '%s\n' "$other_token") $token
 echo 'PASS: the owner can replace the settings; a refused value keeps the previous ones'
+
+# The EU cloud is written between the project and the ping URL, kept when the file is kept, and refused when changed to something else.
+printf 'y\n%s\nhttps://vault.bitwarden.eu\n%s\n\n' "$other_project" "$other_url" |
+  bash /source/install.sh >/tmp/install-log 2>&1 || { cat /tmp/install-log >&2; exit 1; }
+diff <(printf 'BWS_PROJECT_ID=%s\nBWS_SERVER_URL=https://vault.bitwarden.eu\nHEALTHCHECKS_URL=%s\n' "$other_project" "$other_url") $config
+printf 'n\n\n' | bash /source/install.sh >/tmp/install-log 2>&1 || { cat /tmp/install-log >&2; exit 1; }
+grep -qF 'BWS_SERVER_URL=https://vault.bitwarden.eu' $config
+cp $config /tmp/config-eu
+sed -i 's#^BWS_SERVER_URL=.*#BWS_SERVER_URL=https://vault.bitwarden.example#' $config
+refused "BWS_SERVER_URL in $config is not https://vault.bitwarden.com or https://vault.bitwarden.eu; replace it" $'n\n\n'
+cp /tmp/config-eu $config
+echo 'PASS: the EU Bitwarden cloud is written, kept and checked'

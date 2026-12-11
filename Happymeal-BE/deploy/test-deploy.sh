@@ -30,6 +30,7 @@ project=0f3c2a8e-1b2c-4d5e-8f90-a1b2c3d4e5f6
 printf '%s\n' "$project" > /test/project
 access_token=0.test-access-token-secret-value-12
 printf '%s\n' "$access_token" > /test/access-token
+: > /test/server
 write_settings() {
   printf '# Deployment settings\n\nBWS_PROJECT_ID=%s\nHEALTHCHECKS_URL=%s\n' "$project" \
     https://hc-ping.com/ping-secret-value-11 > /etc/happymeal/deploy.conf
@@ -355,7 +356,9 @@ cat > /usr/local/bin/bws <<'STUB'
 set -u
 printf 'bws %s\n' "$*" >> /test/calls
 violation() { printf 'bws: %s\n' "$*" >> /test/violations; }
-[[ "$*" == "secret list $(cat /test/project) --output env" ]] || violation "unexpected call: $*"
+server=''
+[[ ! -s /test/server ]] || server="--server-url $(cat /test/server) "
+[[ "$*" == "${server}secret list $(cat /test/project) --output env" ]] || violation "unexpected call: $*"
 [[ ${BWS_ACCESS_TOKEN:-} == "$(cat /test/access-token)" ]] || violation 'the access token is not in the environment'
 [[ -z ${BWS_SERVER_URL:-} ]] || violation 'a BWS_* variable of the caller reached bws'
 [[ $HOME == /run/happymeal-deploy/* ]] || violation "HOME is $HOME, outside the files of the run"
@@ -602,6 +605,7 @@ reset_case() {
   printf '%s\n' "$1" > /test/scenario
   : > /test/calls
   : > /test/violations
+  : > /test/server
   : > /test/curl-args
   : > /test/requests
   echo ok > /test/github
@@ -718,6 +722,15 @@ record deployed "$commit_b" "$(fingerprint)"
 keep_state=1 run_deployer 0
 deployed "$commit_a"
 echo 'PASS: a new commit with the same secrets proceeds'
+
+# The Bitwarden cloud of the organization reaches bws as --server-url, and only then.
+reset_case success
+sed -i 's|^HEALTHCHECKS_URL=|BWS_SERVER_URL=https://vault.bitwarden.eu\nHEALTHCHECKS_URL=|' /etc/happymeal/deploy.conf
+echo https://vault.bitwarden.eu > /test/server
+run_deployer 0
+deployed "$commit_a"
+grep -q -x "bws --server-url https://vault.bitwarden.eu secret list $project --output env" /test/calls
+echo 'PASS: a configured Bitwarden cloud is passed to bws'
 
 reset_case success
 record deployed "$commit_a" "$(fingerprint)"
@@ -943,6 +956,11 @@ reset_case success
 echo 'BWS_SERVER=https://elsewhere.invalid' >> /etc/happymeal/deploy.conf
 run_deployer 1
 grep -q 'Unknown setting BWS_SERVER on line 5' /test/output
+reset_case success
+echo 'BWS_SERVER_URL=https://elsewhere.invalid' >> /etc/happymeal/deploy.conf
+run_deployer 1
+grep -q 'BWS_SERVER_URL in /etc/happymeal/deploy.conf must be https://vault.bitwarden.com or https://vault.bitwarden.eu' /test/output
+refute grep -q . /test/calls
 reset_case success
 sed -i 's|^HEALTHCHECKS_URL=.*|HEALTHCHECKS_URL=http://hc-ping.com/x/|' /etc/happymeal/deploy.conf
 run_deployer 1

@@ -65,6 +65,7 @@ was_running=()
 copy_name=''
 owns_runtime=''
 project_id=''
+server_url=''
 healthchecks_url=''
 # No trailing slash or query, so that /fail can be appended, as in the backups, and only characters
 # that cannot change the curl configuration.
@@ -309,6 +310,8 @@ read_configuration() {
     [[ $line =~ ^([A-Z_]+)=(.*)$ ]] || fail "Invalid line $number in $config_file"
     case ${BASH_REMATCH[1]} in
       BWS_PROJECT_ID) project_id=${BASH_REMATCH[2]} ;;
+      # Optional: the Bitwarden cloud of the organization. Empty or absent means bitwarden.com.
+      BWS_SERVER_URL) server_url=${BASH_REMATCH[2]} ;;
       # A secret: it is never printed. Used to report each run.
       HEALTHCHECKS_URL) healthchecks_url=${BASH_REMATCH[2]} ;;
       *) fail "Unknown setting ${BASH_REMATCH[1]} on line $number of $config_file" ;;
@@ -321,6 +324,9 @@ read_configuration() {
   secret_values+=("$access_token")
   [[ $project_id =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
     fail "BWS_PROJECT_ID in $config_file must be the id of the Bitwarden project"
+  # The access token is sent to this server, so only the two Bitwarden clouds are accepted.
+  [[ -z $server_url || $server_url =~ ^https://vault\.bitwarden\.(com|eu)$ ]] ||
+    fail "BWS_SERVER_URL in $config_file must be https://vault.bitwarden.com or https://vault.bitwarden.eu"
   [[ $healthchecks_url =~ $ping_url_pattern ]] ||
     fail "HEALTHCHECKS_URL in $config_file must be an https URL without a trailing slash or query"
 }
@@ -345,8 +351,10 @@ prepare_run_files() {
 # The access token reaches bws through its environment, never as an argument. HOME is the run's, so
 # bws keeps no state between runs.
 list_secrets() {
+  local server=()
+  [[ -z $server_url ]] || server=(--server-url "$server_url")
   BWS_ACCESS_TOKEN=$access_token HOME=$run_home timeout 120 \
-    bws secret list "$project_id" --output env > "$download"
+    bws "${server[@]}" secret list "$project_id" --output env > "$download"
 }
 
 # Phase 1 · secrets: one NAME="value" line per secret, which Compose reads as an env file. Anything

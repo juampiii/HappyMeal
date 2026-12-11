@@ -44,6 +44,7 @@ bash -n "$source_dir/happymeal-deploy" || refuse "$source_dir/happymeal-deploy h
 
 # The same rules as read_configuration in happymeal-deploy.
 uuid='^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+server_url_pattern='^https://vault\.bitwarden\.(com|eu)$'
 ping_url='^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9_-]+)+$'
 
 # ask PROMPT [silent]: prints the prompt on standard error and reads one line from standard input.
@@ -72,7 +73,7 @@ keep() {
 # A kept configuration is checked as happymeal-deploy reads it, so that a broken file is found now
 # and not by the first run. Its values are never printed.
 check_kept_configuration() {
-  local line number=0 project='' url=''
+  local line number=0 project='' url='' server=''
   [[ -f $config_file && ! -L $config_file ]] || refuse "$config_file is not a regular file; replace it"
   while IFS= read -r line || [[ -n $line ]]; do
     number=$((number + 1))
@@ -80,11 +81,14 @@ check_kept_configuration() {
     [[ $line =~ ^([A-Z_]+)=(.*)$ ]] || refuse "Invalid line $number in $config_file; replace it"
     case ${BASH_REMATCH[1]} in
       BWS_PROJECT_ID) project=${BASH_REMATCH[2]} ;;
+      BWS_SERVER_URL) server=${BASH_REMATCH[2]} ;;
       HEALTHCHECKS_URL) url=${BASH_REMATCH[2]} ;;
       *) refuse "Unknown setting ${BASH_REMATCH[1]} on line $number of $config_file; replace it" ;;
     esac
   done < "$config_file"
   [[ $project =~ $uuid ]] || refuse "BWS_PROJECT_ID in $config_file is not a Bitwarden project id; replace it"
+  [[ -z $server || $server =~ $server_url_pattern ]] ||
+    refuse "BWS_SERVER_URL in $config_file is not https://vault.bitwarden.com or https://vault.bitwarden.eu; replace it"
   [[ $url =~ $ping_url ]] ||
     refuse "HEALTHCHECKS_URL in $config_file is not an https URL without a trailing slash or query; replace it"
 }
@@ -97,6 +101,7 @@ check_kept_token() {
 }
 
 project_id=''
+server_url=''
 healthchecks_url=''
 access_token=''
 if keep "$config_file"; then
@@ -107,6 +112,10 @@ else
   project_id=$answer
   [[ $project_id =~ $uuid ]] ||
     refuse 'BWS_PROJECT_ID must be the id of the Bitwarden project (a lower-case UUID)'
+  ask 'Bitwarden cloud (BWS_SERVER_URL; empty for bitwarden.com, or https://vault.bitwarden.eu): '
+  server_url=$answer
+  [[ -z $server_url || $server_url =~ $server_url_pattern ]] ||
+    refuse 'BWS_SERVER_URL must be empty, https://vault.bitwarden.com or https://vault.bitwarden.eu'
   ask 'healthchecks.io ping URL of the deployment check (HEALTHCHECKS_URL, not shown): ' silent
   healthchecks_url=$answer
   [[ $healthchecks_url =~ $ping_url ]] ||
@@ -128,7 +137,9 @@ install -d -o root -g root -m 700 "$settings"
 # printf is a shell builtin: the values never appear in a command line.
 if [[ -n $project_id ]]; then
   temporary=$(mktemp "$settings/.deploy.conf.XXXXXX")
-  printf 'BWS_PROJECT_ID=%s\nHEALTHCHECKS_URL=%s\n' "$project_id" "$healthchecks_url" > "$temporary"
+  printf 'BWS_PROJECT_ID=%s\n' "$project_id" > "$temporary"
+  [[ -z $server_url ]] || printf 'BWS_SERVER_URL=%s\n' "$server_url" >> "$temporary"
+  printf 'HEALTHCHECKS_URL=%s\n' "$healthchecks_url" >> "$temporary"
   chown root:root "$temporary"
   chmod 600 "$temporary"
   mv -f -T -- "$temporary" "$config_file"
