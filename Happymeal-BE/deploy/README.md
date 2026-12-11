@@ -508,9 +508,12 @@ Story 54, step 6. Nothing here stops or changes the running application.
    token=''
    IFS= read -r token < /etc/happymeal/bws-token || [[ -n $token ]]
    project=$(sed -n 's/^BWS_PROJECT_ID=//p' /etc/happymeal/deploy.conf)
+   cloud=$(sed -n 's/^BWS_SERVER_URL=//p' /etc/happymeal/deploy.conf)
+   server=()
+   [[ -z $cloud ]] || server=(--server-url "$cloud")
    # bws may repeat the token in its errors, so they are never printed.
    BWS_ACCESS_TOKEN=$token HOME=$dir/home timeout 120 \
-     bws secret list "$project" --output env > "$dir/bitwarden.env" 2> "$dir/bws.err" ||
+     bws "${server[@]}" secret list "$project" --output env > "$dir/bitwarden.env" 2> "$dir/bws.err" ||
      { echo "bws failed (exit $?); its messages are not shown, as they may hold the token"; exit 1; }
    unset token
    bad=$(grep -nvE '^[A-Za-z_][A-Za-z0-9_]*="[^"$\\]*"$' "$dir/bitwarden.env" | cut -d: -f1 | tr '\n' ' ' || true)
