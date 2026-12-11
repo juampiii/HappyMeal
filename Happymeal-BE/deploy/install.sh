@@ -164,12 +164,10 @@ done
 systemctl daemon-reload
 
 echo 'Installed. The timer is not enabled and nothing has been deployed. Next steps:'
-echo '  1. If it is not done yet, set the GitHub variable HOMELAB_DEPLOY_ENABLED to false now, so'
-echo '     that the old SSH job cannot call the new script.'
-echo '  2. Run one check by hand and read its result:'
+echo '  1. Run one check by hand and read its result:'
 echo '       sudo happymeal-deploy'
 echo '       sudo happymeal-deploy status'
-echo '  3. Enable the timer, which checks every 5 minutes:'
+echo '  2. Enable the timer, which checks every 5 minutes:'
 echo '       sudo systemctl enable --now happymeal-deploy.timer'
 echo '     Before the first merge that publishes the develop tag, the check ends at'
 echo '     "cannot pull ...:develop": enable the timer just before that merge, or accept'

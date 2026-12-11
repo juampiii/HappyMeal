@@ -67,8 +67,7 @@ Then `sudo -i`. Every server command of this guide runs in that root shell.
 ## Installation
 
 Needs the Bitwarden project, the two GitHub tokens and the healthchecks.io check of the
-[owner checklist](#owner-checklist-before-the-first-pull-deployment). On a server that still has the
-SSH deployment, first switch off its job ([retirement, part 1](#retiring-the-ssh-deployment)).
+[owner checklist](#owner-checklist-before-the-first-pull-deployment).
 
 **Tools.** Docker with the Compose plugin (it must support `docker compose config --no-env-resolution`),
 `git`, `curl`, `jq`, `flock` and `timeout` (Debian packages `util-linux` and `coreutils`), and `bws`:
@@ -475,8 +474,6 @@ Story 54, step 6. Nothing here stops or changes the running application.
    `deploy.conf`, `bws` uses bitwarden.com and does not find an EU organization; the installer asks
    for the cloud:
    - create the project `happymeal-homelab` and add the secrets of [the table](#secrets-in-bitwarden).
-     On a server that runs the SSH deployment, take the values from it as in
-     [retirement, part 1](#retiring-the-ssh-deployment);
    - create a machine account (for example `happymeal-homelab-deployer`) with **read** access to that
      project only, and an access token for it.
 2. **GitHub tokens.** Create `GHCR_READ_TOKEN` and `GITHUB_DEPLOYMENTS_TOKEN` as described in
@@ -485,13 +482,12 @@ Story 54, step 6. Nothing here stops or changes the running application.
 3. **healthchecks.io.** Create a check `happymeal-deploy` with a simple schedule: **Period 5 minutes**,
    **Grace Time 30 minutes**. Check that email notifications are on for it and copy its ping URL (a
    secret).
-4. **Switch off the old job:** [retirement, part 1](#retiring-the-ssh-deployment), second point.
-5. **Server.** Install the tools and the deployer from the story branch
+4. **Server.** Install the tools and the deployer from the story branch
    (`--branch feature/54-simplify-homelab-deployment`), as in [Installation](#installation), and run it
    once by hand: it ends at `cannot pull ...:develop`, which already proves Bitwarden, the token and
    the registry login. Enable the timer just before merging, or accept failure pings until then: until
    the merge publishes `:develop`, every run stops at the pull.
-6. **Dry check of the secrets**, as root, against the Compose file of the installed checkout. It
+5. **Dry check of the secrets**, as root, against the Compose file of the installed checkout. It
    downloads the secrets as the deployer does (token through the environment, an empty HOME, no
    `BWS_*` settings) into a root-only folder under `/run`, which it always deletes. It applies the
    deployer's line rules, leaves out the two GitHub tokens as the deployer does (Compose does not use
@@ -516,9 +512,16 @@ Story 54, step 6. Nothing here stops or changes the running application.
      bws "${server[@]}" secret list "$project" --output env > "$dir/bitwarden.env" 2> "$dir/bws.err" ||
      { echo "bws failed (exit $?); its messages are not shown, as they may hold the token"; exit 1; }
    unset token
+   [[ -s $dir/bitwarden.env ]] || { echo 'The project returned no secrets: wrong project id, or the machine account has no access to the project (Projects tab, Can read)'; exit 1; }
    bad=$(grep -nvE '^[A-Za-z_][A-Za-z0-9_]*="[^"$\\]*"$' "$dir/bitwarden.env" | cut -d: -f1 | tr '\n' ' ' || true)
    [[ -z $bad ]] || { echo "Lines of the download that the deployer would refuse: $bad"; exit 1; }
    grep -vE '^(GHCR_READ_TOKEN|GITHUB_DEPLOYMENTS_TOKEN)=' "$dir/bitwarden.env" > "$dir/secrets.env" || true
+   # JWT_PRIVATE_KEY: base64 of a PKCS#8 DER EC P-256 key, on one line. Nothing of it is printed.
+   jwt=$(sed -n 's/^JWT_PRIVATE_KEY="\(.*\)"$/\1/p' "$dir/secrets.env")
+   [[ -n $jwt ]] || { echo 'JWT_PRIVATE_KEY is missing or empty'; exit 1; }
+   printf '%s' "$jwt" | base64 -d > "$dir/jwt.der" 2> /dev/null &&
+     openssl pkey -inform DER -in "$dir/jwt.der" -noout -text 2> /dev/null | grep -q 'prime256v1' ||
+     { echo 'JWT_PRIVATE_KEY is not a valid base64 PKCS#8 DER EC P-256 key (check for line breaks or a truncated value)'; exit 1; }
    env -i PATH="$PATH" HOME="$dir/home" HAPPYMEAL_TAG=dry-check docker compose --project-name happymeal \
      --env-file "$dir/secrets.env" -f /root/happymeal-install/Happymeal-BE/deploy/compose.testing.yml \
      config --quiet
@@ -528,89 +531,10 @@ Story 54, step 6. Nothing here stops or changes the running application.
 
    Success prints only `Dry check passed`. A missing or misnamed secret fails with
    `required variable <NAME> is missing a value`; a value with a quote, `$` or backslash fails with
-   the line numbers to fix in Bitwarden. Fix the project and run it again. (The deployer also refuses
+   the line numbers to fix in Bitwarden. An empty download, or a `JWT_PRIVATE_KEY` that is not a valid
+   EC P-256 key, stops with a message that says so (the key check needs `openssl`). Fix the project and run it again. (The deployer also refuses
    repeated names and names starting with `COMPOSE_`.)
-7. **Check the timer**, once enabled: `journalctl -u happymeal-deploy` shows a run every 5 minutes and
+6. **Check the timer**, once enabled: `journalctl -u happymeal-deploy` shows a run every 5 minutes and
    healthchecks.io receives the pings. Until the merge creates the `develop` tag, the runs end at
    `cannot pull ...:develop`.
 
-## Retiring the SSH deployment
-
-Story 54, step 8. Part 1 comes before the installation; the rest after the first successful pull
-deployment (`happymeal-deploy status` shows it, and GitHub shows it as deployed).
-
-**1. Before installing: carry the secrets over and switch off the old job.**
-
-- The Bitwarden values of all but the two tokens are the ones of `/etc/happymeal/runtime.env`: see
-  them on the server as root and paste each one into Bitwarden, without surrounding quotes. This
-  lists the names and flags a value with quotes, `$` or a backslash (remove surrounding quotes;
-  otherwise choose a new value, for the two passwords [as in a rotation](#rotating-a-secret)),
-  without printing any value:
-
-  ```bash
-  while IFS= read -r line; do
-    [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
-    name=${line%%=*}; value=${line#*=}
-    [[ $value == *[\"\$\\]* ]] && echo "$name: has a quote, \$ or backslash" || echo "$name"
-  done < /etc/happymeal/runtime.env
-  ```
-
-- GitHub → Settings → Secrets and variables → Actions → Variables: set the repository variable
-  `HOMELAB_DEPLOY_ENABLED` to `false`. Installing replaces the script the old SSH job calls; the switch
-  stops that job from reaching it. The installer repeats this reminder; after this retirement it no
-  longer applies.
-
-**2. Public SSH.** Keep an SSH session open from the home network while doing this.
-
-- In the router, delete the forward of the external SSH port to port 22 of the server.
-- On the server, as root:
-
-  ```bash
-  rm /etc/systemd/system/homepilab-firewall.service.d/20-public-ssh.conf
-  rm /etc/systemd/system/docker.service.d/41-public-ssh.conf
-  systemctl daemon-reload
-  systemctl restart homepilab-firewall.service
-  iptables -L HPL_INPUT -n --line-numbers
-  ```
-
-- From a second window in the home network, log in again before closing the first one. From mobile
-  data, `Test-NetConnection <domain> -Port <former SSH port>` must report `TcpTestSucceeded : False`.
-
-Keep `/etc/ssh/sshd_config.d/50-global-key-only.conf` (keys only for every account).
-
-**3. The deployment account and the old files**, as root:
-
-```bash
-rm /etc/sudoers.d/happymeal-deploy && visudo -c
-rm /etc/ssh/sshd_config.d/00-happymeal-deploy.conf && sshd -t && systemctl reload ssh
-userdel happymeal-deploy
-rm -rf /var/lib/happymeal-deploy/.ssh
-rm /usr/local/sbin/happymeal-ssh-dispatch
-rm /etc/happymeal/compose.testing.yml /etc/happymeal/runtime.env
-```
-
-Never `userdel -r`: the account's home is `/var/lib/happymeal-deploy`, which holds the state of the
-new deployer. Delete `/home/<user>/happymeal/.env` too if nothing else uses it.
-
-**4. Old copies and state files.** Once `happymeal-deploy status` lists a copy of its own:
-
-```bash
-find /var/backups/happymeal -maxdepth 1 -type f -name '*.dump' -print -delete
-cd /var/lib/happymeal-deploy/state &&
-  rm -f current current.tmp latest-run latest-run.tmp needs-recovery migration.log menuplanning-migration.log
-ls -l /var/lib/happymeal-deploy/state    # lock, deployed, deployment.log, backup-upload.lock and, maybe, failed
-```
-
-The first command removes only the flat SSH-era dumps; the folders of the new copies, `failed/` and
-`scheduled/` stay.
-
-**5. GitHub.** In Settings → Environments → `testing`, delete the secrets `HOMELAB_SSH_KEY` and
-`HOMELAB_KNOWN_HOSTS` and the variables `HOMELAB_HOST` and `HOMELAB_SSH_PORT`. In Settings → Secrets and
-variables → Actions → Variables, delete `HOMELAB_DEPLOY_ENABLED`. **Keep the environment `testing`**:
-the deployer reports there (its protection rules do not apply to deployments created through the
-API). On the owner's computer, delete the Actions key `$env:USERPROFILE\.ssh\happymeal-actions-testing`
-(and `.pub`), and the PowerShell profile variables `HOMELAB_USER`, `HOMELAB_LAN_IP` and `HOMELAB_HOST`
-if nothing else uses them.
-
-**6. Check.** The former SSH port does not answer from mobile data, the administrator still logs in from
-the home network, and the next merge deploys by itself.
