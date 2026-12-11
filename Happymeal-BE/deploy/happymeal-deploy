@@ -1,186 +1,718 @@
 #!/bin/bash
-# Installed and owned by root. Never execute a checkout or user-supplied Compose.
+# Installed and owned by root, run by a timer. Deploys the commit behind the develop tag of the API
+# image when the commit or the secrets changed. The Compose file comes from that commit of the public
+# repository; nothing else of the checkout is executed, and the file is rejected if it could reach the
+# host. Settings are data, never code.
 set -euo pipefail
 export PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+export LC_ALL=C
+# BWS_* variables override the Bitwarden configuration.
+unset "${!BWS_@}"
 umask 077
-[[ $EUID == 0 && $# == 2 && $1 =~ ^[0-9a-f]{40}$ && $2 =~ ^[1-9][0-9]{0,8}$ ]] || {
-  echo 'Usage: happymeal-deploy COMMIT_SHA WORKFLOW_RUN_NUMBER' >&2; exit 2;
-}
-sha=$1
-run=$2
-state=/var/lib/happymeal-deploy/state
-backups=/var/backups/happymeal
-install -d -o root -g root -m 700 "$state" "$backups"
-exec 9>"$state/lock"
-flock -w 600 9 || { echo 'Another deployment is still running' >&2; exit 1; }
-[[ ! -e $state/needs-recovery ]] || {
-  echo 'Previous deployment requires manual recovery; API/schema must be reviewed' >&2; exit 1;
-}
-if [[ -f $state/latest-run ]]; then
-  read -r previous_run previous_sha < "$state/latest-run"
-  if (( run < previous_run )) || { (( run == previous_run )) && [[ $sha != "$previous_sha" ]]; }; then
-    echo 'Rejected stale or conflicting deployment' >&2; exit 1
-  fi
-fi
 
-# Optional command prefix for docker, used to bound a single call: timeout cannot run a function.
-compose_limit=()
-compose() {
-  env -i PATH="$PATH" HOME=/root HAPPYMEAL_TAG="sha-$sha" \
-    "${compose_limit[@]}" docker compose --project-name happymeal --project-directory /etc/happymeal \
-    --env-file /etc/happymeal/runtime.env -f /etc/happymeal/compose.testing.yml "$@"
+usage() {
+  echo 'Usage (as root): happymeal-deploy [retry | status]' >&2
+  echo '  without argument: deploys the develop commit if it or the secrets changed' >&2
+  echo '  retry: clears the failed mark of the current commit and secrets and deploys them' >&2
+  echo '  status: shows the deployed and failed commits and the copies kept' >&2
+  exit 2
 }
-compose config --quiet
-# Persist ordering even if downloads fail. A rerun with the same SHA/run is allowed.
-printf '%s %s\n' "$run" "$sha" > "$state/latest-run.tmp"
-mv "$state/latest-run.tmp" "$state/latest-run"
-compose pull api migrate web
-[[ $(docker inspect -f '{{.State.Health.Status}}' happymeal-postgres) == healthy ]] || {
-  echo 'Existing PostgreSQL must be healthy; initial database setup is manual' >&2; exit 1;
+[[ $EUID == 0 && $# -le 1 ]] || usage
+action=${1:-check}
+[[ $# == 0 || $action == retry || $action == status ]] || usage
+
+config_file=/etc/happymeal/deploy.conf
+token_file=/etc/happymeal/bws-token
+state=/var/lib/happymeal-deploy/state
+checkout=/var/lib/happymeal-deploy/checkout
+repository=https://github.com/juampiii/HappyMeal.git
+compose_path=Happymeal-BE/deploy/compose.testing.yml
+channel_image=ghcr.io/juampiii/happymeal-api:develop
+registry=ghcr.io
+registry_user=juampiii
+# Root-only files of one run, under /run: always deleted at the end of the run.
+runtime=/run/happymeal-deploy
+# The download of Bitwarden only lives until the two tokens are taken out of it.
+download=$runtime/bitwarden.env
+secrets_file=$runtime/secrets.env
+docker_config=$runtime/docker
+run_home=$runtime/home
+rendered=$runtime/compose.json
+# Pre-migration copies: one folder per deployment, TIMESTAMP-COMMIT, with one dump per database. The
+# last three stay here; the copy of a failed deployment goes to failed/, which nothing deletes. The
+# scheduled backups (deploy/backup) live in scheduled/, which this script never touches.
+backups=/var/backups/happymeal
+failed_backups=$backups/failed
+kept_copies=3
+databases=(happymeal menuplanning)
+# The services that write to the databases; the outbox worker runs inside api.
+writers=(api menuplanning)
+# Compose diagnostics of the last deployment, redacted: root-only, never in the journal.
+deployment_log=$state/deployment.log
+
+# The result of the run is set right before a normal exit: status, nothing (nothing to deploy) or
+# deployed; empty means failed, with the reason in $reason. finish() turns it into $outcome, the one
+# place where the result of a run is known.
+result=''
+outcome=''
+reason=''
+skip=''
+# Set right before the services are stopped: from then on a failure marks the pair as failed.
+stopping=''
+# Set right before up: from then on the previous services are not started again (no rollback).
+starting=''
+was_running=()
+copy_name=''
+owns_runtime=''
+project_id=''
+server_url=''
+healthchecks_url=''
+# No trailing slash or query, so that /fail can be appended, as in the backups, and only characters
+# that cannot change the curl configuration.
+ping_url_pattern='^https://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9_-]+)+$'
+commit=''
+fingerprint=''
+# Secrets are kept in variables, never in a file that Compose could read: the access token, the two
+# tokens of the Bitwarden project and every value, for the redaction of messages.
+access_token=''
+ghcr_token=''
+# For the GitHub report of the run.
+deployments_token=''
+secret_values=()
+# The GitHub deployment of this run, once created, and whether any GitHub request failed.
+github_api=https://api.github.com/repos/juampiii/HappyMeal
+github_environment=testing
+github_deployment=''
+github_failed=''
+
+fail() {
+  reason=$1
+  exit 1
 }
-old_api=$(compose ps -a -q api)
-[[ -n $old_api ]] || { echo 'Existing API container required for initial handover' >&2; exit 1; }
-old_running=$(docker inspect -f '{{.State.Running}}' "$old_api")
-old_image=$(docker inspect -f '{{.Config.Image}}' "$old_api")
-stopped=false
-migrating=false
-temporary_backup=''
-on_exit() {
-  code=$?
-  trap - EXIT
-  if [[ -n $temporary_backup ]]; then rm -f -- "$temporary_backup"; fi
-  if (( code != 0 )); then
-    if [[ $stopped == true && $migrating == false && $old_running == true ]]; then
-      docker start "$old_api" >/dev/null || echo 'Could not restart previous API' >&2
-    fi
-    echo "Deployment failed for $sha; inspect the server before retrying" >&2
+
+remove_run_files() {
+  # Another run may own them while this one waits for the lock.
+  [[ -n $owns_runtime ]] || return 0
+  find "$runtime" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+}
+
+# Failure policy after the services were stopped: the pair is marked as failed, so the next check does
+# not retry it, and the copy of the run leaves the rotation. Before up, the services that were stopped
+# are started again with their previous containers: no database has changed yet. From up on there is
+# no rollback, as migrations only go forward. Called by finish, with the files of the run still there.
+apply_failure_policy() {
+  printf '%s %s\n' "$commit" "$fingerprint" > "$state/failed.tmp" && mv -- "$state/failed.tmp" "$state/failed" ||
+    echo "Could not mark $commit as failed in $state/failed" >&2
+  if [[ -n $copy_name ]]; then
+    install -d -o root -g root -m 700 "$failed_backups" &&
+    if [[ -d $backups/$copy_name ]]; then
+      mv -- "$backups/$copy_name" "$failed_backups/$copy_name" &&
+        echo "The copy taken before this deployment is kept in $failed_backups/$copy_name" >&2
+    elif [[ -d $backups/.pending-$copy_name ]]; then
+      mv -- "$backups/.pending-$copy_name" "$failed_backups/$copy_name.incomplete" &&
+        echo "The incomplete copy is kept in $failed_backups/$copy_name.incomplete" >&2
+    fi || echo "Could not move the copy of this deployment to $failed_backups" >&2
   fi
+  if [[ -z $starting && ${#was_running[@]} -gt 0 ]]; then
+    if logged compose start "${was_running[@]}" >/dev/null; then
+      echo "Started the previous ${was_running[*]} again" >&2
+    else
+      echo "Could not start the previous ${was_running[*]} again; root can read $deployment_log" >&2
+    fi
+  fi
+}
+
+# Runs on every exit, signals included. A second signal must not cut the cleanup short.
+finish() {
+  local code=$?
+  trap '' HUP INT TERM
+  set +e
+  case $result in
+    status) outcome=status ;;
+    nothing) outcome=nothing; echo "Nothing to deploy: $skip" ;;
+    deployed) outcome=deployed; echo "Deployed $commit" ;;
+    *)
+      (( code != 0 )) || code=1
+      if [[ -n $stopping ]]; then
+        outcome=failed-after-stopping
+        apply_failure_policy
+        echo "Deployment of $commit failed: ${reason:-unexpected error (exit $code)}. It is marked as failed" \
+          'and not retried until a secret changes, a newer commit arrives or root runs happymeal-deploy retry' >&2
+      else
+        outcome=failed-before-stopping
+        echo "Deployment check failed: ${reason:-unexpected error (exit $code)}." \
+          'Nothing was changed; the next check retries' >&2
+      fi
+      ;;
+  esac
+  remove_run_files || echo "Could not delete the files of this run in $runtime" >&2
+  exec 9>&-
+  # The lock is not held while reporting, which is bounded and never changes the result or the state.
+  report_run "${reason:-unexpected error (exit $code)}"
   exit "$code"
 }
-trap on_exit EXIT
-# Stop the outbox worker as well as HTTP writes before making the recovery snapshot.
-stopped=true
-compose stop -t 60 api
-temporary_backup=$(mktemp "$backups/.pending-XXXXXXXX")
-compose exec -T postgres pg_dump -U happymeal -d happymeal -Fc > "$temporary_backup"
-test -s "$temporary_backup"
-compose exec -T postgres pg_restore --list < "$temporary_backup" >/dev/null
-backup="$backups/$(date -u +%Y%m%dT%H%M%S%N)-$sha.dump"
-mv "$temporary_backup" "$backup"
-temporary_backup=''
-# Only completed, validated dumps participate in retention. All filenames are generated here.
-mapfile -t dumps < <(find "$backups" -maxdepth 1 -type f -name '*.dump' -printf '%f\n' | sort -r)
-for ((i=3; i<${#dumps[@]}; i++)); do rm -- "$backups/${dumps[i]}"; done
-printf 'sha=%s\nprevious_image=%s\nbackup=%s\n' "$sha" "$old_image" "$backup" > "$state/needs-recovery"
-migrating=true
-# Private server log: migration diagnostics must not enter the Actions output.
-compose run --rm --no-deps migrate > "$state/migration.log" 2>&1 || {
-  echo "Migration failed; root can inspect $state/migration.log" >&2; exit 1;
-}
-compose up -d --no-deps --pull never api
-ready=false
-for ((attempt=0; attempt<30; attempt++)); do
-  if curl --fail --silent --max-time 3 http://127.0.0.1:8091/health >/dev/null; then
-    ready=true; break
-  fi
-  sleep 2
-done
-[[ $ready == true ]] || { echo 'API verification failed; manual recovery required' >&2; exit 1; }
-printf 'sha=%s\nprevious_image=%s\nbackup=%s\n' "$sha" "$old_image" "$backup" > "$state/current.tmp"
-mv "$state/current.tmp" "$state/current"
-rm -- "$state/needs-recovery"
-# The API is already verified and recorded; a web, recognizer or RabbitMQ failure must not block
-# later deployments, and none of them prevents the others from being deployed.
-failed=false
-report_failure() {
-  echo "API deployed and healthy; $1 for $sha; rerun the same commit to retry" >&2
-  failed=true
-}
-# Usage: wait_healthy SERVICE [ATTEMPTS], with 2 seconds between attempts.
-wait_healthy() {
-  local attempt id
-  for ((attempt=0; attempt<${2:-30}; attempt++)); do
-    id=$(compose ps -q "$1") || id=
-    if [[ -n $id && $(docker inspect -f '{{.State.Health.Status}}' "$id") == healthy ]]; then
-      return 0
-    fi
-    sleep 2
-  done
-  return 1
-}
-if ! compose up -d --no-deps --pull never web; then
-  report_failure 'web failed to start'
-elif ! wait_healthy web; then
-  report_failure 'web did not become healthy'
-fi
-# The recognizer, RabbitMQ and the menu service are optional: they are not even downloaded until the API is
-# verified. The deployment lock is held, so a stalled download must not last for ever.
-# Usage: pull_optional SERVICE...; fails if the download fails or takes more than 180 seconds.
-pull_optional() {
-  local pulled=true
-  compose_limit=(timeout --kill-after=10s 180s)
-  compose pull "$@" || pulled=false
-  compose_limit=()
-  [[ $pulled == true ]]
-}
-deploy_optional() {
-  if ! pull_optional "$1"; then
-    report_failure "$1 image could not be pulled"
-  elif ! compose up -d --no-deps --pull never "$1"; then
-    report_failure "$1 failed to start"
-  elif ! wait_healthy "$1" "$2"; then
-    report_failure "$1 did not become healthy"
-  fi
-}
-deploy_optional recognizer 30
-# RabbitMQ is first checked after 15 s and then every 15 s, with a 60 s start period: wait 120 s.
-deploy_optional rabbitmq 60
+trap finish EXIT
+trap 'exit 129' HUP
+trap 'exit 130' INT
+trap 'exit 143' TERM
 
-# The menu service has its own database and user inside the existing PostgreSQL container. PostgreSQL only
-# creates its first database on an empty volume, so every deployment creates what is missing, which can be
-# repeated: the user owns its database and gets the password of MENUPLANNING_DB_PASSWORD in runtime.env.
-# The password reaches psql through its standard input, never as an argument. It is read as data and limited
-# to characters that need no quoting in SQL, in a Compose file or in a connection string.
-prepare_menuplanning_database() {
-  local password
-  password=$(sed -n 's/^MENUPLANNING_DB_PASSWORD=//p' /etc/happymeal/runtime.env | tail -n 1) || return 1
-  # Compose accepts one pair of quotes around the value in an env file.
-  local double='^"(.*)"$' single="^'(.*)'\$"
-  if [[ $password =~ $double || $password =~ $single ]]; then password=${BASH_REMATCH[1]}; fi
-  [[ $password =~ ^[A-Za-z0-9._~+/=-]+$ ]] || {
-    echo 'MENUPLANNING_DB_PASSWORD must be set in runtime.env, with only letters, digits and . _ ~ + / = -' >&2
+# Prints its argument with every secret value replaced, longest first, so that a secret that is part
+# of another one cannot leave the rest of the longer one visible. Values shorter than 4 characters are
+# left alone: they would mangle every message. The values reach sort through a pipe, never as arguments.
+redact() {
+  local text=$1 value
+  while IFS= read -r value; do
+    (( ${#value} < 4 )) || text=${text//"$value"/***}
+  done < <(printf '%s\n' "${secret_values[@]}" | awk '{ print length($0) "\t" $0 }' | sort -rn | cut -f2-)
+  printf '%s' "$text"
+}
+
+# redacted COMMAND...: runs the command with every secret value in its error messages replaced; the
+# messages stay in memory. Standard output is kept.
+redacted() {
+  local status=0 output
+  { output=$("$@" 2>&1 1>&3 3>&-) || status=$?; } 3>&1
+  [[ -z $output ]] || printf '%s\n' "$(redact "$output")" >&2
+  return "$status"
+}
+
+# logged COMMAND...: as redacted, but the messages go to the private log of the deployment.
+logged() {
+  local status=0 output
+  printf '$ %s\n' "$*" >> "$deployment_log"
+  { output=$("$@" 2>&1 1>&3 3>&-) || status=$?; } 3>&1
+  [[ -z $output ]] || printf '%s\n' "$(redact "$output")" >> "$deployment_log"
+  printf '(exit %s)\n' "$status" >> "$deployment_log"
+  return "$status"
+}
+
+# ---- Reporting: a GitHub deployment on testing and a healthchecks.io ping ----
+# The token and the ping address are secrets: they reach curl through its standard input, as its
+# configuration, never as arguments, and curl is silent because its messages may hold the address.
+# Every call is bounded to about a minute; a report that cannot be sent never changes the result.
+
+# short_text TEXT: TEXT redacted, as one line of printable ASCII of at most 140 characters.
+short_text() {
+  local text
+  text=$(redact "$1")
+  text=${text//[^[:print:]]/ }
+  printf '%s' "${text:0:140}"
+}
+# config_quote TEXT: TEXT escaped for a double-quoted string of the curl configuration.
+config_quote() {
+  local text=${1//\\/\\\\}
+  printf '%s' "${text//\"/\\\"}"
+}
+
+# github_post PATH BODY: posts the JSON BODY to PATH of the repository and prints the answer.
+github_post() {
+  # Only characters that cannot change the curl configuration.
+  [[ $deployments_token =~ ^[A-Za-z0-9_]+$ ]] || return 1
+  printf 'url = "%s"\nheader = "%s"\nheader = "%s"\nheader = "%s"\nheader = "%s"\ndata-raw = "%s"\n' \
+    "$github_api$1" "Authorization: Bearer $deployments_token" 'Accept: application/vnd.github+json' \
+    'X-GitHub-Api-Version: 2022-11-28' 'Content-Type: application/json' "$(config_quote "$2")" |
+    timeout 60 curl -q --config - --silent --fail --max-time 15 --retry 2 --retry-max-time 40 2>/dev/null
+}
+
+# set_github_status STATE DESCRIPTION
+set_github_status() {
+  local body
+  body=$(jq -nc --arg state "$1" --arg description "$(short_text "$2")" \
+    '{state: $state, description: $description}') &&
+    github_post "/deployments/$github_deployment/statuses" "$body" >/dev/null || {
+    github_failed=1
+    echo "Could not set the GitHub deployment of $commit to $1" >&2
     return 1
   }
-  compose exec -T postgres psql -U happymeal -d happymeal -v ON_ERROR_STOP=1 -q <<SQL
-\set pw '$password'
-SELECT format('CREATE ROLE menuplanning LOGIN PASSWORD %L', :'pw') WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'menuplanning') \gexec
-SELECT format('ALTER ROLE menuplanning LOGIN PASSWORD %L', :'pw') \gexec
-SELECT 'CREATE DATABASE menuplanning OWNER menuplanning' WHERE NOT EXISTS (SELECT FROM pg_database WHERE datname = 'menuplanning') \gexec
-SQL
 }
-deploy_menuplanning() {
-  if ! pull_optional menuplanning menuplanning-migrate; then
-    report_failure 'menuplanning image could not be pulled'; return 0
+
+# Right before the services are stopped: a deployment of the commit on testing, in progress. A
+# failure is reported to healthchecks.io at the end and does not stop the deployment.
+start_github_deployment() {
+  local body answer id
+  if [[ -z $deployments_token ]]; then
+    github_failed=1
+    echo 'GITHUB_DEPLOYMENTS_TOKEN is missing in the Bitwarden project: GitHub is not updated' >&2
+    return 0
   fi
-  if ! prepare_menuplanning_database; then
-    report_failure 'menuplanning database could not be created'; return 0
+  body=$(jq -nc --arg ref "$commit" --arg environment "$github_environment" \
+    '{ref: $ref, environment: $environment, auto_merge: false, required_contexts: [],
+      description: "Pull deployment by happymeal-deploy"}') &&
+    answer=$(github_post /deployments "$body") &&
+    id=$(jq -r '.id // empty' <<< "$answer" 2>/dev/null) && [[ $id =~ ^[0-9]+$ ]] || {
+    github_failed=1
+    echo "Could not create the GitHub deployment of $commit" >&2
+    return 0
+  }
+  github_deployment=$id
+  set_github_status in_progress 'Stopping the writers, copying the databases and starting every service' || true
+}
+
+# send_ping success|fail MESSAGE: the address comes from deploy.conf, so that a run that fails
+# before or at Bitwarden is reported too.
+send_ping() {
+  local url=$healthchecks_url
+  if [[ ! $url =~ $ping_url_pattern ]]; then
+    echo 'No notice was sent to healthchecks.io: HEALTHCHECKS_URL could not be read' >&2
+    return 0
   fi
-  # Private server log, as for the API migration. A failure leaves the running service as it is.
-  if ! compose run --rm --no-deps menuplanning-migrate > "$state/menuplanning-migration.log" 2>&1; then
-    echo "Migration of menuplanning failed; root can inspect $state/menuplanning-migration.log" >&2
-    report_failure 'menuplanning migration failed'; return 0
+  [[ $1 == success ]] || url+=/fail
+  printf 'url = "%s"\ndata-raw = "%s"\n' "$url" "$(config_quote "$(short_text "$2")")" |
+    timeout 60 curl -q --config - --silent --fail --max-time 10 --retry 2 --retry-max-time 30 \
+      >/dev/null 2>&1 ||
+    echo "The $1 notice could not be sent to healthchecks.io (curl exit $?)" >&2
+}
+
+# report_run REASON: called once by finish, from $outcome; status reports nothing. Only a run that
+# created a GitHub deployment gives it a final status.
+report_run() {
+  local ping=success message
+  case $outcome in
+    status) return 0 ;;
+    nothing) message='Nothing to deploy' ;;
+    deployed) message="Deployed $commit" ;;
+    failed-before-stopping) ping=fail; message="Failed before stopping anything: $1" ;;
+    *) ping=fail; message="Failed after stopping the services: $1" ;;
+  esac
+  if [[ -n $github_deployment ]]; then
+    if [[ $outcome == deployed ]]; then
+      set_github_status success 'Deployed with every service healthy'
+    else
+      set_github_status failure "$1"
+    fi
   fi
-  if ! compose up -d --no-deps --pull never menuplanning; then
-    report_failure 'menuplanning failed to start'; return 0
+  if [[ -n $github_failed ]]; then
+    ping=fail
+    message="GitHub could not be updated. $message"
   fi
-  # The image has no shell tools for a Docker health check: /health is read on the loopback port, as for the API.
-  local attempt
-  for ((attempt=0; attempt<30; attempt++)); do
-    if curl --fail --silent --max-time 3 http://127.0.0.1:8093/health >/dev/null; then return 0; fi
-    sleep 2
+  send_ping "$ping" "$message"
+}
+
+# Fails unless the file exists, belongs to root and nobody else can read or change it.
+check_private_file() {
+  local owner mode
+  [[ -f $1 ]] || fail "$1 not found"
+  read -r owner mode < <(stat -c '%u %a' -- "$1") || fail "Cannot read the permissions of $1"
+  [[ $owner == 0 ]] && (( (8#$mode & 077) == 0 )) || fail "$1 must belong to root with mode 600"
+}
+
+# Phase 1 · settings: "NAME=value" lines; blank lines and lines starting with # are ignored.
+read_configuration() {
+  local tool line number=0
+  for tool in bws curl docker flock git jq; do
+    command -v "$tool" >/dev/null || fail "$tool is not installed"
   done
-  report_failure 'menuplanning did not become healthy'
+  check_private_file "$config_file"
+  # Read before the token file is checked, so that a missing or unsafe token is reported too.
+  while IFS= read -r line || [[ -n $line ]]; do
+    number=$((number + 1))
+    [[ ! $line =~ ^[[:space:]]*(#|$) ]] || continue
+    [[ $line =~ ^([A-Z_]+)=(.*)$ ]] || fail "Invalid line $number in $config_file"
+    case ${BASH_REMATCH[1]} in
+      BWS_PROJECT_ID) project_id=${BASH_REMATCH[2]} ;;
+      # Optional: the Bitwarden cloud of the organization. Empty or absent means bitwarden.com.
+      BWS_SERVER_URL) server_url=${BASH_REMATCH[2]} ;;
+      # A secret: it is never printed. Used to report each run.
+      HEALTHCHECKS_URL) healthchecks_url=${BASH_REMATCH[2]} ;;
+      *) fail "Unknown setting ${BASH_REMATCH[1]} on line $number of $config_file" ;;
+    esac
+  done < "$config_file"
+  secret_values+=("$healthchecks_url")
+  check_private_file "$token_file"
+  IFS= read -r access_token < "$token_file" || [[ -n $access_token ]] || fail "$token_file is empty"
+  [[ -n $access_token ]] || fail "$token_file is empty"
+  secret_values+=("$access_token")
+  [[ $project_id =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]] ||
+    fail "BWS_PROJECT_ID in $config_file must be the id of the Bitwarden project"
+  # The access token is sent to this server, so only the two Bitwarden clouds are accepted.
+  [[ -z $server_url || $server_url =~ ^https://vault\.bitwarden\.(com|eu)$ ]] ||
+    fail "BWS_SERVER_URL in $config_file must be https://vault.bitwarden.com or https://vault.bitwarden.eu"
+  [[ $healthchecks_url =~ $ping_url_pattern ]] ||
+    fail "HEALTHCHECKS_URL in $config_file must be an https URL without a trailing slash or query"
 }
-deploy_menuplanning
-[[ $failed == false ]] || exit 1
-echo "Deployment healthy: $sha"
+
+# Shared with the scheduled backups (deploy/backup/happymeal-backup), which hold it while dumping.
+take_lock() {
+  install -d -o root -g root -m 700 "$state" || fail "Cannot create $state"
+  exec 9>"$state/lock"
+  flock -w 600 9 || fail 'Another deployment or a backup is still running'
+}
+
+prepare_run_files() {
+  install -d -o root -g root -m 700 "$runtime" || fail "Cannot create $runtime"
+  owns_runtime=1
+  # Left by a run that could not clean up (power loss, SIGKILL). Safe under the lock.
+  remove_run_files || fail "Cannot clean $runtime"
+  install -d -m 700 "$docker_config" "$run_home" || fail "Cannot create the folders of the run in $runtime"
+  # The registry login, and any temporary file of the tools, stay in the files of the run.
+  export DOCKER_CONFIG=$docker_config TMPDIR=$runtime
+}
+
+# The access token reaches bws through its environment, never as an argument. HOME is the run's, so
+# bws keeps no state between runs.
+list_secrets() {
+  local server=()
+  [[ -z $server_url ]] || server=(--server-url "$server_url")
+  BWS_ACCESS_TOKEN=$access_token HOME=$run_home timeout 120 \
+    bws "${server[@]}" secret list "$project_id" --output env > "$download"
+}
+
+# Phase 1 · secrets: one NAME="value" line per secret, which Compose reads as an env file. Anything
+# else (a name that bws comments out, a quote or a line break in a value) is not guessed. Values
+# with $ or a backslash are refused too: Compose would interpolate or unescape them in a
+# double-quoted value and the containers would get another value. Names starting with COMPOSE_ are
+# refused, as Compose reads them from the env file as its own settings.
+download_secrets() {
+  local line number=0 name value hint='check the secret names and that no value has a quote or a line break'
+  local -A seen=()
+  redacted list_secrets || fail "Bitwarden did not return the secrets (exit $?)"
+  [[ -s $download ]] || fail 'the Bitwarden project has no secrets'
+  : > "$secrets_file" || fail 'cannot write the secrets file'
+  while IFS= read -r line || [[ -n $line ]]; do
+    number=$((number + 1))
+    [[ $line =~ ^([A-Za-z_][A-Za-z0-9_]*)=\"([^\"]*)\"$ ]] ||
+      fail "line $number of the Bitwarden secrets is not NAME=\"value\" ($hint)"
+    name=${BASH_REMATCH[1]}
+    value=${BASH_REMATCH[2]}
+    [[ -z ${seen[$name]:-} ]] || fail "more than one Bitwarden secret is named $name"
+    seen[$name]=1
+    [[ $name != COMPOSE_* ]] || fail "Bitwarden secret $name: names starting with COMPOSE_ are Compose settings"
+    [[ $value != *[\$\\]* ]] ||
+      fail "Bitwarden secret $name has a \$ or a backslash, which Compose would change; use other characters"
+    secret_values+=("$value")
+    # The two tokens are used by this script only. Leaving them out of what Compose reads keeps them
+    # out of the containers, and out of the fingerprint: rotating only a token does not deploy again.
+    case $name in
+      GHCR_READ_TOKEN) ghcr_token=$value ;;
+      GITHUB_DEPLOYMENTS_TOKEN) deployments_token=$value ;;
+      *) printf '%s\n' "$line" >> "$secrets_file" || fail 'cannot write the secrets file' ;;
+    esac
+  done < "$download"
+  rm -f -- "$download" || fail "cannot delete $download"
+  fingerprint=$(sort "$secrets_file" | sha256sum) || fail 'cannot compute the secrets fingerprint'
+  fingerprint=${fingerprint%% *}
+}
+
+# Phase 1 · registry login with the read:packages token, through standard input.
+log_in_to_registry() {
+  [[ -n $ghcr_token ]] || fail 'GHCR_READ_TOKEN is missing in the Bitwarden project'
+  printf '%s\n' "$ghcr_token" |
+    redacted timeout 60 docker login "$registry" --username "$registry_user" --password-stdin >/dev/null ||
+    fail "login to $registry failed (check GHCR_READ_TOKEN)"
+}
+
+# Phase 1 · the commit behind the develop tag, from the label that CI sets on the image.
+read_channel_commit() {
+  timeout 300 docker pull --quiet "$channel_image" >/dev/null || fail "cannot pull $channel_image"
+  commit=$(timeout 60 docker image inspect --format '{{index .Config.Labels "org.opencontainers.image.revision"}}' \
+    "$channel_image") || fail "cannot inspect $channel_image"
+  [[ $commit =~ ^[0-9a-f]{40}$ ]] ||
+    fail "$channel_image has no valid org.opencontainers.image.revision label"
+}
+
+# Prints the "COMMIT FINGERPRINT" pair of a state file, or nothing when there is none.
+recorded_pair() {
+  local file=$state/$1 pair
+  [[ -e $file ]] || return 0
+  pair=$(< "$file") || return 1
+  [[ $pair =~ ^[0-9a-f]{40}\ [0-9a-f]{64}$ ]] || return 1
+  printf '%s\n' "$pair"
+}
+
+# Phase 1 · the state keeps only commits and fingerprints, never values.
+check_state() {
+  local pair="$commit $fingerprint" deployed failed
+  deployed=$(recorded_pair deployed) || fail "invalid state file $state/deployed"
+  failed=$(recorded_pair failed) || fail "invalid state file $state/failed"
+  if [[ $action == retry ]]; then
+    if [[ $pair == "$failed" ]]; then
+      rm -f -- "$state/failed" || fail "cannot clear $state/failed"
+      failed=''
+      echo "Cleared the failed mark of $commit with the current secrets"
+    else
+      echo "$commit with the current secrets is not marked as failed"
+    fi
+  fi
+  if [[ $pair == "$deployed" ]]; then
+    skip="$commit is deployed with the current secrets"
+  elif [[ $pair == "$failed" ]]; then
+    skip="$commit failed with the current secrets; change a secret, wait for a newer commit or run happymeal-deploy retry"
+  fi
+}
+
+# git with no system or user configuration and no hooks: nothing of the checkout runs.
+run_git() {
+  env -i PATH="$PATH" HOME="$run_home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null GIT_TERMINAL_PROMPT=0 \
+    timeout 300 git -C "$checkout" -c core.hooksPath=/dev/null "$@"
+}
+
+# Phase 2 · a fresh, root-only checkout of the one commit.
+fetch_commit() {
+  local head compose_file=$checkout/$compose_path
+  rm -rf -- "$checkout" || fail "cannot remove $checkout"
+  install -d -o root -g root -m 700 "$checkout" || fail "cannot create $checkout"
+  run_git init --quiet --template= || fail "cannot create a repository in $checkout"
+  run_git fetch --quiet --depth 1 --no-tags "$repository" "$commit" || fail "cannot fetch $commit"
+  run_git checkout --quiet --force --detach FETCH_HEAD || fail "cannot check out $commit"
+  head=$(run_git rev-parse HEAD) || fail 'cannot read the checked-out commit'
+  [[ $head == "$commit" ]] || fail "the checkout is not at $commit"
+  # A symbolic link in the path would make Compose read a file of the server.
+  [[ $(realpath -e -- "$compose_file") == "$compose_file" ]] ||
+    fail "$compose_path of $commit is missing or is not a regular file of the checkout"
+}
+
+# The project of the commit, with only the secrets file and the image tag: no variable of this
+# script's environment reaches Compose. Every call is bounded, as the lock is held.
+compose() {
+  env -i PATH="$PATH" HOME="$run_home" DOCKER_CONFIG="$docker_config" HAPPYMEAL_TAG="sha-$commit" \
+    timeout --kill-after=10s 1800s docker compose --project-name happymeal \
+    --project-directory "$checkout/${compose_path%/*}" --env-file "$secrets_file" \
+    -f "$checkout/$compose_path" "$@"
+}
+
+# Phase 2 · checks on the raw Compose file, before Compose reads it. Compose resolves include (with its
+# own env files and project folder) and extends with a file while it renders, reading files of the
+# server as root that never show in the rendered configuration, so both are refused here. The check is
+# on the text, as no YAML parser is installed, and fails closed against YAML that can spell a key
+# without writing it:
+# - only printable ASCII, tabs and line feeds: no other encoding (UTF-16 hides every word) and no
+#   look-alike characters;
+# - no "include" or "extends" anywhere, in any case, comments included. Anchors, aliases and merge
+#   keys only reuse text written elsewhere in the file, so the words would still be found. Plain
+#   extends with another service of the same file is refused too: the file does not use it;
+# - no "!", which starts a YAML tag: !!binary turns base64 into any key, and a tag can be written
+#   with %-escapes;
+# - no \x, \u or \U escape and no backslash at the end of a line, the only ways in which a double-
+#   quoted key can spell letters it does not contain.
+# A Compose file that needs any of these must change this script, which is installed by root.
+# Rendering as an unprivileged user was not used: Compose silently skips an optional env file of an
+# include that it cannot read, and root would then read it.
+check_raw_compose() {
+  local file=$checkout/$compose_path others
+  others=$(LC_ALL=C tr -d '\011\012\040-\176' < "$file" | wc -c) || fail "cannot read $compose_path"
+  (( others == 0 )) || fail "$compose_path of $commit has characters other than printable ASCII"
+  ! grep -q -i -E 'include|extends' "$file" ||
+    fail "$compose_path of $commit uses include or extends, which read other files"
+  ! grep -q -F '!' "$file" || fail "$compose_path of $commit has a ! (YAML tag)"
+  ! grep -q -E '\\[xuU]|\\$' "$file" ||
+    fail "$compose_path of $commit has a \\x, \\u or \\U escape or a backslash at the end of a line"
+}
+
+# Rejected in the rendered configuration, where Compose has already resolved short syntax and
+# variables. Besides the settings of the plan (host paths, the Docker socket, privileged, host
+# network, PID and IPC namespaces, cap_add, devices, security_opt that lowers confinement):
+# - mounts other than named volumes and tmpfs, the only kinds the file uses (a bind is a host path);
+# - volumes_from, which copies the mounts of another container, and a top-level volume with
+#   driver_opts, as the local driver can bind any host path; secrets and configs read from a file;
+# - env_file and label_file, which copy a file of the server into the container;
+# - the other host namespaces (uts, userns_mode, cgroup) and joining the network, PID or IPC
+#   namespace of another container, which may be the host's;
+# - a top-level network named host or external (the host network can be joined that way without
+#   network_mode; the file declares no network);
+# - gpus, device_cgroup_rules and device reservations under deploy, which give device access as
+#   devices does;
+# - build, which would run the Dockerfile of the checkout: only registry images are deployed;
+# - provider, for which Compose runs a program of the server;
+# - post_start and pre_stop hooks that run privileged;
+# - any security_opt except no-new-privileges (AppArmor, seccomp, SELinux labels and system paths
+#   can all be turned off there, and a custom seccomp profile is a file of the server).
+# Only names are printed, never values, which may hold a secret.
+rejection_filter='
+  def shared_namespace: type == "string" and (. == "host" or startswith("container:"));
+  def confining: IN("no-new-privileges", "no-new-privileges:true", "no-new-privileges=true");
+  (.services // {} | to_entries[] | .key as $service | .value | (
+    ((.volumes // [])[] | select(.type != "volume" and .type != "tmpfs") | "a \(.type) mount"),
+    ((.volumes // [])[] | select([.source, .target] | map(strings) | any(test("docker\\.sock")))
+      | "a mount of the Docker socket"),
+    (select(.privileged == true) | "privileged"),
+    (select(.network_mode | shared_namespace) | "network_mode"),
+    (select(.pid | shared_namespace) | "pid"),
+    (select(.ipc | shared_namespace) | "ipc"),
+    (select(.uts == "host") | "uts"),
+    (select(.userns_mode == "host") | "userns_mode"),
+    (select(.cgroup == "host") | "cgroup"),
+    (select((.cap_add // []) | length > 0) | "cap_add"),
+    (select((.devices // []) | length > 0) | "devices"),
+    (select((.device_cgroup_rules // []) | length > 0) | "device_cgroup_rules"),
+    (select(.gpus != null) | "gpus"),
+    (select((.deploy.resources.reservations.devices // []) | length > 0) | "deploy device reservations"),
+    (select((.security_opt // []) | all(confining) | not) | "security_opt"),
+    (select((.volumes_from // []) | length > 0) | "volumes_from"),
+    (select(.env_file != null) | "env_file"),
+    (select(.label_file != null) | "label_file"),
+    (select(.build != null) | "build"),
+    (select(.provider != null) | "provider"),
+    (select((.post_start // []) + (.pre_stop // []) | any(.privileged == true)) | "a privileged hook")
+  ) | "service \($service): \(.)"),
+  (.networks // {} | to_entries[] | select(.value.name == "host" or (.value.external // false) != false)
+    | "network \(.key): host or external"),
+  (.volumes // {} | to_entries[] | select(.value.driver_opts != null) | "volume \(.key): driver_opts"),
+  (.secrets // {} | to_entries[] | select(.value.file != null) | "secret \(.key): file"),
+  (.configs // {} | to_entries[] | select(.value.file != null) | "config \(.key): file")
+'
+
+# Phase 2 · render the Compose file of the commit and check it before anything uses it. env files
+# are not resolved, so that env_file is still visible to the check, and every profile is enabled, so
+# that services of a profile are checked too.
+check_compose() {
+  local findings line
+  check_raw_compose
+  redacted compose --profile '*' config --no-env-resolution --format json > "$rendered" ||
+    fail "docker compose config failed for $compose_path of $commit"
+  findings=$(jq -r "$rejection_filter" "$rendered") || fail 'cannot check the rendered Compose configuration'
+  if [[ -n $findings ]]; then
+    while IFS= read -r line; do echo "Rejected Compose setting: $line" >&2; done <<< "$findings"
+    fail "the Compose file of $commit uses settings that reach the host"
+  fi
+}
+
+# Phase 2 · every image of the project, with the registry login.
+pull_images() {
+  redacted compose pull --quiet || fail "cannot pull the images of $commit"
+}
+
+# Phase 3, still read-only · which databases to copy. A database that exists is always copied. On a
+# fresh server there is no PostgreSQL and no data volume yet: there is nothing to copy and up creates
+# them. A PostgreSQL that is not running while one of its data volumes exists is a failure before
+# stopping: copying is impossible and starting it is a decision for root. A database that does not
+# exist yet (menuplanning before its first deployment) is not copied; up creates it.
+# Every "does not exist" is confirmed by a command that succeeded; any error, time-out or unexpected
+# answer fails before anything is stopped, so a copy is never skipped by doubt.
+existing_databases=()
+find_databases() {
+  local container volume volumes listed database
+  container=$(logged compose ps --status running --quiet postgres) || fail 'cannot list the containers'
+  if [[ -z $container ]]; then
+    # Every named volume of postgres, by its Docker name; a volume without a name is not guessed.
+    volumes=$(jq -r '. as $config | .services.postgres.volumes // [] | .[] | select(.type == "volume")
+      | $config.volumes[.source].name // ""' "$rendered") || fail 'cannot read the data volumes of postgres'
+    while IFS= read -r volume; do
+      [[ -n $volume || -z $volumes ]] || fail 'a data volume of postgres has no name in the rendered configuration'
+      [[ -n $volume ]] || continue
+      # The name filter matches parts of names: only an exact name in a successful listing counts.
+      listed=$(timeout 60 docker volume ls -q --filter "name=$volume") ||
+        fail "cannot find out whether the data volume $volume exists"
+      ! grep -qxF -- "$volume" <<< "$listed" ||
+        fail "PostgreSQL is not running but its data volume $volume exists; start it before deploying"
+    done <<< "$volumes"
+    echo 'No PostgreSQL and no data volume yet: there is nothing to copy'
+    return 0
+  fi
+  listed=$(logged compose exec -T postgres psql -U happymeal -d postgres -tA -c \
+    "SELECT datname FROM pg_database WHERE datname IN ('happymeal', 'menuplanning')" < /dev/null) ||
+    fail "cannot list the databases; root can read $deployment_log"
+  for database in "${databases[@]}"; do
+    if grep -qx -- "$database" <<< "$listed"; then
+      existing_databases+=("$database")
+    else
+      echo "Database $database does not exist yet: it is not copied"
+    fi
+  done
+}
+
+# Phase 3 · stop the writers that are running, then copy every existing database.
+stop_writers() {
+  local running
+  running=$(logged compose ps --status running --services "${writers[@]}") || fail 'cannot list the services'
+  [[ -z $running ]] || mapfile -t was_running <<< "$running"
+  start_github_deployment
+  stopping=1
+  logged compose stop -t 60 "${writers[@]}" >/dev/null ||
+    fail "cannot stop ${writers[*]}; root can read $deployment_log"
+}
+
+back_up() {
+  local database pending dump
+  (( ${#existing_databases[@]} > 0 )) || return 0
+  copy_name=$(date -u +%Y%m%dT%H%M%S%N)-$commit
+  pending=$backups/.pending-$copy_name
+  install -d -o root -g root -m 700 "$backups" "$pending" || fail "cannot create $pending"
+  for database in "${existing_databases[@]}"; do
+    dump=$pending/$database.dump
+    logged compose exec -T postgres pg_dump -U happymeal -d "$database" -Fc < /dev/null > "$dump" ||
+      fail "the copy of $database failed; root can read $deployment_log"
+    [[ -s $dump ]] || fail "the copy of $database is empty"
+    logged compose exec -T postgres pg_restore --list < "$dump" > /dev/null ||
+      fail "the copy of $database cannot be read back; root can read $deployment_log"
+  done
+  mv -- "$pending" "$backups/$copy_name" || fail "cannot move the copy to $backups/$copy_name"
+  echo "Copy before deploying: $backups/$copy_name"
+}
+
+# Phase 4 · every service healthy, with the checked Compose file of the commit.
+start_services() {
+  starting=1
+  logged compose up -d --wait --wait-timeout 600 --remove-orphans --pull never >/dev/null ||
+    fail "docker compose up did not finish with every service healthy; root can read $deployment_log"
+  printf '%s %s\n' "$commit" "$fingerprint" > "$state/deployed.tmp" &&
+    mv -- "$state/deployed.tmp" "$state/deployed" || fail "cannot record $commit in $state/deployed"
+}
+
+# Prints the copies in the rotation, newest first. Only names generated here count.
+list_copies() {
+  find "$backups" -mindepth 1 -maxdepth 1 -type d -printf '%f\n' 2>/dev/null |
+    grep -E '^[0-9]{8}T[0-9]{15}-[0-9a-f]{40}$' | sort -r || true
+}
+
+# Only after a successful deployment, so that failed runs never rotate a good copy away. The copy of
+# this run is always kept, with the newest others up to the limit: names carry the time of the server,
+# and after a wrong or corrected clock the new copy may sort among the oldest.
+rotate_copies() {
+  local copy others=$kept_copies
+  [[ -z $copy_name ]] || others=$((kept_copies - 1))
+  list_copies | { grep -vxF -- "${copy_name:-.}" || true; } | tail -n +$((others + 1)) | while IFS= read -r copy; do
+    rm -rf -- "${backups:?}/$copy" && echo "Removed the old copy $backups/$copy"
+  done || echo "Could not remove the old copies in $backups" >&2
+}
+
+# Needs neither Bitwarden nor the registry, and never prints a value.
+show_status() {
+  local name pair
+  for name in deployed failed; do
+    pair=$(recorded_pair "$name") || pair='invalid state file'
+    if [[ $pair =~ ^([0-9a-f]{40})\ ([0-9a-f]{12}) ]]; then
+      pair="${BASH_REMATCH[1]} (secrets ${BASH_REMATCH[2]})"
+    fi
+    printf '%-9s %s\n' "${name^}:" "${pair:-none}"
+  done
+  echo "Copies kept in $backups:"
+  list_copies | sed 's/^/  /'
+  echo "Copies of failed deployments in $failed_backups:"
+  find "$failed_backups" -mindepth 1 -maxdepth 1 -printf '  %f\n' 2>/dev/null | sort -r || true
+  result=status
+}
+
+main() {
+  if [[ $action == status ]]; then
+    show_status
+    exit 0
+  fi
+  read_configuration
+  take_lock
+  prepare_run_files
+  download_secrets
+  log_in_to_registry
+  read_channel_commit
+  check_state
+  if [[ -n $skip ]]; then
+    result=nothing
+    exit 0
+  fi
+  echo "Deploying $commit"
+  fetch_commit
+  check_compose
+  pull_images
+
+  # ---- Deployment ----
+  printf 'Deployment of %s, %s\n' "$commit" "$(date -u +%FT%TZ)" > "$deployment_log" ||
+    fail "cannot write $deployment_log"
+  find_databases
+  stop_writers
+  back_up
+  start_services
+  result=deployed
+  rotate_copies
+  exit 0
+}
+
+main

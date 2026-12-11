@@ -5,24 +5,21 @@ on:
     branches: [develop]
   push:
     branches: [develop]
-    # Documentation alone builds no images and deploys nothing. Pull requests are not
+    # Documentation alone builds no images and moves no `develop` tag. Pull requests are not
     # filtered, because `develop` requires their `test` check.
     paths-ignore:
       - 'docs/**'
       - '**/*.md'
   workflow_dispatch:
-    inputs:
-      deploy:
-        description: Deploy after publishing (disable for initial GHCR setup)
-        type: boolean
-        default: false
 
 permissions:
   contents: read
 
-# Do not interrupt an in-progress migration. PRs have independent validation.
+# Runs on `develop` share one group and are never cancelled, so two publications never race
+# on the `develop` tag: they run one after the other and the latest one moves the tag last.
+# PRs have independent validation.
 concurrency:
-  group: happymeal-testing-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'deployment' }}
+  group: happymeal-testing-${{ github.event_name == 'pull_request' && github.event.pull_request.number || 'publish' }}
   cancel-in-progress: false
 
 jobs:
@@ -90,19 +87,27 @@ jobs:
           echo "Recognizer did not become healthy: $status" >&2
           docker logs recognizer-smoke
           exit 1
+      - name: Deployment Compose starts healthy with up --wait and stops on a failed migration
+        run: |
+          # Reuse the web and recognizer images of the smoke tests; the script builds the other four.
+          docker tag happymeal-web:smoke ghcr.io/juampiii/happymeal-web:ci
+          docker tag happymeal-recognizer:ci ghcr.io/juampiii/happymeal-recognizer:ci
+          bash Happymeal-BE/deploy/test-compose.sh ci
       - name: Deployment failure scenarios
         run: |
           bash -n Happymeal-BE/deploy/install.sh
+          bash -n Happymeal-BE/deploy/happymeal-deploy
           docker run --rm --entrypoint sh -e HAPPYMEAL_DEPLOY_TEST=1 \
             --mount "type=bind,source=$PWD/Happymeal-BE/deploy,target=/source,readonly" \
             postgres:18-alpine -c \
-            'apk add --no-cache bash util-linux coreutils findutils >/dev/null && bash /source/test-deploy.sh'
-      - name: Debian installer and restricted SSH
+            'apk add --no-cache bash util-linux coreutils findutils jq >/dev/null && bash /source/test-deploy.sh && bash /source/test-publish.sh'
+      - name: Deployer installer and systemd units
         run: |
+          bash -n Happymeal-BE/deploy/test-install.sh
           docker run --rm --entrypoint bash -e HAPPYMEAL_DEPLOY_TEST=1 \
             --mount "type=bind,source=$PWD/Happymeal-BE/deploy,target=/source,readonly" \
             debian:trixie-slim -c \
-            'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq openssh-server sudo curl >/dev/null && bash /source/test-install.sh'
+            'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd strace >/dev/null && bash /source/test-install.sh'
       - name: Scheduled database backups
         run: |
           bash -n Happymeal-BE/deploy/backup/happymeal-backup
@@ -132,52 +137,82 @@ jobs:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          # The develop tag step compares commits of the history of `develop`.
+          fetch-depth: 0
       - name: Log in to GHCR
         env:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-      - name: Publish API, migration, web and recognizer images without replacing existing commit tags
+      - name: Publish the six images (API, migration, web, recognizer, menu planning and its migration) without replacing existing commit tags
         env:
           COMMIT_SHA: ${{ github.sha }}
         run: |
           docker buildx create --use --name happymeal-ci
           bash Happymeal-BE/deploy/publish-images.sh "$COMMIT_SHA"
+      - name: Move the develop tag of every image to this commit, API last, unless that moves it backwards
+        id: develop-tag
+        env:
+          COMMIT_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          # Never move `develop` backwards: re-running an older run would make the server deploy
+          # an older commit. Move the tags only when this commit is on `develop` and the commit
+          # behind `happymeal-api:develop` is an ancestor of it (or there is none yet). Fail
+          # rather than move on doubt.
+          # Prints move, newer or off-develop for the run commit $1 and the current commit $2
+          # (empty when the tag does not exist); returns non-zero when git cannot tell.
+          decide_develop_tag() {
+            local rc=0
+            git merge-base --is-ancestor "$1" origin/develop || rc=$?
+            if (( rc == 1 )); then echo off-develop; return 0; fi
+            (( rc == 0 )) || return 1
+            if [[ -z $2 ]]; then echo move; return 0; fi
+            rc=0
+            git merge-base --is-ancestor "$2" "$1" || rc=$?
+            case $rc in
+              0) echo move ;;
+              1) echo newer ;;
+              *) return 1 ;;
+            esac
+          }
+          git fetch --no-tags origin +refs/heads/develop:refs/remotes/origin/develop
+          # The images are single-platform (an index with an attestation), so `.Image` is one config.
+          api=ghcr.io/juampiii/happymeal-api:develop
+          error_file=$(mktemp)
+          trap 'rm -f -- "$error_file"' EXIT
+          if current=$(docker buildx imagetools inspect "$api" \
+              --format '{{ index .Image.Config.Labels "org.opencontainers.image.revision" }}' 2>"$error_file"); then
+            [[ $current =~ ^[0-9a-f]{40}$ ]] || { echo "Unexpected revision behind $api: '$current'" >&2; exit 1; }
+          elif grep -Fq "$api: not found" "$error_file"; then
+            current=
+          else
+            echo "Cannot read the commit behind $api" >&2
+            cat "$error_file" >&2
+            exit 1
+          fi
+          decision=$(decide_develop_tag "$COMMIT_SHA" "$current")
+          echo "decision=$decision" >> "$GITHUB_OUTPUT"
+          echo "Current develop tag: ${current:-none}; decision: $decision"
+          [[ $decision == move ]] || exit 0
+          # A tag is a movable name for an existing digest; nothing is rebuilt. The server
+          # reads the API tag, so it moves last, when the other five already point here.
+          for component in migrate web recognizer menuplanning menuplanning-migrate api; do
+            image="ghcr.io/juampiii/happymeal-$component"
+            docker buildx imagetools create --tag "$image:develop" "$image:sha-$COMMIT_SHA"
+          done
       - name: Summary
         env:
           COMMIT_SHA: ${{ github.sha }}
+          TAG_DECISION: ${{ steps.develop-tag.outputs.decision }}
         run: |
-          printf 'Published API, migration, web and recognizer images: `sha-%s`\n' "$COMMIT_SHA" >> "$GITHUB_STEP_SUMMARY"
-
-  deploy:
-    needs: publish
-    if: github.ref == 'refs/heads/develop' && vars.HOMELAB_DEPLOY_ENABLED == 'true' && (github.event_name == 'push' || inputs.deploy)
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    environment: testing
-    steps:
-      - name: Deploy through the restricted SSH command
-        env:
-          DEPLOY_KEY: ${{ secrets.HOMELAB_SSH_KEY }}
-          KNOWN_HOSTS: ${{ secrets.HOMELAB_KNOWN_HOSTS }}
-          DEPLOY_HOST: ${{ vars.HOMELAB_HOST }}
-          DEPLOY_PORT: ${{ vars.HOMELAB_SSH_PORT }}
-          COMMIT_SHA: ${{ github.sha }}
-          WORKFLOW_RUN: ${{ github.run_number }}
-        run: |
-          set -euo pipefail
-          [[ -n "$DEPLOY_KEY" && -n "$KNOWN_HOSTS" ]]
-          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
-          [[ "$DEPLOY_PORT" =~ ^[0-9]{1,5}$ ]]
-          (( 10#$DEPLOY_PORT >= 1 && 10#$DEPLOY_PORT <= 65535 ))
-          umask 077
-          ssh_dir=$(mktemp -d)
-          trap 'rm -rf -- "$ssh_dir"' EXIT
-          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
-          printf '%s\n' "$KNOWN_HOSTS" > "$ssh_dir/known_hosts"
-          ssh -T -i "$ssh_dir/key" -p "$DEPLOY_PORT" \
-            -o BatchMode=yes -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
-            -o UserKnownHostsFile="$ssh_dir/known_hosts" -o ConnectTimeout=15 \
-            -o ServerAliveInterval=15 -o ServerAliveCountMax=4 \
-            "happymeal-deploy@$DEPLOY_HOST" "deploy $COMMIT_SHA $WORKFLOW_RUN"
-          printf 'Healthy deployment: `%s`\n' "$COMMIT_SHA" >> "$GITHUB_STEP_SUMMARY"
+          # The backticks are Markdown code spans for the summary, not command substitutions.
+          # shellcheck disable=SC2016
+          {
+            printf 'Published the six images (API, migration, web, recognizer, menu planning and its migration): `sha-%s`\n' "$COMMIT_SHA"
+            case $TAG_DECISION in
+              move) printf 'Moved the `develop` tag of every image to `sha-%s`\n' "$COMMIT_SHA" ;;
+              newer) printf 'Did not move the `develop` tag: it already points to a newer commit\n' ;;
+              off-develop) printf 'Did not move the `develop` tag: this commit is no longer on `develop`\n' ;;
+            esac
+          } >> "$GITHUB_STEP_SUMMARY"
