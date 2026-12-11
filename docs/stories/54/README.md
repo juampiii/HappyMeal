@@ -3,8 +3,8 @@
 **Issue:** [#54](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/54) · the story, its acceptance criteria and its confirmed decisions are in the work item
 **Plan date:** 2026-12-10
 **Plan status:** Agreed (2026-12-10, in conversation with the owner)
-**Story status:** Partial (delivered and running on `testing` since 2026-12-11; two checks wait for the next merges)
-**Last review:** 2026-12-11
+**Story status:** Closed (delivered and running on `testing` since 2026-12-11; one alert remains untested)
+**Last review:** 2026-12-11 (closed after the merge of #91)
 **Origin:** Plan made before the work
 
 ## 1. Objective
@@ -443,7 +443,7 @@ The 43 decisions taken during the work, with how to undo each, are in
 | --- | --- | --- | --- |
 | 3 | A failure after stopping marks the commit as failed | Same, but when the stop or a dump fails before `up`, the previous containers are started again | Nothing changed in the databases before `up` (decision 28) |
 | 4 | Update `.workflow/project.json` and the `verify-release` skill if its code needs it | `project.example.json` in this repository; the verifier changed in ai-tools#25; the owner's local `project.json` changed on 2026-12-11 | The verifier lives in another repository (decision 3) |
-| 5 | No file refers to the SSH deployment | Same, except `docs/stories`, the accepted ADRs 0001 to 0003, the section "Retiring the SSH deployment" of the guide and the installer's reminder about `HOMELAB_DEPLOY_ENABLED` | The section guided step 8 and the reminder guided step 6; both can go now (follow-up below) |
+| 5 | No file refers to the SSH deployment | Same, except `docs/stories` and the accepted ADRs 0001 to 0003. The guide section "Retiring the SSH deployment" and the installer reminder about `HOMELAB_DEPLOY_ENABLED` were removed afterwards in #91 | The section guided step 8 and the reminder guided step 6 |
 | 6 | Runs before the merge report "nothing to deploy" | They stop at "cannot pull ...:develop" and ping a failure, because the `develop` tag does not exist before the first publish | Found while implementing; the manual run was still a valid check of Bitwarden, the token and the registry login |
 | 6 | The Bitwarden organization on the default cloud | `deploy.conf` accepts an optional `BWS_SERVER_URL` (`https://vault.bitwarden.eu` or `https://vault.bitwarden.com`), asked by `install.sh` and passed to `bws` as `--server-url` | The owner's organization is on the EU cloud and `bws` defaults to bitwarden.com (decision 43) |
 | Closure | New ADR 0004 | New ADR 0005 | 0004 was taken by the menu planning service (story 38) |
@@ -466,10 +466,15 @@ The 43 decisions taken during the work, with how to undo each, are in
   `success` at 12:29 UTC ("Deployed with every service healthy"). `happymeal-deploy status` lists the
   deployed pair and its copy.
 - After the deployment `/` answers 200 and `/api/recipes` answers 401.
+- Merge of #91 into `develop` on 2026-12-11 at 15:03 UTC (commit `3ea9119`): `test` and `publish`
+  passed, and the server deployed it by itself, with no login (GitHub deployment `8474993680` on `testing`
+  is `success`); `/` answers 200 and `/api/recipes` answers 401.
+- The documentation-only merge of #90 (commit `84d4b87`) triggered no workflow and no deployment.
 - GitHub: the secrets and variables of the SSH deployment were deleted (the command output was seen);
   the environment `testing` is kept.
 
-**Reported by the owner:** the installation of `bws`, `install.sh`, the dry check and the manual run on
+**Reported by the owner:** healthchecks.io sent the "down" email during the failed deployment and the
+"UP" email after the recovery; the installation of `bws`, `install.sh`, the dry check and the manual run on
 the server; the router forward turned off and the firewall drop-ins removed; a login from the home
 network after that; the former SSH port closed from mobile data; removal of the deployment account,
 `sudoers`, `sshd` drop-in, dispatch script, `compose.testing.yml`, `runtime.env` and the flat SSH-era
@@ -477,9 +482,7 @@ dumps and state files.
 
 **Not verified:**
 
-- A later code merge deploying by itself, and a documentation-only merge deploying nothing.
-- That healthchecks.io sends its failure email and its silence alert (the deployer pings; the alert was
-  not provoked).
+- That healthchecks.io sends its silence alert (the deployer pings; the alert was not provoked).
 - Whether the router forward was deleted or only turned off, and whether the owner's local SSH key
   for Actions and the PowerShell profile variables were removed.
 - `rabbitmqctl change_password` with the value on stdin and `docker exec happymeal-api-1 ... resend-recipes`
@@ -489,24 +492,17 @@ dumps and state files.
 
 - **Outage of the first deployment.** On `testing` the API was down from about 11:57 to 12:29 UTC
   because of the wrong `JWT_PRIVATE_KEY`. The data was safe (copy taken before migrating). The dry check
-  of the secrets in the guide does not validate the format of that key, and an empty project
-  downloads a single line break that the deployer reports with a less clear message. Follow-up item
-  below.
-- **SSH-era leftovers.** The section "Retiring the SSH deployment" and its references in
-  `Happymeal-BE/deploy/README.md`, the reminder of `install.sh` about `HOMELAB_DEPLOY_ENABLED` and its
-  assertion in `test-install.sh` are now obsolete. Follow-up item below.
+  of the secrets did not validate the format of that key, nor give a clear message for an empty
+  project. Fixed in #91 (item #56); the SSH-era leftovers of the guide and installer were removed in the
+  same pull request (item #55).
 - **Token renewal.** `GHCR_READ_TOKEN` and `GITHUB_DEPLOYMENTS_TOKEN` were created for one year
   (about 2027-12-10); nothing alerts before they expire, and the deployer then cannot pull or report. The
   guide explains the renewal. The owner noted the dates: not confirmed.
 - **Accepted limits** (decisions 23, 24, 36): a future Compose change can be refused until the
   root-installed script is updated; a tool removed from the server later is reported only by the
   healthchecks.io silence alert; ADRs 0001 to 0003 keep their SSH-era mentions.
-- **Verification of the next merges.** The owner should watch the next code merge reach `testing` without
-  a login, and that this documentation pull request, when merged, deploys nothing.
 
-Follow-up items: [#55](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/55) (SSH-era leftovers
-in the guide and installer) and [#56](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/56) (dry check
-of the secrets), both under the epic 33.
+Follow-up items [#55](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/55) and [#56](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/56) were done in #91.
 
 ## 7. Final technical reference
 
