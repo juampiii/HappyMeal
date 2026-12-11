@@ -2,7 +2,7 @@
 
 **Reading time:** about 20 minutes. **Before this:** [01-docker-fundamentals.md](01-docker-fundamentals.md).
 
-This document explains the Dockerfile and Compose files in the repository, from source code to a running API on your Debian server. Run local commands from `Happymeal-BE/`. PowerShell blocks run on Windows; Bash blocks in the deployment section run on the Debian server unless stated otherwise.
+This document explains the Dockerfile and Compose files in the repository, from source code to the API running on the homelab server. Run local commands from `Happymeal-BE/`. PowerShell blocks run on Windows; Bash blocks in the deployment section run on the server, as root, unless stated otherwise.
 
 After this document you can:
 
@@ -10,19 +10,19 @@ After this document you can:
 - Run the API and PostgreSQL together with Compose, with the right configuration.
 - Explain how the data survives and how the schema is created.
 - Tag an image so you know what version runs where.
-- Deploy a new version by hand, check it, and roll it back.
+- Explain how a new version reaches the server, check it, and know the limits of a rollback.
 
 ## The path from code to server
 
 ```mermaid
 flowchart LR
-    subgraph Dev[Your Windows machine]
-        S[Source code] -- docker compose build --> I[API and migration images]
-        I -- docker save --> T[Image archive]
+    subgraph CI[GitHub Actions]
+        S[Source code] -- docker buildx build --> I[Images tagged sha-commit]
     end
-    T -- scp --> L
-    subgraph Srv[Debian laptop]
-        L[docker load] --> C[Production Compose]
+    I -- push, then move the develop tag --> R[(GHCR)]
+    subgraph Srv[Homelab server]
+        D[happymeal-deploy, every 5 minutes] -- pull --> R
+        D --> C["docker compose up --wait"]
         C --> P[postgres container]
         P -- healthy --> M[migrate container]
         M -- exit 0 --> A[api container]
@@ -30,7 +30,7 @@ flowchart LR
     end
 ```
 
-There is no registry in this flow. Both images travel through SSH in one archive. Later, a registry can replace the transfer step.
+The images travel through a registry, GHCR. The server pulls them by itself; nothing connects into it. The [deployment guide](../../deploy/README.md) explains the deployer.
 
 ## What the API needs at runtime
 
@@ -205,7 +205,7 @@ services:
 ### Why each field matters
 
 - **`Host=postgres`.** The service name is the hostname on the Compose network. This is the answer to the `localhost` problem from the first document.
-- **`image:` or `build:`.** On your machine you can use `build: .` to build from source. On the server there is no source code, so you use `image:` with an explicit tag. The loaded image must have exactly that name and tag.
+- **`image:` or `build:`.** On your machine you can use `build: .` to build from source. The server never builds, so the deployment file uses `image:` with an explicit tag: the registry image of one commit, `sha-<commit>`.
 - **`depends_on` with `service_healthy`.** A plain `depends_on` only waits for the container to *start*. PostgreSQL needs some seconds before it accepts connections. The healthcheck uses `pg_isready` to tell Compose when it is ready.
 - **`service_completed_successfully`.** The API waits for the migration bundle to exit with code 0. A failed bundle blocks API startup; a completed `migrate` container is expected to remain exited.
 - **`restart: unless-stopped`.** Docker restarts the container after a crash or after the server reboots, unless you stopped it yourself.
@@ -223,7 +223,7 @@ HAPPYMEAL_TAG=0.1.0
 Good practice:
 
 - Commit a `.env.example` with fake values, so the required variables are documented.
-- On the server, restrict the file: `chmod 600 .env`.
+- On the server there is no `.env`: the secrets come from a Bitwarden project, and during a deployment they exist only in a root-only file under `/run`.
 - Remember the three ways to set variables on a service: `environment:` (inline), `env_file:` (a file) and `${}` interpolation. If the same variable is in `environment:` and `env_file:`, `environment:` wins.
 - Beyond this week: Docker secrets and the `POSTGRES_PASSWORD_FILE` variant avoid putting passwords in environment variables.
 
@@ -240,7 +240,7 @@ Start the complete local stack with `docker compose up -d --build`. Check `http:
 ### Ports and network
 
 - **Local ports:** `docker-compose.yml` publishes API port `8080:8080` and database port `5432:5432` for the local SDK workflow.
-- **Server ports:** `docker-compose.prod.yml` publishes only the API (`8091:8080`). The API and migration job reach PostgreSQL through the internal network; the server does not publish port 5432.
+- **Server ports:** `deploy/compose.testing.yml` publishes the API only on the server's loopback (`127.0.0.1:8091:8080`); the web container serves the public ports 80 and 443. The API and migration job reach PostgreSQL through the internal network; the server does not publish port 5432.
 - **Docker and the firewall.** Docker publishes ports by editing the host firewall rules directly. A published port can bypass tools like `ufw`. Do not rely on `ufw` to hide a container port. Do not publish it.
 - **HTTPS redirection.** The container listens on HTTP only. The middleware cannot find an HTTPS port, so it logs a warning and does not redirect. Check the log on the first start. TLS would be handled by a reverse proxy later. That is out of scope for now.
 
@@ -251,9 +251,9 @@ The repository uses two standalone files:
 | File | Command | Purpose |
 |---|---|---|
 | `docker-compose.yml` | `docker compose up -d --build` | Local builds of both images; API on 8080 and PostgreSQL on 5432. |
-| `docker-compose.prod.yml` | `docker compose -f docker-compose.prod.yml up -d` | Prebuilt images on the server; API on 8091 and PostgreSQL internal. |
+| `deploy/compose.testing.yml` | Run by the server's deployer, project `happymeal`, with `up --wait` | Registry images of one commit and every service of the application; API on the server's loopback and PostgreSQL internal. |
 
-Use the production file alone, not as an override merged with the local file: merging would retain local build settings and the PostgreSQL port mapping. The duplication makes the server configuration explicit.
+Use the deployment file alone, not as an override merged with the local file: merging would retain local build settings and the PostgreSQL port mapping. The duplication makes the server configuration explicit.
 
 ## Persistence
 
@@ -273,11 +273,11 @@ Two details to remember:
 A volume is not a backup. A minimal backup and restore with the tools in the container:
 
 ```bash
-docker compose -f docker-compose.prod.yml exec -T postgres pg_dump -U happymeal happymeal > backup.sql
-docker compose -f docker-compose.prod.yml exec -T postgres psql -U happymeal -d happymeal < backup.sql
+docker exec happymeal-postgres pg_dump -U happymeal happymeal > backup.sql
+docker exec -i happymeal-postgres psql -U happymeal -d happymeal < backup.sql
 ```
 
-Run these Bash commands in the server deployment folder. The restore command writes into the selected database; test it against a separate recovery database before relying on a backup. Keep the deployment folder (and therefore Compose project name) stable: named volumes are prefixed by that project name. A different project can create a new empty volume even when the YAML volume key is unchanged.
+The restore command writes into the selected database; test it against a separate recovery database before relying on a backup. The deployer always uses the project name `happymeal`: named volumes are prefixed by the project name, so a different project would create a new empty volume even when the YAML volume key is unchanged. The deployer also copies both databases before every migration ([restoring a copy](../../deploy/README.md#restoring-a-pre-migration-copy)), and [scheduled backups](../../deploy/backups.md) run every night.
 
 ## Database schema and migrations
 
@@ -299,11 +299,11 @@ The implemented sequence is:
 Check the job on the server:
 
 ```bash
-docker compose -f docker-compose.prod.yml ps -a
-docker compose -f docker-compose.prod.yml logs --tail 100 migrate
+docker compose -p happymeal ps -a
+docker logs --tail 100 happymeal-migrate-1
 ```
 
-Expect `migrate` to show `Exited (0)`. There is no separate `migrate.sql` step in this deployment flow. Build and transfer the migration image on every release, even if there are no new migrations, so its tag matches the API.
+Expect `migrate` to show `Exited (0)`. There is no separate `migrate.sql` step in this deployment flow. CI publishes the migration image for every commit, even without new migrations, so its tag matches the API.
 
 `/health` tests database connectivity, not table creation. Also request `/api/recipes`: since story #35 it needs a bearer token, so without one it returns `401`. With a valid session token, `200` with `[]` is the expected result for a newly initialized database. An empty list alone does not prove that the volume was new; record that fact when performing a first deployment. Do not delete an existing homelab volume to repeat this check.
 
@@ -324,104 +324,54 @@ $releaseTag = $env:HAPPYMEAL_TAG
 docker image inspect "happymeal-api:$releaseTag" "happymeal-migrate:$releaseTag" --format '{{json .RepoTags}}'
 ```
 
-Run the script in the same PowerShell session used for export. It sets `$env:HAPPYMEAL_TAG` to `<base-version>-<short-sha>`, overriding the value in `.env` for Compose commands in that shell. It does not rewrite `.env`. A fresh shell must run the script again or set the exact release tag explicitly.
+Run the script in the same PowerShell session as the Compose commands that use the images. It sets `$env:HAPPYMEAL_TAG` to `<base-version>-<short-sha>`, overriding the value in `.env` for Compose commands in that shell. It does not rewrite `.env`. A fresh shell must run the script again or set the exact release tag explicitly.
 
-Keep the local `.env` value as the base version; put the full release tag in the server `.env`. Build from committed changes so the SHA identifies the source. The current Dockerfile does not write version labels. Do not overwrite a tag already deployed; keep both images for each release to make rollback predictable.
+Keep the local `.env` value as the base version. Build from committed changes so the SHA identifies the source. The current Dockerfile does not write version labels. The images that reach the server are tagged by CI instead: `sha-<full commit>`, never overwritten, plus a `develop` tag that moves to the latest published commit. The publication script also writes the commit in the `org.opencontainers.image.revision` label, which is how the server learns the commit behind `develop`.
 
-## Deploy by hand to the Debian server
+## How a release reaches the server
 
-### One-time setup
+Nothing is copied by hand. After a merge into `develop`:
 
-1. Check Docker and Compose: `docker --version` and `docker compose version`. Use `docker compose` with a space.
-2. Set up SSH with a key, so you do not type a password on each transfer.
-3. Create a stable deployment folder such as `~/happymeal`. Copy `docker-compose.prod.yml` and `.env.example` there. Create the server's `.env` from the example, set a server-specific password, then `chmod 600 .env`. Keep using that folder on later releases to preserve the Compose project and volume names.
-4. Check the architecture: `uname -m` should print `x86_64`. The migration bundle targets `linux-x64`; both images must be `linux/amd64`. Verify with `docker image inspect <image> --format '{{.Os}}/{{.Architecture}}'`.
+1. CI builds the six images (API, migrations, web, recognizer, menu service and its migrations), pushes them to GHCR as `sha-<commit>` and then moves their `develop` tag to that commit.
+2. Within 5 minutes the server's `happymeal-deploy` sees the new commit behind `happymeal-api:develop`, fetches `deploy/compose.testing.yml` of that commit, pulls every image, stops the API and the menu service and copies both databases.
+3. `docker compose up --wait` starts PostgreSQL, waits for its health check, runs the migration jobs and starts every service. It returns only when all of them are healthy.
 
-From Windows PowerShell, replacing `user` with your SSH account:
+The [deployment guide](../../deploy/README.md) covers installation, secrets, status and recovery.
 
-```powershell
-ssh user@<ip-lan> 'mkdir -p ~/happymeal'
-scp docker-compose.prod.yml .env.example user@<ip-lan>:happymeal/
-```
+### Verify
 
-On Debian:
+On the server:
 
 ```bash
-cd ~/happymeal
-# First deployment only; preserve an existing .env on later releases.
-cp .env.example .env
-chmod 600 .env
-nano .env
+docker compose -p happymeal ps -a
+docker logs --tail 50 happymeal-migrate-1
+curl --fail-with-body -i http://127.0.0.1:8091/health
+curl -i http://127.0.0.1:8091/api/recipes
 ```
 
-### Release steps
+Expect healthy services, `migrate` exited with code 0, `/health` returning `200 Healthy`, and `/api/recipes` returning `401` with the problem code `auth.unauthenticated`, because every recipe route requires a signed-in household member (story #35). The `401` also proves that the access settings are loaded; the API does not start without them. To check the schema, sign in through the web application. The API listens only on the server's loopback; from other machines use the public name, where `/api/*` goes through the web container. The root URL `/` of the API returns 404 because no root endpoint is mapped. Scalar and OpenAPI are Development-only.
 
-1. **Check the code.** Commit the release changes and run `dotnet test --project RecipeBook/tests/Unit`.
-2. **Build and export both images** on Windows PowerShell:
-   ```powershell
-   ./build.ps1
-   if ($LASTEXITCODE -ne 0) { throw 'Docker image build failed' }
-   $releaseTag = $env:HAPPYMEAL_TAG
-   docker save -o "$env:TEMP/happymeal-$releaseTag.tar" "happymeal-api:$releaseTag" "happymeal-migrate:$releaseTag"
-   if ($LASTEXITCODE -ne 0) { throw 'Docker image export failed' }
-   scp "$env:TEMP/happymeal-$releaseTag.tar" user@<ip-lan>:happymeal/
-   scp docker-compose.prod.yml user@<ip-lan>:happymeal/
-   ```
-   The archive contains both image tags. Saving to a file avoids piping binary data between commands in PowerShell. The archive is outside the source tree.
-3. **Load the images** over SSH. In Bash on Debian:
-   ```bash
-   cd ~/happymeal
-   # Replace with the exact tag printed on Windows.
-   RELEASE_TAG=0.1.0-6d69e69
-   docker load -i "happymeal-$RELEASE_TAG.tar"
-   docker image inspect "happymeal-api:$RELEASE_TAG" "happymeal-migrate:$RELEASE_TAG" --format '{{json .RepoTags}}'
-   ```
-4. **Back up an existing database before migrations:**
-   ```bash
-   docker compose -f docker-compose.prod.yml exec -T postgres pg_dump -U happymeal happymeal > "backup-before-$RELEASE_TAG.sql"
-   ```
-   Skip this step only on the first deployment, when there is no existing database. Check that the backup command succeeded before continuing.
-5. **Set the full release tag** in the server's `.env`, for example `HAPPYMEAL_TAG=0.1.0-6d69e69`. Keep the existing password. If `HAPPYMEAL_TAG` is also exported in the server shell, unset it with `unset HAPPYMEAL_TAG` so it does not override `.env`.
-6. **Start the release:**
-   ```bash
-   docker compose -f docker-compose.prod.yml config --quiet
-   docker compose -f docker-compose.prod.yml up -d
-   ```
-   Compose runs the matching migration image before starting the new API. No source code or SDK is needed on the server. A failed `migrate` job must be investigated before retrying.
-7. **Verify on Debian:**
-   ```bash
-   docker compose -f docker-compose.prod.yml ps -a
-   docker compose -f docker-compose.prod.yml logs --tail 50 migrate api
-   curl --fail-with-body -i http://localhost:8091/health
-   curl -i http://localhost:8091/api/recipes
-   ```
-   Expect healthy PostgreSQL, `migrate` exited with code 0, a running API, `/health` returning `200 Healthy`, and `/api/recipes` returning `401` with the problem code `auth.unauthenticated`, because every recipe route now requires a signed-in household member (story #35). The `401` also proves that the access settings are loaded; the API does not start without them. A `200` with a JSON array would mean an old image without authentication. To check the schema, sign in through the frontend or send a valid session token as a bearer header. From the LAN the URLs are `http://<ip-lan>:8091/health` and `http://<ip-lan>:8091/api/recipes`. The root URL `/` returns 404 because no root endpoint is mapped. Scalar and OpenAPI are Development-only.
-
-The Compose files do not define an API healthcheck. Verify the HTTP endpoints from the host or LAN; a running container alone does not prove that requests succeed.
+The API image defines its own health check, which calls `/health`, and `up --wait` relies on it. Like `/health`, it does not prove that the schema exists.
 
 ### Rollback
 
-If the new version fails, set the previous full tag in `.env` and run `docker compose -f docker-compose.prod.yml up -d` again. Keep both the API and migration images for that tag on the server. Repeat the HTTP checks. Reverting images does not undo database migrations; the old bundle does not downgrade the schema. Keep migrations backward compatible, or plan a database restore from the pre-release backup before rolling back an incompatible change.
+There is no automatic rollback, and the server only follows `develop` forward. To go back, merge a revert into `develop`: CI publishes it and the server deploys it. Reverting images does not undo database migrations; the old bundle does not downgrade the schema. Keep migrations backward compatible, or restore the copy the deployer took before the migration before you deploy the older code.
 
 ### Troubleshooting
 
 | Symptom | Likely cause | Check |
 |---|---|---|
-| The `api` container exits at once | Missing or wrong connection string | `docker compose -f docker-compose.prod.yml logs api` |
-| `/health` returns `Unhealthy` | The API cannot connect: wrong password, host or the database is down | Check `.env` and `docker compose -f docker-compose.prod.yml logs postgres`. |
-| `/health` is `Healthy` but `/api/recipes` fails | Missing schema or a query error | Check `migrate` and `api` logs with the production file. |
-| `migrate` exits with a nonzero code and the API does not start | Failed migration or connection | `docker compose -f docker-compose.prod.yml logs migrate` |
+| The deployment never starts | No new commit behind `develop`, or the deployer stops earlier | `journalctl -u happymeal-deploy -n 50` |
+| The `api` container exits at once | Missing or wrong configuration | `docker logs happymeal-api-1` |
+| `/health` returns `Unhealthy` | The API cannot connect: wrong password, host or the database is down | `docker logs happymeal-postgres` |
+| `/health` is `Healthy` but `/api/recipes` fails | Missing schema or a query error | `docker logs happymeal-migrate-1` and `docker logs happymeal-api-1` |
+| `migrate` exits with a nonzero code and the API does not start | Failed migration or connection | `docker logs happymeal-migrate-1`; the deployment is marked as failed |
 | `migrate` shows `Exited (0)` | Expected successful one-shot job | Check `/health` and `/api/recipes`. |
-| `no such image` on `up` | A missing image or mismatched tag | Check that both API and migration images match the full tag in `.env`. |
-| `/` returns 404 | No root endpoint is mapped | Request `/health` and `/api/recipes`. |
+| `/` returns 404 on port 8091 | No root endpoint is mapped | Request `/health` and `/api/recipes`. |
 | `exec format error` | Wrong CPU architecture | `docker image inspect ... '{{.Architecture}}'` |
 | Port already in use | Another process uses 8091 | `ss -ltnp \| grep 8091` |
 | The database is empty after a deploy | The volume was deleted or renamed | `docker volume ls` |
-| Old password still works | `POSTGRES_PASSWORD` only applies to an empty volume | Change it with SQL (`ALTER USER`) |
-
-### Later: a registry
-
-A registry would replace the archive export, transfer and load steps. Both image names in the Compose file would need registry-qualified names; push and pull both images with the same release tag. The migration ordering and rollback considerations stay the same.
+| Old password still works | `POSTGRES_PASSWORD` only applies to an empty volume | Change it with SQL (`ALTER ROLE`) first, as the deployment guide explains |
 
 ## Defending your choices
 
@@ -433,10 +383,10 @@ Use these as practice for an interview. Answer in your own words in two or three
 4. **Why a non-root user?** If someone exploits the app, they do not get root inside the container.
 5. **Why is PostgreSQL not published on the server?** Only the API needs it, through the internal network. Publishing it increases the attack surface, and Docker can bypass the host firewall.
 6. **How do the API and the database find each other?** Compose creates a network with DNS. The service name `postgres` is the hostname.
-7. **Where do the secrets live?** In a `.env` file that is outside Git and has restricted permissions on the server. Docker secrets would be the next step.
+7. **Where do the secrets live?** In a Bitwarden Secrets Manager project that the server reads with a read-only machine account. During a deployment they exist only in a root-only file under `/run`; locally, in a `.env` file outside Git.
 8. **What happens to the data when you deploy a new image?** Nothing. The data is in a named volume. Only `down -v` or deleting the volume removes it.
 9. **How do you create the schema in production, and why?** A separate container runs the EF migration bundle after PostgreSQL is healthy. The API starts only when that job succeeds, keeping migrations out of the Production API startup.
-10. **How do you roll back?** Set the previous full tag in `.env` and run `docker compose -f docker-compose.prod.yml up -d`. I keep both old images and a database backup; reverting images does not revert migrations.
+10. **How do you roll back?** I merge a revert into `develop` and the server deploys it. Old images stay in the registry, but reverting images does not revert migrations; for an incompatible change I restore the copy the deployer took before migrating.
 
 ## Final checklist
 
@@ -448,4 +398,4 @@ You are ready when you can do these without reading this document:
 - Explain what `down` and `down -v` do to the data.
 - Produce a backup and restore it.
 - Tag both images so they link to the same commit, and inspect their tags.
-- Transfer both images to the server, deploy with the production Compose file, check the migration exit code, verify `/health` and `/api/recipes`, and explain rollback limits.
+- Explain how a merge reaches the server, check the migration exit code, verify `/health` and `/api/recipes`, and explain rollback limits.

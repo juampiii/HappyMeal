@@ -1,0 +1,16 @@
+# Installed by install.sh, which does not enable it. Enable it after a first run by hand:
+#   systemctl enable --now happymeal-deploy.timer
+[Unit]
+Description=HappyMeal pull deployment check every 5 minutes
+
+[Timer]
+# Server time, every 5 minutes. A run that is still going when the next one is due is not
+# started twice: the timer skips it.
+OnCalendar=*:0/5
+# Avoids starting exactly at the same second as other timers (the backup at 03:30:00).
+RandomizedDelaySec=30s
+# A check missed while the server was off is not caught up: the next one comes within 5 minutes.
+Persistent=false
+
+[Install]
+WantedBy=timers.target

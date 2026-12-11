@@ -114,13 +114,13 @@ echo 'https://ping.invalid/test-only' > "$ping_url_file"
 cp "$ping_url_file" /tmp/ping-url
 chown nobody "$ping_url_file"
 chmod 644 "$ping_url_file"
-echo 'test-only' > /etc/happymeal/runtime.env
-echo 'test-only' > /etc/happymeal/compose.testing.yml
+echo 'test-only' > /etc/happymeal/deploy.conf
+echo 'test-only' > /etc/happymeal/bws-token
 echo 'test-only' > /usr/local/sbin/happymeal-deploy
 chmod 750 /etc/happymeal
 deployment_files() {
-  stat -c '%n %a %U %G %s %Y' /etc/happymeal /etc/happymeal/runtime.env \
-    /etc/happymeal/compose.testing.yml /usr/local/sbin/happymeal-deploy
+  stat -c '%n %a %U %G %s %Y' /etc/happymeal /etc/happymeal/deploy.conf \
+    /etc/happymeal/bws-token /usr/local/sbin/happymeal-deploy
 }
 deployment_files > /tmp/deployment-before
 echo 'outdated' > /usr/local/sbin/happymeal-backup

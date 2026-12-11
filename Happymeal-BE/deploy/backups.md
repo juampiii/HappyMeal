@@ -18,12 +18,14 @@ contraseña de cifrado **y** el salt (Bitwarden o la hoja de papel de casa).
 | La revisión de cada tres meses | [Revisión trimestral](#revisión-trimestral) |
 
 Convenciones: **PowerShell** es PowerShell 7 en el ordenador. **Bash como root** es
-una sesión SSH del servidor (la orden de abajo y después `sudo -i`). El servidor solo
-admite claves, así que `ssh` y `scp` indican tu clave personal; sin ella responden
-`Permission denied (publickey)`:
+una sesión SSH del servidor desde la red de casa (la orden de abajo y después `sudo -i`).
+El servidor solo admite claves, así que `ssh` y `scp` indican tu clave personal; sin ella
+responden `Permission denied (publickey)`. `<user>` es la cuenta de administración (en las rutas
+del servidor, `<usuario>`) y `<server-address>`, la dirección del servidor en la red de casa
+([marcadores](README.md#server-access-and-placeholders)):
 
 ```powershell
-ssh -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}"
+ssh -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" <user>@<server-address>
 ```
 
 ## Qué está probado y qué no
@@ -84,12 +86,13 @@ un correo por cada fallo.
 **Se copia:** la base de datos `happymeal` (recetas, hogar, sesiones, etc.) y las que
 se añadan a la lista.
 
-**No se copia:** `runtime.env` y sus secretos, la contraseña de PostgreSQL, los
-certificados web, Compose y scripts (están en el repositorio), claves SSH,
-configuración del router, firewall o Duck DNS, ni esta configuración de copias. Ver
+**No se copia:** los secretos del despliegue (están en el proyecto de Bitwarden),
+`deploy.conf` y `bws-token`, la contraseña de PostgreSQL, los certificados web,
+Compose y scripts (están en el repositorio), claves SSH, configuración del router,
+firewall o Duck DNS, ni esta configuración de copias. Ver
 [Ajustes y secretos que no se copian](#ajustes-y-secretos-que-no-se-copian). Las
-tres copias previas a migrar (`/var/backups/happymeal/*.dump`) son del despliegue y
-no se suben a Drive.
+tres copias previas a migrar (`/var/backups/happymeal/<fecha UTC>-<commit>/`) son del
+despliegue y no se suben a Drive.
 
 ## Cuentas y secretos (propietario)
 
@@ -158,7 +161,7 @@ los finales de línea LF:
 ```powershell
 git -C C:\Repos\HappyMeal fetch origin
 git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-backup-setup.tgz" "origin/feature/49-scheduled-database-backups:Happymeal-BE" deploy/backup
-scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-backup-setup.tgz" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}:/home/${env:HOMELAB_USER}/"
+scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-backup-setup.tgz" <user>@<server-address>:/home/<user>/
 ```
 
 Eso vale **antes de fusionar la historia en `develop`**. Después de fusionarla, usar
@@ -222,7 +225,7 @@ El servidor no tiene navegador. Un túnel SSH permite usar el del ordenador sin 
 secretos. **PowerShell**, abrir la sesión con el túnel:
 
 ```powershell
-ssh -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" -L 53682:127.0.0.1:53682 "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}"
+ssh -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" -L 53682:127.0.0.1:53682 <user>@<server-address>
 ```
 
 En esa sesión (Bash):
@@ -346,9 +349,9 @@ local backups are kept`, y llega el correo de check caído. Después ejecutar
 `systemctl start happymeal-backup.service`: debe terminar bien y el check volver a
 verde.
 
-**4. El siguiente despliegue** debe terminar correctamente en Actions
-(`Deployment healthy: <commit>`), con las comprobaciones de
-[README.md](README.md#4-primera-prueba-y-activación).
+**4. El siguiente despliegue** debe terminar correctamente (`Deployed <commit>` en
+`journalctl -u happymeal-deploy` y `success` en el entorno `testing` de GitHub), con las
+comprobaciones de [README.md](README.md#reading-the-status).
 
 **5. Pasados más de 7 días desde la autorización**, comprobar que sigue subiendo:
 
@@ -403,7 +406,8 @@ algo estuvo colgado una hora: revisar PostgreSQL y la red.
 
 Copia y despliegue comparten `/var/lib/happymeal-deploy/state/lock` y cada uno
 espera hasta 10 minutos. Un despliegue que no lo consigue falla con
-`Another deployment is still running`.
+`Another deployment or a backup is still running`, sin cambiar nada, y lo reintenta la
+siguiente comprobación.
 
 ```bash
 flock -n /var/lib/happymeal-deploy/state/lock true && echo libre || echo ocupado
@@ -411,7 +415,7 @@ lslocks | grep happymeal
 ```
 
 Esperar a que termine o revisar qué proceso lo tiene. No borrar el archivo. Un
-`needs-recovery` del despliegue **no** detiene las copias: si una migración dañó los
+despliegue marcado como fallido **no** detiene las copias: si una migración dañó los
 datos, desactivar el temporizador hasta resolverlo, para que las copias dañadas no
 vayan sustituyendo a las buenas.
 
@@ -633,7 +637,14 @@ prueba en el PC:
   systemctl is-active happymeal-backup.service    # inactive o failed; si no, esperar
   ```
 
-- Poner `HOMELAB_DEPLOY_ENABLED` en `false` en GitHub.
+- Parar también las comprobaciones del despliegue, para que no despliegue a mitad de la
+  restauración (en un servidor nuevo aún no existen):
+
+  ```bash
+  systemctl disable --now happymeal-deploy.timer
+  systemctl is-active happymeal-deploy.service    # inactive o failed; si no, esperar
+  ```
+
 - No vaciar la papelera de Drive.
 
 En los dos casos, dejar la copia elegida en `/root/restore/` (fuera de las carpetas
@@ -649,7 +660,7 @@ La copia puede ser una local, una descargada en el servidor con `rclone`
 **PowerShell**:
 
 ```powershell
-scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$work\dump\$file" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}:/home/${env:HOMELAB_USER}/"
+scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$work\dump\$file" <user>@<server-address>:/home/<user>/
 ```
 
 ### El servidor funciona, pero los datos están mal
@@ -705,74 +716,38 @@ echo 'NO completado: revisar el nombre y los errores'
 La base `happymeal_fallida_...` se borra más adelante, a mano y tras comprobar la
 aplicación ([Después de recuperar](#después-de-recuperar), punto 5).
 
-Con `Restaurada`, aplicar migraciones y arrancar la versión desplegada:
+Con `Restaurada`, volver a desplegar el commit de `develop` sobre la base restaurada. El
+despliegue detiene `api` y `menuplanning`, guarda una copia previa (ya de la base
+restaurada), aplica las migraciones que falten y arranca todos los servicios:
 
 ```bash
-sha=$(sed -n 's/^sha=//p' /var/lib/happymeal-deploy/state/current)
-hm() { env -i PATH="$PATH" HOME=/root HAPPYMEAL_TAG="sha-$sha" docker compose --project-name happymeal --project-directory /etc/happymeal --env-file /etc/happymeal/runtime.env -f /etc/happymeal/compose.testing.yml "$@"; }
-hm run --rm --no-deps migrate
-hm up -d --no-deps api
+rm -f /var/lib/happymeal-deploy/state/deployed
+happymeal-deploy retry
 curl --fail --silent --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8091/health; echo
 ```
 
-Si existe `needs-recovery`, resolverlo según
-[README.md](README.md#estado-copias-y-recuperación). Seguir en
+Debe terminar con `Deployed <commit>`; si falla, ver
+[Failures and retry](README.md#failures-and-retry). Seguir en
 [Después de recuperar](#después-de-recuperar).
 
 ### El servidor se ha perdido
 
-1. Preparar Debian 13 con Docker y Compose, `curl`, `openssl`, `sudo`, SSH, la cuenta
-   `juampi`, la red, el router y el firewall
+Los secretos de la aplicación siguen en el proyecto de Bitwarden: no hay que recrearlos.
+
+1. Preparar Debian 13 con Docker y Compose, la cuenta de administración con SSH solo por
+   claves, la red, el router y el firewall
    ([Ajustes y secretos](#ajustes-y-secretos-que-no-se-copian)).
-2. Crear la cuenta de despliegue y `/home/<usuario>/happymeal/.env` (misma sección).
-3. Copiar `deploy/` desde `origin/develop`. **PowerShell** en el ordenador (con el
-   repositorio clonado en `C:\Repos\HappyMeal`):
-
-   ```powershell
-   git -C C:\Repos\HappyMeal fetch origin
-   git -C C:\Repos\HappyMeal -c core.autocrlf=false -c core.eol=lf archive --format=tar.gz -o "$env:TEMP\happymeal-deploy-setup.tgz" "origin/develop:Happymeal-BE" deploy
-   scp -o IdentitiesOnly=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" "$env:TEMP\happymeal-deploy-setup.tgz" "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}:/home/${env:HOMELAB_USER}/"
-   ```
-
-   En el servidor, **Bash como root**, extraerlo **sin ejecutar aún** `install.sh`
-   (exige PostgreSQL en marcha):
-
-   ```bash
-   install -d -m 700 /root/happymeal-deploy-setup
-   tar -xzf /home/<usuario>/happymeal-deploy-setup.tgz -C /root/happymeal-deploy-setup
-   ```
-
-4. Crear PostgreSQL vacío, con el proyecto `happymeal` (`<sha>`: commit completo de
-   `develop`), e instalar el despliegue:
-
-   ```bash
-   cd /root/happymeal-deploy-setup/deploy
-   sha=<sha>
-   env -i PATH="$PATH" HOME=/root HAPPYMEAL_TAG="sha-$sha" docker compose -p happymeal \
-     --env-file /home/<usuario>/happymeal/.env -f compose.testing.yml up -d postgres
-   docker inspect -f '{{.State.Health.Status}}' happymeal-postgres    # repetir hasta healthy
-   bash install.sh
-   ```
-
-5. Restaurar en la base recién creada, que está vacía:
-
-   ```bash
-   docker exec -i happymeal-postgres pg_restore -U happymeal -d happymeal \
-     --no-owner --no-privileges --exit-on-error --single-transaction < /root/restore/<archivo>.dump
-   ```
-
-6. Migrar y arrancar API y web (el despliegue automático exige que el contenedor de
-   la API ya exista):
-
-   ```bash
-   hm() { env -i PATH="$PATH" HOME=/root HAPPYMEAL_TAG="sha-$sha" docker compose --project-name happymeal --project-directory /etc/happymeal --env-file /etc/happymeal/runtime.env -f /etc/happymeal/compose.testing.yml "$@"; }
-   hm run --rm --no-deps migrate
-   hm up -d --no-deps api
-   curl --fail --silent --retry 30 --retry-delay 2 --retry-all-errors http://127.0.0.1:8091/health; echo
-   hm up -d --no-deps web
-   ```
-
-7. Actualizar GitHub (claves y variables) y seguir abajo.
+2. En Bitwarden, crear un token nuevo para la cuenta de máquina del proyecto y revocar
+   el del servidor perdido.
+3. Instalar el despliegue desde `develop` según
+   [Installation](README.md#installation), con ese token y la dirección de ping del
+   check `happymeal-deploy` (se ve en healthchecks.io), y ejecutar `happymeal-deploy` una
+   vez a mano, **sin activar aún el temporizador**. En un servidor sin datos no hay nada
+   que copiar: crea PostgreSQL y las bases vacías, migra y arranca todos los servicios.
+4. Restaurar la copia como en
+   [El servidor funciona, pero los datos están mal](#el-servidor-funciona-pero-los-datos-están-mal):
+   aparta la base vacía y vuelve a desplegar sobre la restaurada.
+5. Seguir abajo.
 
 ### Después de recuperar
 
@@ -783,7 +758,8 @@ Si existe `needs-recovery`, resolverlo según
    [instalación completa](#instalación-en-el-servidor) con el **mismo** cliente
    OAuth, contraseña y salt (con otros, las copias antiguas no se verían).
 3. Ejecutar una copia a mano y [comprobarla](#comprobaciones-después-de-instalar).
-4. Poner `HOMELAB_DEPLOY_ENABLED` en `true` y comprobar un despliegue.
+4. Reactivar las comprobaciones del despliegue y comprobar el estado:
+   `systemctl enable --now happymeal-deploy.timer` y `happymeal-deploy status`.
 5. Borrar los `.dump` de `/root/restore/` y `/home/<usuario>/`. Pasados unos días sin
    problemas y con la aplicación comprobada, borrar las bases sobrantes
    `happymeal_antes_...` y `happymeal_fallida_...`, una a una (**definitivo**). Verlas:
@@ -804,47 +780,20 @@ Si existe `needs-recovery`, resolverlo según
 
 ## Ajustes y secretos que no se copian
 
-Todos se crean de nuevo; no hace falta recuperar los antiguos, salvo la contraseña de
-cifrado y el salt.
+Los secretos de la aplicación (contraseñas, clave de firma, cliente de Google, miembros
+del hogar, nombre web y los dos tokens de GitHub) están en el proyecto `happymeal-homelab`
+de Bitwarden, no en el servidor: un servidor nuevo los usa tal cual. Un volumen nuevo de
+PostgreSQL toma `POSTGRES_PASSWORD` de allí; la copia no contiene usuarios ni contraseñas
+de PostgreSQL. Si se perdiera ese proyecto, crear valores nuevos según la
+[tabla de secretos](README.md#secrets-in-bitwarden). El resto se crea de nuevo; no hace
+falta recuperar los valores antiguos, salvo la contraseña de cifrado y el salt.
 
-| Variable de `runtime.env` | Cómo obtenerla |
+| Ajuste | Cómo recrearlo |
 |---|---|
-| `POSTGRES_PASSWORD` | Nueva y aleatoria (`openssl rand -hex 24`). La copia no contiene usuarios ni contraseñas de PostgreSQL. En un volumen existente, cambiar el archivo no cambia la contraseña. |
-| `JWT_PRIVATE_KEY` | Nueva: [Clave de firma de las sesiones](README.md#clave-de-firma-de-las-sesiones). |
-| `GOOGLE_CLIENT_ID` | Google Cloud Console del proyecto de **inicio de sesión** → Credenciales → cliente OAuth web. Si se crea otro, añadir el origen y los usuarios de prueba ([README.md](README.md#pasos-del-propietario-red-firewall-y-google)). |
-| `HOUSEHOLD_MEMBER_1`, `HOUSEHOLD_MEMBER_2` | Correos de Google de los dos miembros. |
-| `WEB_HOST` | Nombre público sin `https://`, por ejemplo `<dominio>`. |
-
-En un servidor nuevo, este bloque (Bash como root) crea el `.env` que `install.sh`
-copia a `/etc/happymeal/runtime.env`:
-
-```bash
-(
-set -euo pipefail
-umask 077
-file=/home/<usuario>/happymeal/.env
-if [ -e "$file" ]; then echo "$file ya existe"; exit 1; fi
-IFS= read -r -p 'GOOGLE_CLIENT_ID: ' client
-IFS= read -r -p 'HOUSEHOLD_MEMBER_1: ' first
-IFS= read -r -p 'HOUSEHOLD_MEMBER_2: ' second
-IFS= read -r -p 'WEB_HOST: ' host
-database=$(openssl rand -hex 24)
-key=$(openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:P-256 | openssl pkcs8 -topk8 -nocrypt -outform DER | base64 -w0)
-install -d -o <usuario> -g <usuario> -m 700 /home/<usuario>/happymeal
-printf 'POSTGRES_PASSWORD=%s\nJWT_PRIVATE_KEY=%s\nGOOGLE_CLIENT_ID=%s\nHOUSEHOLD_MEMBER_1=%s\nHOUSEHOLD_MEMBER_2=%s\nWEB_HOST=%s\n' \
-  "$database" "$key" "$client" "$first" "$second" "$host" > "$file"
-chown juampi:juampi "$file"
-)
-```
-
-| Otro ajuste | Cómo recrearlo |
-|---|---|
-| Cuenta de despliegue | Como root: `useradd --system --create-home --home-dir /var/lib/happymeal-deploy --shell /bin/sh --password '*' happymeal-deploy`, `install -d -m 755 /var/lib/happymeal-deploy/.ssh` y, en `.ssh/authorized_keys`, una línea `restrict,command="/usr/local/sbin/happymeal-ssh-dispatch" <clave pública de Actions>`. `install.sh` ajusta propietarios y permisos. |
-| Clave SSH de Actions | PowerShell, sin frase de paso (dos veces Intro): `ssh-keygen -t ed25519 -f "$env:USERPROFILE\.ssh\happymeal-actions-testing"`. La `.pub` va en `authorized_keys`; la privada, en el secreto `HOMELAB_SSH_KEY`. |
-| Identidad del servidor | La clave pública de `/etc/ssh/ssh_host_ed25519_key.pub` forma el secreto `HOMELAB_KNOWN_HOSTS` ([README.md](README.md#3-configurar-acceso-externo-y-secretos)). |
-| Variables de GitHub | `HOMELAB_HOST`, `HOMELAB_SSH_PORT` (entorno `testing`) y `HOMELAB_DEPLOY_ENABLED` (repositorio): [README.md](README.md#3-configurar-acceso-externo-y-secretos). |
+| `/etc/happymeal/deploy.conf` y `bws-token` | `install.sh` del despliegue ([Installation](README.md#installation)): id del proyecto de Bitwarden, dirección de ping del check `happymeal-deploy` (se ve en healthchecks.io) y un token nuevo de la cuenta de máquina. |
+| Cliente OAuth de Google | Google Cloud Console del proyecto de **inicio de sesión** → Credenciales → cliente OAuth web. Si se crea otro, cambiar `GOOGLE_CLIENT_ID` en Bitwarden y añadir el origen `https://<dominio>` y los dos usuarios de prueba. |
 | Tu clave de administrador | Generar otra y añadirla a `juampi`; después, SSH solo con claves (`/etc/ssh/sshd_config.d/50-global-key-only.conf`: `PasswordAuthentication no` y `KbdInteractiveAuthentication no`). Comprobar el acceso antes de cerrar la sesión. |
-| Router y firewall | IP reservada `<ip-lan>`, TCP <puerto-ssh>→22, 80 y 443: [estado actual](README.md#configuración-realizada-y-estado-actual) y [pasos](README.md#pasos-del-propietario-red-firewall-y-google). |
+| Router y firewall | IP reservada para el servidor y TCP 80 y 443 hacia ella, con los drop-ins del firewall: [piezas de red](README.md#what-runs-where). |
 | Duck DNS | `<dominio>` con `homepilab-ddns.timer` y el token de la cuenta de Duck DNS; es configuración del homelab (wiki de HomePiLab). |
 | Copias: `rclone`, script, lista y temporizador | [Instalación](#instalación-en-el-servidor). Añadir a `databases.conf` las líneas que no estén en el repositorio. |
 | Copias: `rclone.conf` y `ping-url` | [Pasos 3 a 5](#3-crear-rcloneconf). La dirección de ping se ve en healthchecks.io; la autorización de Drive se repite. |

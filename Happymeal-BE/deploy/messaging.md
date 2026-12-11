@@ -2,7 +2,7 @@
 
 (Historia 48.) Cómo abrir el panel, recuperar mensajes fallidos, revisar el outbox,
 reenviar las recetas y seguir una acción en los registros. La instalación y los fallos del despliegue están en
-[README.md](README.md#rabbitmq); las decisiones, en el
+[README.md](README.md); las decisiones, en el
 [ADR 0003](../../docs/adr/0003-reliable-messaging.md).
 
 ## Cómo viaja una publicación u ocultación
@@ -20,9 +20,8 @@ ocultar un borrador y repetir una publicación u ocultación no envían nada.
    alta aplicada de los dos mensajes e ignora solo uno estrictamente inferior.
 3. Cada servicio consumidor tiene una cola por mensaje, `<servicio>.recipe-published` y
    `<servicio>.recipe-hidden`, cada una con su cola de fallidos, terminada en `.failed`.
-   El consumidor de las recetas es el servicio `menuplanning`, opcional en el despliegue
-   (ver [README](README.md#servicio-de-menús-menuplanning)): sin él las recetas se publican
-   igual y sus colas, que nacen en su primer arranque, simplemente no existen aún.
+   El consumidor de las recetas es el servicio `menuplanning`: sin él las recetas se
+   publican igual y sus colas, que nacen en su primer arranque, simplemente no existen aún.
 
 Una cola existe desde la primera vez que arranca su consumidor. **Lo publicado antes se
 descarta**, y la fila del outbox figura como enviada: para eso está
@@ -32,19 +31,19 @@ primera vez; después de ese primer arranque hay que ejecutar `resend-recipes`.
 
 ## Abrir el panel
 
-El panel solo escucha en el propio servidor. Se llega con un túnel SSH desde la **cuenta de
-administrador**; la cuenta `happymeal-deploy` tiene el reenvío desactivado. Desde
-**PowerShell en el ordenador**, dejando la ventana abierta mientras se usa:
+El panel solo escucha en el propio servidor. Se llega con un túnel SSH de la **cuenta de
+administrador**, desde la red de casa (`<user>` y `<server-address>`, como en
+[README.md](README.md#server-access-and-placeholders)). Desde **PowerShell en el ordenador**,
+dejando la ventana abierta mientras se usa:
 
 ```powershell
-ssh -N -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" -L 15673:127.0.0.1:15672 "${env:HOMELAB_USER}@${env:HOMELAB_LAN_IP}"
+ssh -N -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" -L 15673:127.0.0.1:15672 <user>@<server-address>
 ```
 
 Abrir `http://127.0.0.1:15673` (se usa el 15673 en el ordenador para no chocar con el
 RabbitMQ local de desarrollo) y entrar con el usuario `happymeal` y la contraseña de
-`RABBITMQ_PASSWORD`, que el administrador consulta en el servidor con
-`sudo grep '^RABBITMQ_PASSWORD=' /etc/happymeal/runtime.env`. No copiarla al repositorio ni
-al chat. Cerrar el túnel con `Ctrl+C`.
+`RABBITMQ_PASSWORD`, que está en el proyecto `happymeal-homelab` de Bitwarden. No copiarla
+al repositorio ni al chat. Cerrar el túnel con `Ctrl+C`.
 
 ## Mensajes fallidos
 
@@ -135,8 +134,9 @@ LIMIT 50;
 SQL
 ```
 
-Si los pendientes no bajan, comprobar [RabbitMQ](README.md#comprobar-rabbitmq), que la
-contraseña de `runtime.env` sea la usada al crear el volumen, y en la pestaña **Overview**
+Si los pendientes no bajan, comprobar que RabbitMQ está `healthy`
+(`sudo docker compose -p happymeal ps rabbitmq`), que la contraseña de Bitwarden sea la del
+usuario de RabbitMQ (ver [cómo cambiarla](README.md#rabbitmq_password)), y en la pestaña **Overview**
 del panel que no haya una alarma de memoria (RabbitMQ retiene entonces las publicaciones).
 Los registros de la API dicen por qué: `sudo docker logs --tail 100 happymeal-api-1`. Al
 volver RabbitMQ, los pendientes pueden tardar alrededor de un minuto en empezar a salir.
@@ -183,22 +183,15 @@ causa daño. Lo reciben todos los consumidores.
 `<servicio>.recipe-published` y `<servicio>.recipe-hidden` existen y `Consumers` es al menos
 1 en cada una. Si no, los mensajes se descartan y hay que repetir el reenvío.
 
-En el servidor, como root. Usa la imagen de la versión desplegada, espera si hay un
-despliegue en curso y no hace nada si existe `needs-recovery`:
+En el servidor, como root. Se ejecuta dentro del contenedor de la API en marcha, con su
+versión y su configuración, y espera si hay un despliegue en curso:
 
 ```bash
 (
 set -euo pipefail
-state=/var/lib/happymeal-deploy/state
-exec 9>"$state/lock"
+exec 9>/var/lib/happymeal-deploy/state/lock
 flock -w 600 9
-[ ! -e "$state/needs-recovery" ] || { echo 'Resolver antes needs-recovery'; exit 1; }
-sha=$(sed -n 's/^sha=//p' "$state/current")
-[ -n "$sha" ]
-env -i PATH="$PATH" HOME=/root HAPPYMEAL_TAG="sha-$sha" \
-  docker compose --project-name happymeal --project-directory /etc/happymeal \
-  --env-file /etc/happymeal/runtime.env -f /etc/happymeal/compose.testing.yml \
-  run --rm --no-deps --pull never -T api resend-recipes
+docker exec happymeal-api-1 dotnet Happymeal.API.dll resend-recipes
 )
 ```
 
@@ -227,8 +220,8 @@ salido. Si hay apartados, ver [su motivo](#apartados). Por último, en el panel,
 que las dos colas del consumidor llegan a 0 y que no hay mensajes nuevos en sus colas
 `.failed`.
 
-La versión desplegada debe incluir la historia 48. Una API anterior no conoce
-`resend-recipes` y arrancaría una segunda API que no termina: interrumpirla con `Ctrl+C`.
+La versión desplegada debe incluir la historia 48: una API anterior no conoce
+`resend-recipes` e intentaría arrancar una segunda API; interrumpirla con `Ctrl+C`.
 
 ## Seguir una acción por su id de correlación
 

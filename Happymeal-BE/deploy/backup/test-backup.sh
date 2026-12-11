@@ -320,11 +320,11 @@ echo 'PASS: a new line adds a database and each run adds one dump per database'
 reset_case
 install -d "$scheduled/happymeal" /var/lib/happymeal-deploy/state
 echo partial > "$scheduled/happymeal/.pending-abandoned"
-touch /var/lib/happymeal-deploy/state/needs-recovery
+touch /var/lib/happymeal-deploy/state/failed
 run_backup
 [[ $(dumps happymeal) == 1 && $(files) == 1 ]]
-[[ -f /var/lib/happymeal-deploy/state/needs-recovery ]]
-echo 'PASS: backs up while recovery is pending and removes an abandoned temporary file'
+[[ -f /var/lib/happymeal-deploy/state/failed ]]
+echo 'PASS: backs up while a deployment is marked as failed and removes an abandoned temporary file'
 
 for scenario in fail empty garbage; do
   reset_case

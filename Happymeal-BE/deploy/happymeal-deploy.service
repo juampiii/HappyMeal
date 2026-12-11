@@ -1,0 +1,74 @@
+# Installed by install.sh, started by happymeal-deploy.timer. Read runs with:
+#   journalctl -u happymeal-deploy
+[Unit]
+Description=HappyMeal pull deployment check
+# The first run after boot needs Docker and the network (Bitwarden, GHCR, GitHub).
+Wants=docker.service network-online.target
+After=docker.service network-online.target
+
+[Service]
+Type=oneshot
+User=root
+# No argument: deploys the develop commit when it or the secrets changed.
+ExecStart=/usr/local/sbin/happymeal-deploy
+StandardOutput=journal
+StandardError=journal
+
+# Bound of a whole run. The script bounds each call itself: the lock waits 600 s (the nightly
+# backup holds the same lock and also waits 600 s for it), bws 120 s, the registry login 60 s,
+# the develop tag pull and inspect 300 + 60 s, each git call 300 s, each Compose call 1800 s
+# (+10 s to kill), with up --wait limited to 600 s inside it. Their sum (about 7 h) only
+# matters when several calls hang in one run. The slowest legitimate run waits for the lock
+# behind the backup (600 s), does the Bitwarden, registry and git steps (about 900 s at their
+# bounds), pulls new images (1800 s) and waits for health (600 s): about 3900 s plus the
+# dumps, which take minutes. 90 minutes keeps that run whole and still frees the lock, and the
+# timer, when a run hangs.
+TimeoutStartSec=90min
+# On time-out or "systemctl stop", SIGTERM goes to every process of the run at once
+# (control-group): the running docker, git or bws call ends at once, so bash runs its TERM
+# trap and then the finish trap (failure policy, previous writers started again, files of the
+# run deleted) without waiting for the call's own bound. With KillMode=mixed only bash would
+# get the signal, and bash runs a trap only after the current call returns (up to 1800 s).
+# Containers are not in this control group (dockerd starts them), so they are not signalled.
+KillMode=control-group
+KillSignal=SIGTERM
+# Time left to the finish trap before SIGKILL. Starting the previous api and menuplanning
+# containers again takes seconds; a run killed here leaves its files in /run/happymeal-deploy,
+# which the next run deletes under the lock before anything else.
+TimeoutStopSec=5min
+
+# Hardening. Whoever can use the Docker socket is root on the host anyway, so these limit
+# what the script and its tools (bash, bws, git, the Docker CLI) can do directly; they hide
+# none of the paths the script uses (/run/happymeal-deploy, /var/lib/happymeal-deploy,
+# /var/backups/happymeal, /etc/happymeal, /run/docker.sock). The capability set is not
+# reduced: it would add risk (cleaning a root-owned checkout) for no gain over the socket.
+# /usr, /boot and /etc read-only: the script only reads /etc/happymeal. /run and /var stay
+# writable for the run files, the state, the checkout and the pre-migration copies.
+ProtectSystem=full
+# /home and /root read-only: every tool gets a HOME and Docker configuration under /run.
+ProtectHome=read-only
+# A private /tmp, emptied when the run ends; the tools use TMPDIR under /run anyway.
+PrivateTmp=yes
+# Only pseudo-devices such as /dev/null in /dev; the Docker socket is under /run.
+PrivateDevices=yes
+# Files of the run are root-only from the start; the script also sets umask 077.
+UMask=0077
+# No setuid or file-capability gain for any child process.
+NoNewPrivileges=yes
+# The run never changes kernel settings, modules, the kernel log, cgroups, the clock or the
+# host name; dockerd does that work for containers, outside this unit.
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+# The Docker socket (AF_UNIX), HTTPS to Bitwarden, GHCR and GitHub (AF_INET, AF_INET6), and
+# AF_NETLINK, which the resolver of glibc uses to see which address families are configured.
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+# Neither the script nor its tools create namespaces, set-user-ID files or realtime threads.
+RestrictNamespaces=yes
+RestrictSUIDSGID=yes
+RestrictRealtime=yes
+LockPersonality=yes
+SystemCallArchitectures=native
