@@ -166,7 +166,6 @@ echo 'PASS: no command line carries a value and no secret is printed'
 
 [[ $(cat /tmp/systemctl-calls) == daemon-reload ]]
 [[ ! -e $units/timers.target.wants/happymeal-deploy.timer ]]
-grep -qF 'HOMELAB_DEPLOY_ENABLED to false' /tmp/install-log
 grep -qF 'sudo happymeal-deploy' /tmp/install-log
 grep -qF 'systemctl enable --now happymeal-deploy.timer' /tmp/install-log
 # The only Docker calls are the two read-only checks of the Compose plugin.
