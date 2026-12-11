@@ -3,8 +3,8 @@
 **Issue:** [#54](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/54) · the story, its acceptance criteria and its confirmed decisions are in the work item
 **Plan date:** 2026-12-10
 **Plan status:** Agreed (2026-12-10, in conversation with the owner)
-**Story status:** Not started
-**Last review:** 2026-12-10
+**Story status:** Partial (delivered and running on `testing` since 2026-12-11; two checks wait for the next merges)
+**Last review:** 2026-12-11
 **Origin:** Plan made before the work
 
 ## 1. Objective
@@ -412,27 +412,134 @@ A server with no public SSH and no leftovers of the old deployment.
 
 ## 6. Closing of the story
 
-To be completed at the end. The original plan is kept in the sections above.
-
 ### Final result
 
-Pending.
+Delivered on 2026-12-11. The homelab now fetches and applies each version by itself. A systemd timer
+runs the root-installed `happymeal-deploy` every 5 minutes; it reads the commit behind the
+`develop` tag of `happymeal-api` in GHCR, takes the Compose file from that commit and the secrets from
+Bitwarden Secrets Manager, copies both databases, and runs `docker compose up -d --wait`. Each
+deployment is reported as a GitHub deployment status on `testing` and as a healthchecks.io ping.
+The SSH deployment is gone: the repository, the server, the router and GitHub no longer hold any
+piece of it.
+
+The first pull deployment of commit `7e453a0` (merge of [#89](https://github.com/juampiii/HappyMeal/pull/89))
+succeeded at 2026-12-11 12:29 UTC, after one failed attempt (see Validation done). The story is
+marked **partial** because two things of the criteria have not been seen yet: a later merge
+deploying by itself, and a documentation-only merge deploying nothing (the pull request that holds
+this closing is that second case).
+
+Pull requests: [#85](https://github.com/juampiii/HappyMeal/pull/85) (plan),
+[#87](https://github.com/juampiii/HappyMeal/pull/87) (`be`, health probe of both APIs),
+[#88](https://github.com/juampiii/HappyMeal/pull/88) (`iac`),
+[#89](https://github.com/juampiii/HappyMeal/pull/89) (story into `develop`) and
+[ai-tools#25](https://github.com/juampiii/ai-tools/pull/25) (`verify-release` follows the deployment status).
 
 ### Changes from the original plan
 
-Pending.
+The 43 decisions taken during the work, with how to undo each, are in
+[implementation/decisions.md](implementation/decisions.md).
+
+| Plan step | Planned | Done | Reason |
+| --- | --- | --- | --- |
+| 3 | A failure after stopping marks the commit as failed | Same, but when the stop or a dump fails before `up`, the previous containers are started again | Nothing changed in the databases before `up` (decision 28) |
+| 4 | Update `.workflow/project.json` and the `verify-release` skill if its code needs it | `project.example.json` in this repository; the verifier changed in ai-tools#25; the owner's local `project.json` changed on 2026-12-11 | The verifier lives in another repository (decision 3) |
+| 5 | No file refers to the SSH deployment | Same, except `docs/stories`, the accepted ADRs 0001 to 0003, the section "Retiring the SSH deployment" of the guide and the installer's reminder about `HOMELAB_DEPLOY_ENABLED` | The section guided step 8 and the reminder guided step 6; both can go now (follow-up below) |
+| 6 | Runs before the merge report "nothing to deploy" | They stop at "cannot pull ...:develop" and ping a failure, because the `develop` tag does not exist before the first publish | Found while implementing; the manual run was still a valid check of Bitwarden, the token and the registry login |
+| 6 | The Bitwarden organization on the default cloud | `deploy.conf` accepts an optional `BWS_SERVER_URL` (`https://vault.bitwarden.eu` or `https://vault.bitwarden.com`), asked by `install.sh` and passed to `bws` as `--server-url` | The owner's organization is on the EU cloud and `bws` defaults to bitwarden.com (decision 43) |
+| Closure | New ADR 0004 | New ADR 0005 | 0004 was taken by the menu planning service (story 38) |
 
 ### Validation done
 
-Pending.
+**Verified** (seen by the orchestrator):
+
+- Before the merge, in local Docker the way CI runs: `test-compose.sh` (every service healthy with
+  `up --wait`; with a failing migration the API never starts), `test-deploy.sh` (36 groups),
+  `test-publish.sh` (20 repeated runs without failures), `test-install.sh`, the backup tests, `actionlint`
+  and the backend integration tests. After decision 43, `test-deploy.sh` and `test-install.sh` again.
+- Merge of #89 into `develop` on 2026-12-11 at 11:43 UTC (commit `7e453a0`): the `testing` workflow
+  passed `test` (about 8 minutes, inside the 20-minute limit) and `publish`, and moved the `develop` tag.
+- On the server, the first run failed after stopping the API (11:58 UTC) because the
+  `JWT_PRIVATE_KEY` stored in Bitwarden was not an EC P-256 key (60 characters, not the 184 of the
+  real one). The failure policy worked as designed: GitHub got a `failure` status, the commit was marked
+  failed and not retried, and the pre-migration copy was kept in `failed/`. The owner replaced the
+  secret; the changed fingerprint made the deployer deploy the same commit again, and GitHub shows
+  `success` at 12:29 UTC ("Deployed with every service healthy"). `happymeal-deploy status` lists the
+  deployed pair and its copy.
+- After the deployment `/` answers 200 and `/api/recipes` answers 401.
+- GitHub: the secrets and variables of the SSH deployment were deleted (the command output was seen);
+  the environment `testing` is kept.
+
+**Reported by the owner:** the installation of `bws`, `install.sh`, the dry check and the manual run on
+the server; the router forward turned off and the firewall drop-ins removed; a login from the home
+network after that; the former SSH port closed from mobile data; removal of the deployment account,
+`sudoers`, `sshd` drop-in, dispatch script, `compose.testing.yml`, `runtime.env` and the flat SSH-era
+dumps and state files.
+
+**Not verified:**
+
+- A later code merge deploying by itself, and a documentation-only merge deploying nothing.
+- That healthchecks.io sends its failure email and its silence alert (the deployer pings; the alert was
+  not provoked).
+- Whether the router forward was deleted or only turned off, and whether the owner's local SSH key
+  for Actions and the PowerShell profile variables were removed.
+- `rabbitmqctl change_password` with the value on stdin and `docker exec happymeal-api-1 ... resend-recipes`
+  (documented, never tried on the server).
 
 ### Pending work and limitations
 
-Pending.
+- **Outage of the first deployment.** On `testing` the API was down from about 11:57 to 12:29 UTC
+  because of the wrong `JWT_PRIVATE_KEY`. The data was safe (copy taken before migrating). The dry check
+  of the secrets in the guide does not validate the format of that key, and an empty project
+  downloads a single line break that the deployer reports with a less clear message. Follow-up item
+  below.
+- **SSH-era leftovers.** The section "Retiring the SSH deployment" and its references in
+  `Happymeal-BE/deploy/README.md`, the reminder of `install.sh` about `HOMELAB_DEPLOY_ENABLED` and its
+  assertion in `test-install.sh` are now obsolete. Follow-up item below.
+- **Token renewal.** `GHCR_READ_TOKEN` and `GITHUB_DEPLOYMENTS_TOKEN` were created for one year
+  (about 2027-12-10); nothing alerts before they expire, and the deployer then cannot pull or report. The
+  guide explains the renewal. The owner noted the dates: not confirmed.
+- **Accepted limits** (decisions 23, 24, 36): a future Compose change can be refused until the
+  root-installed script is updated; a tool removed from the server later is reported only by the
+  healthchecks.io silence alert; ADRs 0001 to 0003 keep their SSH-era mentions.
+- **Verification of the next merges.** The owner should watch the next code merge reach `testing` without
+  a login, and that this documentation pull request, when merged, deploys nothing.
+
+Follow-up items: [#55](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/55) (SSH-era leftovers
+in the guide and installer) and [#56](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/56) (dry check
+of the secrets), both under the epic 33.
 
 ## 7. Final technical reference
 
-Pending.
+**Files** (all under `Happymeal-BE/deploy` unless stated; the guide is
+[Happymeal-BE/deploy/README.md](../../../Happymeal-BE/deploy/README.md)):
+
+| File | Purpose |
+| --- | --- |
+| `compose.testing.yml` | The single deployment Compose: one-shot migration services, health checks on every service, started with `up --wait`. |
+| `happymeal-deploy` | The root-installed deployer: checks, prepares, stops the writers, copies both databases, deploys, reports; also `retry` and `status`. |
+| `happymeal-deploy.service`, `happymeal-deploy.timer` | Run the deployer every 5 minutes (30 s random delay, 90-minute limit). |
+| `install.sh` | Installs the script and the units and writes the settings; it does not enable the timer. |
+| `publish-images.sh`, `.github/workflows/testing.yml` | Publish the six images and move the `develop` tag; the SSH `deploy` job no longer exists. |
+| `test-compose.sh`, `test-deploy.sh`, `test-install.sh`, `test-publish.sh` | Tests that run in the `test` job or in a disposable container. |
+| `Happymeal-BE/Shared/Common/Health/HealthProbe.cs`, `Program.cs` and `Dockerfile` of `RecipeBook` and `MenuPlanning` | `--health-probe` mode of both API images (no host is built) and their `HEALTHCHECK`. |
+| `.workflow/project.example.json` | `verify.deployment.environment: testing` and `timeoutMinutes: 45`. |
+
+**On the server** (root only): `/usr/local/sbin/happymeal-deploy`, the two units, `/etc/happymeal/deploy.conf`
+(`BWS_PROJECT_ID`, optional `BWS_SERVER_URL`, `HEALTHCHECKS_URL`), `/etc/happymeal/bws-token`,
+`/var/lib/happymeal-deploy/state` (`deployed`, `failed`, `deployment.log`, lock shared with the backups),
+`/var/backups/happymeal/<UTC timestamp>-<commit>/` (last three copies) and `.../failed/` (never deleted automatically).
+
+**Secrets** (names only, project `happymeal-homelab` in Bitwarden Secrets Manager, EU cloud):
+`POSTGRES_PASSWORD`, `MENUPLANNING_DB_PASSWORD`, `RABBITMQ_PASSWORD`, `JWT_PRIVATE_KEY`, `GOOGLE_CLIENT_ID`,
+`HOUSEHOLD_MEMBER_1`, `HOUSEHOLD_MEMBER_2`, `WEB_HOST`, `GHCR_READ_TOKEN` (classic, `read:packages`, one year)
+and `GITHUB_DEPLOYMENTS_TOKEN` (fine-grained, *Deployments* read and write, one year).
+
+**Reporting:** GitHub deployments of the environment `testing` and a healthchecks.io check
+(period 5 minutes, grace 30 minutes).
+
+**Documents:** [ADR 0005](../../adr/0005-pull-based-homelab-deployment.md) (decision),
+[implementation/operations.md](implementation/operations.md) (operational requirements) and
+[implementation/decisions.md](implementation/decisions.md).
 
 ## 8. Keywords
 
