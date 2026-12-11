@@ -38,4 +38,8 @@ COPY --from=build /app/publish .
 
 USER $APP_UID
 EXPOSE 8080
+# The image has no shell tools, so the service probes its own /health (see HealthProbe).
+# Migrations run in their own container, so startup only needs a short grace period.
+HEALTHCHECK --interval=10s --timeout=5s --start-period=30s --retries=3 \
+    CMD ["dotnet", "Happymeal.API.dll", "--health-probe"]
 ENTRYPOINT ["dotnet", "Happymeal.API.dll"]
