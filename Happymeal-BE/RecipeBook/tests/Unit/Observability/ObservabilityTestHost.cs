@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using Happymeal.Observability;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -65,6 +66,31 @@ internal sealed class ObservabilityTestHost : IAsyncDisposable
 
         await app.StartAsync(TestContext.Current.CancellationToken);
         return new ObservabilityTestHost(app, spans, logs);
+    }
+
+    /// <summary>
+    /// Waits until the condition holds for the spans exported so far, or until the timeout. A span is exported when
+    /// it stops, which can happen after the client has its response. Returns the spans at that moment.
+    /// </summary>
+    public async Task<IReadOnlyList<Activity>> WaitForSpansAsync(
+        Func<IReadOnlyList<Activity>, bool> condition,
+        CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(10));
+        try
+        {
+            while (!condition(Spans.Spans))
+            {
+                await Task.Delay(TimeSpan.FromMilliseconds(5), timeout.Token);
+            }
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            // Timeout: the caller's assertion reports what was exported.
+        }
+
+        return Spans.Spans;
     }
 
     public async ValueTask DisposeAsync()

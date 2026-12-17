@@ -22,8 +22,45 @@ public class ObservabilityExtensionsTests
             ["OTEL_TRACES_SAMPLER_ARG"] = ratio
         };
 
-    private static Activity ServerSpan(ObservabilityTestHost host) =>
-        host.Spans.Spans.Single(span => span.Kind == ActivityKind.Server);
+    // A span is exported when it stops, which can happen after the client has the response.
+    private static async Task<Activity> ServerSpanAsync(ObservabilityTestHost host)
+    {
+        var spans = await host.WaitForSpansAsync(
+            spans => spans.Any(span => span.Kind == ActivityKind.Server),
+            CancellationToken);
+        return spans.Single(span => span.Kind == ActivityKind.Server);
+    }
+
+    // The HTTP client instrumentation is global to the process, so tests of other classes that use an HttpClient
+    // add client spans too. Only the spans of the request under test are selected, by the end of its URL.
+    private static bool IsClientSpanOf(Activity span, string path) =>
+        span.Kind == ActivityKind.Client && span.GetTagItem("url.full") is string url && url.EndsWith(path, StringComparison.Ordinal);
+
+    private static async Task<IReadOnlyList<Activity>> ClientSpansAsync(
+        ObservabilityTestHost host,
+        string path)
+    {
+        var spans = await host.WaitForSpansAsync(
+            spans => spans.Any(span => IsClientSpanOf(span, path)),
+            CancellationToken);
+        return [.. spans.Where(span => IsClientSpanOf(span, path))];
+    }
+
+    // Sends a request that is recorded and waits for its span. The requests sent before it ended before it started
+    // (one connection, one request at a time), so their spans, if they exist, are exported by then.
+    private static async Task<IReadOnlyList<Activity>> SpansAfterSentinelAsync(ObservabilityTestHost host)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/recipes/999");
+        request.Headers.Add("traceparent", SampledParent);
+        using (SuppressInstrumentationScope.Begin())
+        {
+            await host.Client.SendAsync(request, CancellationToken);
+        }
+
+        return await host.WaitForSpansAsync(
+            spans => spans.Any(span => span.Kind == ActivityKind.Server && span.GetTagItem("url.path") as string == "/recipes/999"),
+            CancellationToken);
+    }
 
     [Fact]
     public async Task Request_WhenServiceIsConfigured_ShouldRecordAServerSpanWithRouteAndStatus()
@@ -36,7 +73,7 @@ public class ObservabilityExtensionsTests
 
         // Assert
         response.EnsureSuccessStatusCode();
-        var span = ServerSpan(host);
+        var span = await ServerSpanAsync(host);
         span.GetTagItem("http.route").Should().Be("/recipes/{id:int}");
         span.GetTagItem("http.request.method").Should().Be("GET");
         span.GetTagItem("http.response.status_code").Should().Be(200);
@@ -67,7 +104,7 @@ public class ObservabilityExtensionsTests
         await host.Client.GetAsync("/recipes/1", CancellationToken);
 
         // Assert
-        host.Spans.Spans.Should().Contain(span => span.Kind == ActivityKind.Client);
+        (await ClientSpansAsync(host, "/recipes/1")).Should().NotBeEmpty();
     }
 
     [Fact]
@@ -84,8 +121,9 @@ public class ObservabilityExtensionsTests
 
         // Assert
         response.EnsureSuccessStatusCode();
+        await ServerSpanAsync(host);
+        await ClientSpansAsync(host, "/recipes/7");
         var spans = host.Spans.Spans;
-        spans.Should().NotBeEmpty();
         var tags = spans.SelectMany(span => span.TagObjects).ToList();
         tags.Should().NotContain(tag => tag.Key == "url.query");
         tags.Should().NotContain(tag => tag.Key.Contains(".header."));
@@ -103,7 +141,7 @@ public class ObservabilityExtensionsTests
         await host.Client.GetAsync($"/recipes/7?{SecretQuery}", CancellationToken);
 
         // Assert
-        var clientSpan = host.Spans.Spans.Single(span => span.Kind == ActivityKind.Client);
+        var clientSpan = (await ClientSpansAsync(host, "/recipes/7")).Single();
         clientSpan.GetTagItem("url.full").Should().BeOfType<string>().Which.Should().EndWith("/recipes/7");
     }
 
@@ -117,7 +155,9 @@ public class ObservabilityExtensionsTests
         await host.Client.GetAsync("/health", CancellationToken);
 
         // Assert
-        host.Spans.Spans.Should().NotContain(span => span.Kind == ActivityKind.Server);
+        var spans = await SpansAfterSentinelAsync(host);
+        spans.Where(span => span.Kind == ActivityKind.Server).Should()
+            .ContainSingle().Which.GetTagItem("url.path").Should().Be("/recipes/999");
     }
 
     [Fact]
@@ -130,7 +170,7 @@ public class ObservabilityExtensionsTests
         await host.Client.GetAsync("/recipes/42", CancellationToken);
 
         // Assert
-        var span = ServerSpan(host);
+        var span = await ServerSpanAsync(host);
         var record = host.Logs.Records.Should().ContainSingle(log => log.Message == "Fetched recipe 42").Subject;
         record.TraceId.Should().Be(span.TraceId);
         record.SpanId.Should().Be(span.SpanId);
@@ -146,7 +186,9 @@ public class ObservabilityExtensionsTests
         await host.Client.GetAsync("/recipes/1", CancellationToken);
 
         // Assert
-        host.Spans.Spans.Should().BeEmpty();
+        var spans = await SpansAfterSentinelAsync(host);
+        spans.Where(span => span.Kind == ActivityKind.Server).Should()
+            .ContainSingle().Which.GetTagItem("url.path").Should().Be("/recipes/999");
     }
 
     [Fact]
@@ -164,7 +206,7 @@ public class ObservabilityExtensionsTests
         }
 
         // Assert
-        ServerSpan(host).TraceId.ToString().Should().Be("0af7651916cd43dd8448eb211c80319c");
+        (await ServerSpanAsync(host)).TraceId.ToString().Should().Be("0af7651916cd43dd8448eb211c80319c");
     }
 
     [Fact]
@@ -182,7 +224,9 @@ public class ObservabilityExtensionsTests
         }
 
         // Assert
-        host.Spans.Spans.Should().NotContain(span => span.Kind == ActivityKind.Server);
+        var spans = await SpansAfterSentinelAsync(host);
+        spans.Where(span => span.Kind == ActivityKind.Server).Should()
+            .ContainSingle().Which.GetTagItem("url.path").Should().Be("/recipes/999");
     }
 
     [Theory]
