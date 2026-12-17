@@ -109,6 +109,13 @@ Added by [story 58](../stories/58/README.md). It is additive: nothing above chan
   gives up on a consumer that has not acknowledged a message. Cancellation is cooperative: a
   handler that ignores the token is not interrupted, and it can hold its queue beyond the limit.
 - The connection is opened again by itself when it is lost.
+- A message with a readable `traceparent` header is handled inside one span of the source
+  `Happymeal.Messaging`, a child of the publishing span, with one child span for each attempt. A failed
+  attempt is an error span, and so is the handling span when the message is moved to the failed-message
+  queue. A message delivered again (a redelivery, or one moved back to its queue, which keeps its headers)
+  gets a new handling span, a child of the same publishing span, so a late or retried message stays in
+  the trace of its publication. A message without the header, or with one that cannot be read, is handled
+  without any span and without an error. Tracing does not change acknowledgements, retries or the inbox.
 - No sagas, request-response or scheduled messages.
 
 ### Resending
