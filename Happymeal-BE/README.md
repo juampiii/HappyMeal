@@ -69,6 +69,14 @@ docker compose --profile observability up -d --build otel-collector tempo loki g
 
 Grafana is at `http://127.0.0.1:3000` (user `admin`, password `GRAFANA_ADMIN_PASSWORD`). The Collector listens on `127.0.0.1:4318` for `dotnet run` and `cargo run` on this machine. Name the four services as above: `docker compose --profile observability up` without names also starts the whole application. Nothing in the application depends on the stack.
 
+Nothing is exported unless you ask for it: `api`, `menuplanning` and `recognizer` get the `OTEL_*` variables, but an empty `OTEL_EXPORTER_OTLP_ENDPOINT` means no telemetry (the default, with or without the profile). To send traces and logs from the containers to the stack, set this in `.env` and recreate the three services (`docker compose up -d api menuplanning recognizer`):
+
+```bash
+OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318
+```
+
+`OTEL_TRACES_SAMPLER_ARG` (default `1.0`) is the share of the traces that are kept. For `dotnet run` or `cargo run` on this machine, set `OTEL_EXPORTER_OTLP_ENDPOINT=http://127.0.0.1:4318` in that shell instead.
+
 ## Run the API with the local SDK
 
 Requires .NET SDK 10.0.400 or later and Docker. Start only PostgreSQL, the recognizer and RabbitMQ, and pass the password from `.env` in a local connection string; `dotnet run` does not load `.env`. Compose still reads the whole `.env`, so it must define `RABBITMQ_PASSWORD` and the access settings above even when only these services start; the API run with `dotnet run` takes its settings from environment variables, as shown below. In PowerShell:

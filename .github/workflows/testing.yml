@@ -95,9 +95,13 @@ jobs:
           done
       - name: Deployment Compose starts healthy with up --wait and stops on a failed migration
         run: |
-          # Reuse the web and recognizer images of the smoke tests; the script builds the other four.
+          # Reuse the web and recognizer images of the smoke tests and the four observability images built above;
+          # the script builds the other four (API, migration, menu service and its migration).
           docker tag happymeal-web:smoke ghcr.io/juampiii/happymeal-web:ci
           docker tag happymeal-recognizer:ci ghcr.io/juampiii/happymeal-recognizer:ci
+          for component in otel-collector tempo loki grafana; do
+            docker tag "happymeal-$component:ci" "ghcr.io/juampiii/happymeal-$component:ci"
+          done
           bash Happymeal-BE/deploy/test-compose.sh ci
       - name: Deployment failure scenarios
         run: |

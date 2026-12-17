@@ -49,6 +49,7 @@ HOUSEHOLD_MEMBER_2="member-secret-value-5"
 RABBITMQ_PASSWORD="rabbit-secret-value-6"
 WEB_HOST="host-secret-value-7"
 MENUPLANNING_DB_PASSWORD="menu-secret-value-8"
+GRAFANA_ADMIN_PASSWORD="grafana-secret-value-9"
 GHCR_READ_TOKEN="ghp_ghcrsecretvalue9"
 GITHUB_DEPLOYMENTS_TOKEN="github_pat_deploymentssecretvalue10"
 ENV
@@ -76,7 +77,12 @@ cat > /test/fixture.json <<'JSON'
         "Household__Members__1": "member-secret-value-5",
         "Messaging__Host": "rabbitmq",
         "Messaging__Password": "rabbit-secret-value-6",
-        "Messaging__Username": "happymeal"
+        "Messaging__Username": "happymeal",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel-collector:4318",
+        "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
+        "OTEL_SERVICE_NAME": "happymeal-recipebook",
+        "OTEL_TRACES_SAMPLER": "parentbased_traceidratio",
+        "OTEL_TRACES_SAMPLER_ARG": "1.0"
       },
       "image": "ghcr.io/juampiii/happymeal-api:@TAG@",
       "networks": {
@@ -102,6 +108,82 @@ cat > /test/fixture.json <<'JSON'
         }
       ]
     },
+    "grafana": {
+      "restart": "unless-stopped",
+      "command": null,
+      "entrypoint": null,
+      "environment": {
+        "GRAFANA_ADMIN_PASSWORD": "grafana-secret-value-9"
+      },
+      "image": "ghcr.io/juampiii/happymeal-grafana:@TAG@",
+      "mem_limit": "536870912",
+      "networks": {
+        "default": null
+      },
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "happymeal-grafana-data",
+          "target": "/var/lib/grafana",
+          "volume": {}
+        }
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:3000/api/health"
+        ],
+        "timeout": "3s",
+        "interval": "10s",
+        "retries": 10,
+        "start_period": "30s"
+      },
+      "ports": [
+        {
+          "mode": "ingress",
+          "host_ip": "127.0.0.1",
+          "target": 3000,
+          "published": "3300",
+          "protocol": "tcp"
+        }
+      ]
+    },
+    "loki": {
+      "restart": "unless-stopped",
+      "command": null,
+      "entrypoint": null,
+      "image": "ghcr.io/juampiii/happymeal-loki:@TAG@",
+      "mem_limit": "402653184",
+      "networks": {
+        "default": null
+      },
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "happymeal-loki-data",
+          "target": "/var/loki",
+          "volume": {}
+        }
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:3100/ready"
+        ],
+        "timeout": "3s",
+        "interval": "10s",
+        "retries": 10,
+        "start_period": "30s"
+      }
+    },
     "menuplanning": {
       "restart": "unless-stopped",
       "command": null,
@@ -111,7 +193,12 @@ cat > /test/fixture.json <<'JSON'
         "ConnectionStrings__MenuPlanning": "Host=postgres;Port=5432;Database=menuplanning;Username=menuplanning;Password=menu-secret-value-8",
         "Messaging__Host": "rabbitmq",
         "Messaging__Password": "rabbit-secret-value-6",
-        "Messaging__Username": "happymeal"
+        "Messaging__Username": "happymeal",
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel-collector:4318",
+        "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
+        "OTEL_SERVICE_NAME": "happymeal-menuplanning",
+        "OTEL_TRACES_SAMPLER": "parentbased_traceidratio",
+        "OTEL_TRACES_SAMPLER_ARG": "1.0"
       },
       "image": "ghcr.io/juampiii/happymeal-menuplanning:@TAG@",
       "networks": {
@@ -190,6 +277,30 @@ cat > /test/fixture.json <<'JSON'
           "condition": "service_healthy",
           "required": true
         }
+      }
+    },
+    "otel-collector": {
+      "restart": "unless-stopped",
+      "command": null,
+      "entrypoint": null,
+      "image": "ghcr.io/juampiii/happymeal-otel-collector:@TAG@",
+      "mem_limit": "134217728",
+      "networks": {
+        "default": null
+      },
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:13133/"
+        ],
+        "timeout": "3s",
+        "interval": "10s",
+        "retries": 5,
+        "start_period": "10s"
       }
     },
     "postgres": {
@@ -278,10 +389,49 @@ cat > /test/fixture.json <<'JSON'
       "restart": "unless-stopped",
       "command": null,
       "entrypoint": null,
+      "environment": {
+        "OTEL_EXPORTER_OTLP_ENDPOINT": "http://otel-collector:4318",
+        "OTEL_EXPORTER_OTLP_PROTOCOL": "http/protobuf",
+        "OTEL_SERVICE_NAME": "happymeal-recognizer",
+        "OTEL_TRACES_SAMPLER": "parentbased_traceidratio",
+        "OTEL_TRACES_SAMPLER_ARG": "1.0"
+      },
       "image": "ghcr.io/juampiii/happymeal-recognizer:@TAG@",
       "mem_limit": "67108864",
       "networks": {
         "default": null
+      }
+    },
+    "tempo": {
+      "restart": "unless-stopped",
+      "command": null,
+      "entrypoint": null,
+      "image": "ghcr.io/juampiii/happymeal-tempo:@TAG@",
+      "mem_limit": "402653184",
+      "networks": {
+        "default": null
+      },
+      "volumes": [
+        {
+          "type": "volume",
+          "source": "happymeal-tempo-data",
+          "target": "/var/tempo",
+          "volume": {}
+        }
+      ],
+      "healthcheck": {
+        "test": [
+          "CMD",
+          "wget",
+          "-q",
+          "-O",
+          "/dev/null",
+          "http://127.0.0.1:3200/ready"
+        ],
+        "timeout": "3s",
+        "interval": "10s",
+        "retries": 10,
+        "start_period": "30s"
       }
     },
     "web": {
@@ -327,11 +477,20 @@ cat > /test/fixture.json <<'JSON'
     }
   },
   "volumes": {
+    "happymeal-grafana-data": {
+      "name": "happymeal_happymeal-grafana-data"
+    },
+    "happymeal-loki-data": {
+      "name": "happymeal_happymeal-loki-data"
+    },
     "happymeal-postgres-data": {
       "name": "happymeal_happymeal-postgres-data"
     },
     "happymeal-rabbitmq-data": {
       "name": "happymeal_happymeal-rabbitmq-data"
+    },
+    "happymeal-tempo-data": {
+      "name": "happymeal_happymeal-tempo-data"
     },
     "happymeal-web-config": {
       "name": "happymeal_happymeal-web-config"
@@ -345,7 +504,11 @@ JSON
 # The fixture must follow the Compose file: same services and the same variables.
 [[ $(jq -r '.services | keys[]' /test/fixture.json) == \
    $(sed -n '/^services:/,/^[a-z]/s/^  \([a-z-]*\):$/\1/p' /source/compose.testing.yml | sort) ]]
-grep -o '\${[A-Z_0-9]*' /source/compose.testing.yml | cut -c3- | sort -u | grep -vx HAPPYMEAL_TAG > /test/variables
+# Variables with a default (${NAME:-...}) are optional: the project may or may not hold them as secrets.
+grep -o '\${[A-Z_0-9]*:-' /source/compose.testing.yml | sed 's/^\${//; s/:-$//' | sort -u > /test/optional
+grep -o '\${[A-Z_0-9]*' /source/compose.testing.yml | cut -c3- | sort -u | grep -vx HAPPYMEAL_TAG |
+  grep -vxFf /test/optional > /test/variables
+[[ $(cat /test/optional) == OTEL_TRACES_SAMPLER_ARG ]]
 [[ $(cut -d= -f1 /test/base.env | grep -v -E '^(GHCR_READ_TOKEN|GITHUB_DEPLOYMENTS_TOKEN)$' | sort) == \
    $(cat /test/variables) ]]
 
@@ -445,7 +608,8 @@ case "$*" in
     [[ ${HAPPYMEAL_TAG:-} == "sha-$(cat /test/label)" ]] || violation "HAPPYMEAL_TAG is ${HAPPYMEAL_TAG:-unset}"
     [[ $(stat -c '%U %a' /run/happymeal-deploy) == 'root 700' && $(stat -c '%U %a' "$secrets") == 'root 600' ]] ||
       violation 'the secrets file is not root-only'
-    [[ $(cut -d= -f1 "$secrets" | sort) == "$(cat /test/variables)" ]] ||
+    # The required variables of the Compose file, plus the optional ones that the project holds.
+    [[ $scenario == missing-secret || $(cut -d= -f1 "$secrets" | sort) == "$({ cat /test/variables; cut -d= -f1 "$secrets" | grep -xFf /test/optional || true; } | sort)" ]] ||
       violation 'the secrets file does not hold exactly the variables of the Compose file'
     [[ -f $checkout/Happymeal-BE/deploy/compose.testing.yml ]] || violation 'no Compose file in the checkout'
     # The download of Bitwarden is gone, and no file that Compose could read holds a token.
@@ -457,6 +621,10 @@ case "$*" in
     call="$*"
     case ${call#"$prefix"} in
       "--profile * config --no-env-resolution --format json")
+        # Compose fails when a required variable has no value, and names it.
+        for name in $(cat /test/variables); do
+          grep -q "^$name=" "$secrets" || { echo "error while interpolating services: required variable $name is missing a value" >&2; exit 15; }
+        done
         if [[ $scenario == config-fail ]]; then
           # Compose quotes values in some of its messages.
           echo "invalid interpolation format for $(grep '^POSTGRES_PASSWORD=' "$secrets")" >&2; exit 15
@@ -760,6 +928,15 @@ keep_state=1 run_deployer 0
 grep -q '^Nothing to deploy' /test/output
 echo 'PASS: rotating only a token, or a different order of the secrets, does not deploy again'
 
+# OTEL_TRACES_SAMPLER_ARG is the one optional variable of the Compose file: the project may hold it to lower
+# the share of traces kept, and it then reaches Compose like any other secret.
+reset_case success
+echo 'OTEL_TRACES_SAMPLER_ARG="0.375"' >> /test/bitwarden.env
+run_deployer 0
+deployed "$commit_a"
+grep -q '^OTEL_TRACES_SAMPLER_ARG=' /test/bitwarden.env
+echo 'PASS: the optional sampling variable is accepted from the project and reaches Compose'
+
 # Pairs of an expected message and a change to the rendered configuration.
 rejections=(
   'service api: a bind mount'           '.services.api.volumes = [{"type": "bind", "source": "/etc", "target": "/host", "bind": {}}]'
@@ -786,6 +963,14 @@ rejections=(
   'service api: env_file'               '.services.api.env_file = [{"path": "/etc/happymeal/bws-token"}]'
   'service api: label_file'             '.services.api.label_file = ["/etc/happymeal/deploy.conf"]'
   'service api: build'                  '.services.api.build = {"context": "/var/lib/happymeal-deploy/checkout"}'
+  'service grafana: a bind mount'       '.services.grafana.volumes += [{"type": "bind", "source": "/etc", "target": "/host", "bind": {}}]'
+  'service tempo: a mount of the Docker socket'
+                                        '.services.tempo.volumes += [{"type": "bind", "source": "/var/run/docker.sock", "target": "/var/run/docker.sock"}]'
+  'service loki: build'                 '.services.loki.build = {"context": "/var/lib/happymeal-deploy/checkout"}'
+  'service otel-collector: env_file'    '.services["otel-collector"].env_file = [{"path": "/etc/happymeal/bws-token"}]'
+  'service recognizer: network_mode'    '.services.recognizer.network_mode = "host"'
+  'volume happymeal-tempo-data: driver_opts'
+                                        '.volumes["happymeal-tempo-data"].driver_opts = {"type": "none", "o": "bind", "device": "/"}'
   'service extra: provider'             '.services.extra = {"provider": {"type": "model"}}'
   'service api: a privileged hook'      '.services.api.post_start = [{"command": ["sh"], "privileged": true}]'
   'volume happymeal-web-data: driver_opts'
@@ -920,6 +1105,17 @@ run_deployer 1
 grep -q "cannot pull the images of $commit_a" /test/output
 echo 'PASS: a Compose or pull failure stops, with its messages redacted'
 
+# GRAFANA_ADMIN_PASSWORD is required: without it Compose fails while rendering, before anything is stopped, and
+# the failure is not marked, so the next check retries.
+reset_case missing-secret
+sed -i '/^GRAFANA_ADMIN_PASSWORD=/d' /test/bitwarden.env
+run_deployer 1
+grep -q 'docker compose config failed' /test/output
+grep -q 'required variable GRAFANA_ADMIN_PASSWORD is missing a value' /test/output
+refute grep -q -E '^docker compose .* (stop|up|start|pull) ' /test/calls
+[[ ! -e $state/failed && ! -e $state/deployed ]]
+echo 'PASS: a missing GRAFANA_ADMIN_PASSWORD fails the rendering and changes nothing'
+
 # A secret that is part of a longer one: the longer one is replaced first, so nothing of it is left.
 reset_case config-fail-long
 set_secret JWT_PRIVATE_KEY pg-secret-value-1-and-the-rest-of-the-key
@@ -932,7 +1128,7 @@ reset_case success
 sed -i '/^WEB_HOST=/d' /test/bitwarden.env
 echo '# 1WEB_HOST="host-secret-value-7"' >> /test/bitwarden.env
 run_deployer 1
-grep -q 'line 10 of the Bitwarden secrets is not NAME="value"' /test/output
+grep -q 'line 11 of the Bitwarden secrets is not NAME="value"' /test/output
 reset_case success
 echo 'WEB_HOST="host-secret-value-7"' >> /test/bitwarden.env
 run_deployer 1

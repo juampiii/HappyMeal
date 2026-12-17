@@ -35,6 +35,14 @@ services:
     build:
       context: ../Happymeal-Recognizer
     image: happymeal-recognizer:${HAPPYMEAL_TAG}
+    environment:
+      # Telemetry is off while OTEL_EXPORTER_OTLP_ENDPOINT is empty. With the observability profile, set it in
+      # .env to http://otel-collector:4318.
+      OTEL_SERVICE_NAME: happymeal-recognizer
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-1.0}
     ports:
       - "127.0.0.1:8092:8080"
     restart: unless-stopped
@@ -88,6 +96,11 @@ services:
       Messaging__Host: rabbitmq
       Messaging__Username: happymeal
       Messaging__Password: ${RABBITMQ_PASSWORD}
+      OTEL_SERVICE_NAME: happymeal-recipebook
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-1.0}
     ports:
       - "8080:8080"
     depends_on:
@@ -143,6 +156,11 @@ services:
       Messaging__Host: rabbitmq
       Messaging__Username: happymeal
       Messaging__Password: ${RABBITMQ_PASSWORD}
+      OTEL_SERVICE_NAME: happymeal-menuplanning
+      OTEL_EXPORTER_OTLP_ENDPOINT: ${OTEL_EXPORTER_OTLP_ENDPOINT:-}
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-1.0}
     ports:
       - "127.0.0.1:8093:8080"
     depends_on:

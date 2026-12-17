@@ -1,7 +1,8 @@
 # Deployment Compose of the testing environment. Run it with the project name happymeal, which keeps the
 # existing network and volumes. `docker compose up --wait` creates the menu database, runs both migrations to
 # the end, starts every long-running service in order and returns only when all of them are healthy.
-# Every secret is required: a missing one fails `docker compose config`.
+# Every secret is required: a missing one fails `docker compose config`. The only optional variable is
+# OTEL_TRACES_SAMPLER_ARG (share of the traces kept, 1.0 when it is not set).
 services:
   postgres:
     image: postgres:18-alpine
@@ -38,6 +39,11 @@ services:
       Messaging__Host: rabbitmq
       Messaging__Username: happymeal
       Messaging__Password: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD to the password of the RabbitMQ user}
+      OTEL_SERVICE_NAME: happymeal-recipebook
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-1.0}
     ports:
       - '127.0.0.1:8091:8080'
     depends_on:
@@ -64,6 +70,12 @@ services:
   # own health check.
   recognizer:
     image: ghcr.io/juampiii/happymeal-recognizer:${HAPPYMEAL_TAG:?Commit tag required}
+    environment:
+      OTEL_SERVICE_NAME: happymeal-recognizer
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-1.0}
     mem_limit: 64m
     restart: unless-stopped
   # One-shot: creates the role and database of the menu service inside the PostgreSQL container, which only
@@ -105,6 +117,11 @@ services:
       Messaging__Host: rabbitmq
       Messaging__Username: happymeal
       Messaging__Password: ${RABBITMQ_PASSWORD:?Set RABBITMQ_PASSWORD to the password of the RabbitMQ user}
+      OTEL_SERVICE_NAME: happymeal-menuplanning
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+      OTEL_TRACES_SAMPLER: parentbased_traceidratio
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-1.0}
     ports:
       - '127.0.0.1:8093:8080'
     depends_on:
@@ -143,8 +160,69 @@ services:
       retries: 5
       start_period: 60s
     restart: unless-stopped
+  # Observability stack. The services send traces and logs by OTLP over HTTP to the Collector
+  # (otel-collector:4318), which stores traces in Tempo and logs in Loki; Grafana reads both. The configuration
+  # is inside the images (Happymeal-BE/deploy/observability). Nothing depends on these four services, so the
+  # application starts even if one of them fails; the health checks still count in `up --wait`, so a broken one
+  # fails the deployment. Only Grafana is published, on the loopback of the server, and is opened through an SSH
+  # tunnel.
+  otel-collector:
+    image: ghcr.io/juampiii/happymeal-otel-collector:${HAPPYMEAL_TAG:?Commit tag required}
+    mem_limit: 128m
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:13133/']
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+  tempo:
+    image: ghcr.io/juampiii/happymeal-tempo:${HAPPYMEAL_TAG:?Commit tag required}
+    volumes:
+      - happymeal-tempo-data:/var/tempo
+    mem_limit: 384m
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:3200/ready']
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+  loki:
+    image: ghcr.io/juampiii/happymeal-loki:${HAPPYMEAL_TAG:?Commit tag required}
+    volumes:
+      - happymeal-loki-data:/var/loki
+    mem_limit: 384m
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:3100/ready']
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+  grafana:
+    image: ghcr.io/juampiii/happymeal-grafana:${HAPPYMEAL_TAG:?Commit tag required}
+    environment:
+      # Password of the only Grafana user, admin. The image refuses to start without it.
+      GRAFANA_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?Set GRAFANA_ADMIN_PASSWORD to the password of the Grafana admin user}
+    ports:
+      - '127.0.0.1:3300:3000'
+    volumes:
+      - happymeal-grafana-data:/var/lib/grafana
+    # Provisional limit: Grafana measured 440 MiB at start-up.
+    mem_limit: 512m
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, 'http://127.0.0.1:3000/api/health']
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
 volumes:
   happymeal-postgres-data:
   happymeal-rabbitmq-data:
   happymeal-web-data:
   happymeal-web-config:
+  happymeal-tempo-data:
+  happymeal-loki-data:
+  happymeal-grafana-data:

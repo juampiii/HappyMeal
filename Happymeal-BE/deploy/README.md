@@ -155,6 +155,8 @@ repository, a chat or an email.
 | `GOOGLE_CLIENT_ID` | Client id of the Google OAuth web application. |
 | `HOUSEHOLD_MEMBER_1`, `HOUSEHOLD_MEMBER_2` | Google emails of the two household members. |
 | `WEB_HOST` | Public name of the site, `<domain>`, without `https://` or port. |
+| `GRAFANA_ADMIN_PASSWORD` | Password of the only Grafana user, `admin`. Required: create it **before merging** into `develop` ([order to follow](#observability-stack-grafana)). The `grafana` service resets the `admin` password to it at every start, so rotating it in Bitwarden is enough. |
+| `OTEL_TRACES_SAMPLER_ARG` | Optional, not a secret. Share of the traces kept, from 0 to 1. Without it the Compose file uses `1.0` (keep everything). Create it with a value such as `0.25` to lower it; it then deploys like any other change of the secrets. |
 | `GHCR_READ_TOKEN` | Required. Classic token of `juampiii` with only `read:packages`, for pulling the images. Used only by the deployer. |
 | `GITHUB_DEPLOYMENTS_TOKEN` | Fine-grained token for the GitHub deployment status. Used only by the deployer. Without it the deployment still runs and healthchecks.io gets a failure. |
 
@@ -287,15 +289,68 @@ Bitwarden, run `install.sh` again and replace only `bws-token`, then revoke the 
 After a deployment, on the server:
 
 ```bash
-docker compose -p happymeal ps -a            # every service healthy; the three one-shot services exited (0)
+docker compose -p happymeal ps -a            # every service healthy (the four of the observability stack too); the three one-shot services exited (0)
 curl --fail http://127.0.0.1:8091/health; echo
 curl --fail http://127.0.0.1:8093/health; echo
+curl --fail http://127.0.0.1:3300/api/health; echo
 curl -s -o /dev/null -w '%{http_code}\n' https://<domain>/api/recipes    # 401
 ```
 
-The API (8091), the menu service (8093) and the RabbitMQ panel (15672) listen only on the server's
-loopback. The public name may not answer from inside the home network if the router does not support
+The API (8091), the menu service (8093), the RabbitMQ panel (15672) and Grafana (3300) listen only on the
+server's loopback. The public name may not answer from inside the home network if the router does not support
 hairpin NAT; check it from mobile data.
+
+## Observability stack (Grafana)
+
+Story 58. Four containers store and show the traces and logs of the API, the menu service and the
+recognizer, which send them by OTLP over HTTP to the Collector (`http://otel-collector:4318`, inside the
+Compose network). Their images are built from [`observability/`](observability) and published like the
+others; their configuration is inside the images, because the deployer refuses file mounts.
+
+| Service | Image | Memory limit | Data | Published port |
+|---|---|---|---|---|
+| `otel-collector` | `happymeal-otel-collector` | 128 MB | none | none |
+| `tempo` (traces, kept 7 days) | `happymeal-tempo` | 384 MB | volume `happymeal-tempo-data` | none |
+| `loki` (logs, kept 14 days) | `happymeal-loki` | 384 MB | volume `happymeal-loki-data` | none |
+| `grafana` | `happymeal-grafana` | 512 MB (provisional: it measured 440 MiB at start-up, so the planned 256 MB did not fit) | volume `happymeal-grafana-data` | `127.0.0.1:3300` |
+
+Together they add up to 1.4 GB of limits. The data is disposable: the volumes have no backup. Each service
+has a health check that counts in `up --wait`, and nothing depends on them: `api`, `menuplanning` and
+`recognizer` start without waiting for the stack, and keep working if it is down (the exporters drop their
+data).
+
+**Order to follow.** The Compose file requires `GRAFANA_ADMIN_PASSWORD`, so:
+
+1. In the Bitwarden project `happymeal-homelab`, create the secret `GRAFANA_ADMIN_PASSWORD` (20 or more
+   letters and digits from Bitwarden's generator). **Do this before merging** into `develop`.
+2. Merge. Within about 5 minutes the deployer deploys the commit with the new containers.
+
+**If the secret is missing.** The deployer fails while rendering the Compose file
+(`docker compose config failed ... required variable GRAFANA_ADMIN_PASSWORD is missing a value`), before
+stopping anything. That version is not deployed and nothing goes down: the previous containers keep
+running, no GitHub deployment is created, healthchecks.io gets a failure, and the check repeats every 5
+minutes. As soon as the secret exists, the next check deploys by itself.
+
+**Open Grafana.** It listens only on the server's loopback, so it is reached through an SSH tunnel of the
+administrator account, from the home network (`<user>` and `<server-address>` as in
+[Server access](#server-access-and-placeholders)). In PowerShell on the computer, leaving the window open
+while Grafana is in use:
+
+```powershell
+ssh -N -o IdentitiesOnly=yes -o ExitOnForwardFailure=yes -i "$env:USERPROFILE\.ssh\homepilab-juampi-personal" -L 3300:127.0.0.1:3300 <user>@<server-address>
+```
+
+Open `http://127.0.0.1:3300` (`http://127.0.0.1:3300/api/health` answers `ok` when it is up) and sign in
+with user `admin` and the value of `GRAFANA_ADMIN_PASSWORD`, which is in Bitwarden. Never copy it into the
+repository or a chat. Close the tunnel with `Ctrl+C`. If the computer runs the local `observability`
+profile (Grafana on 3000), the two do not collide.
+
+**If a service of the stack is not healthy.** `up --wait` fails like it does for any other service: the
+pair is marked as failed and the deployment is reported as failed to GitHub and healthchecks.io, although
+the application itself starts, because nothing depends on the stack. Look with
+`docker compose -p happymeal ps -a` and `docker logs happymeal-<service>-1`, and fix it with a newer
+commit (or `happymeal-deploy retry` if the cause was outside the code), as in [Failures and
+retry](#failures-and-retry).
 
 ## Failures and retry
 
@@ -303,7 +358,7 @@ hairpin NAT; check it from mobile data.
 |---|---|---|
 | Before stopping anything: settings, lock, Bitwarden, registry, `develop` tag, Compose rules, image pull, PostgreSQL state | Nothing | Retried at every check. No GitHub deployment is created; healthchecks.io gets a failure. |
 | Stopping `api` and `menuplanning`, or copying a database | Nothing in the databases | The commit and secrets pair is marked as failed and the previous `api` and `menuplanning` are started again. |
-| `up --wait`: migrations, or a service not healthy in 10 minutes | Migrations may have run | The pair is marked as failed. No rollback: migrations only go forward, so part of the application may be down. |
+| `up --wait`: migrations, or a service not healthy in 10 minutes (one of the observability stack too) | Migrations may have run | The pair is marked as failed. No rollback: migrations only go forward, so part of the application may be down. |
 
 A failed pair is not tried again by itself, so a broken migration is not copied and retried every 5
 minutes. The pre-migration copy of that run moves to `/var/backups/happymeal/failed/`, out of the
@@ -459,11 +514,14 @@ docker run --rm --entrypoint bash -e HAPPYMEAL_BACKUP_TEST=1 \
   'apt-get update -qq && DEBIAN_FRONTEND=noninteractive apt-get install -y -qq systemd >/dev/null && bash /source/test-install.sh'
 ```
 
-The deployment Compose itself (`up --wait` from an empty project, and a failed migration that keeps the
-API from starting) is checked by `bash Happymeal-BE/deploy/test-compose.sh ci`, which builds the images
-that are missing and removes its project at the end. CI first tags its web and recognizer smoke-test
-images as `ghcr.io/juampiii/happymeal-web:ci` and `ghcr.io/juampiii/happymeal-recognizer:ci`. Never run
-it on the server.
+The deployment Compose itself is checked by `bash Happymeal-BE/deploy/test-compose.sh ci`, which builds the
+images that are missing (the four of the observability stack too) and removes its project at the end. It
+checks that a missing `GRAFANA_ADMIN_PASSWORD` fails `docker compose config`; that `up --wait` from an empty
+project ends with every service healthy, with only Grafana published (`127.0.0.1:3300`), the memory limits
+of the stack, nothing depending on it and the `OTEL_*` variables on `api`, `menuplanning` and `recognizer`;
+and that a failed migration keeps the API from starting. CI first tags its web and recognizer smoke-test
+images and the four observability images it built as `ghcr.io/juampiii/happymeal-<name>:ci`. Never run it on
+the server.
 
 ## Owner checklist before the first pull deployment
 
