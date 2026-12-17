@@ -59,6 +59,16 @@ Compose also starts RabbitMQ (service `rabbitmq`, limited to 512 MB, data in a n
 - `http://localhost:8080/api/recipes` returns 401 without a bearer token, so use `/health` as the smoke test.
 - `/` returns 404; Scalar and OpenAPI are only available in Development.
 
+## Observability stack (optional)
+
+The `observability` profile adds four services that do not start by default: `otel-collector`, `tempo`, `loki` and `grafana` (configuration in `deploy/observability`). The services send traces and logs by OTLP to the Collector, which stores traces in Tempo and logs in Loki; Grafana reads both. Set `GRAFANA_ADMIN_PASSWORD` in `.env` first (the Grafana container refuses to start without it).
+
+```bash
+docker compose --profile observability up -d --build otel-collector tempo loki grafana
+```
+
+Grafana is at `http://127.0.0.1:3000` (user `admin`, password `GRAFANA_ADMIN_PASSWORD`). The Collector listens on `127.0.0.1:4318` for `dotnet run` and `cargo run` on this machine. Name the four services as above: `docker compose --profile observability up` without names also starts the whole application. Nothing in the application depends on the stack.
+
 ## Run the API with the local SDK
 
 Requires .NET SDK 10.0.400 or later and Docker. Start only PostgreSQL, the recognizer and RabbitMQ, and pass the password from `.env` in a local connection string; `dotnet run` does not load `.env`. Compose still reads the whole `.env`, so it must define `RABBITMQ_PASSWORD` and the access settings above even when only these services start; the API run with `dotnet run` takes its settings from environment variables, as shown below. In PowerShell:

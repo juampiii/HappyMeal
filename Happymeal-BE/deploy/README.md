@@ -21,7 +21,7 @@ flowchart LR
 
 | Piece | Where | What it does |
 |---|---|---|
-| [`testing.yml`](../../.github/workflows/testing.yml) | GitHub Actions | Tests every pull request. After a merge it publishes six images tagged `sha-<commit>` with [`publish-images.sh`](publish-images.sh) and moves their `develop` tag to that commit, API last and never backwards. Documentation-only merges publish nothing. |
+| [`testing.yml`](../../.github/workflows/testing.yml) | GitHub Actions | Tests every pull request. After a merge it publishes ten images tagged `sha-<commit>` (the application and the four of the observability stack: OpenTelemetry Collector, Tempo, Loki and Grafana, built from [`observability/`](observability)) with [`publish-images.sh`](publish-images.sh) and, once all ten exist, moves their `develop` tag to that commit, API last and never backwards. A pull request builds the four observability images too, so a bad one fails the `test` check. Documentation-only merges publish nothing. |
 | `happymeal-deploy`, `.service`, `.timer` | Server, installed by root with [`install.sh`](install.sh) | Every 5 minutes: deploys the commit behind `ghcr.io/juampiii/happymeal-api:develop` when the commit or the secrets changed. The script is root-installed, so a merge cannot change its rules. |
 | [`compose.testing.yml`](compose.testing.yml) | Repository | The only deployment Compose file. The server reads it from the deployed commit, project name `happymeal`. |
 | Bitwarden project `happymeal-homelab` | Bitwarden Secrets Manager | Every secret of the deployment. The server reads it with a read-only machine account. |
