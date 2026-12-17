@@ -70,7 +70,8 @@
         "Happymeal-BE/docker-compose.yml",
         ".github/workflows/testing.yml",
         "Happymeal-BE/.env.example",
-        "Happymeal-BE/README.md"
+        "Happymeal-BE/README.md",
+        "Happymeal-BE/docs/learning/02-docker-compose-build-and-deploy.md"
       ],
       "base_branch": "develop",
       "host": "github",
@@ -125,13 +126,15 @@
             "The workflow text of the publish step no longer says six images where that is now untrue",
             "Evidence: output of test-publish.sh and a local docker build of each image"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "ee67201",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "Minor: docs/learning/02-docker-compose-build-and-deploy.md still said six images; fixed in iac-3 (scope widened to that file)."
+          },
+          "base_sha": "76dbfd3",
+          "gate": "bash -n OK; test-publish.sh PASS (10 builds, 9 when only the API exists, 0 when all exist); test-deploy.sh exit 0; the four images build locally (2026-12-17)"
         },
         {
           "id": "iac-3",
@@ -206,12 +209,13 @@
             "Build with EnforceCodeStyleInBuild and unit tests pass"
           ],
           "status": "pending",
-          "fix_rounds": 0,
+          "fix_rounds": 1,
           "commit": null,
           "review": {
             "verdict": null,
             "report": null
-          }
+          },
+          "base_sha": "b5c78bb"
         },
         {
           "id": "be-2",
