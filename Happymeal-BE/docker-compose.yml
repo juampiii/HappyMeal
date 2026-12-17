@@ -150,6 +150,78 @@ services:
         condition: service_completed_successfully
     restart: unless-stopped
 
+  # Observability stack, only with `docker compose --profile observability up`. Services send OTLP/HTTP to the
+  # Collector, which stores traces in Tempo and logs in Loki; Grafana reads both. The configuration is inside the
+  # images (deploy/observability). Nothing depends on this stack. Only Grafana (3000) and the Collector's OTLP
+  # port (4318, for `dotnet run` and `cargo run` on this machine) leave the Compose network, on 127.0.0.1.
+  otel-collector:
+    profiles: [observability]
+    build:
+      context: deploy/observability/otel-collector
+    image: happymeal-otel-collector:${HAPPYMEAL_TAG}
+    ports:
+      - "127.0.0.1:4318:4318"
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:13133/"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 10s
+    restart: unless-stopped
+
+  tempo:
+    profiles: [observability]
+    build:
+      context: deploy/observability/tempo
+    image: happymeal-tempo:${HAPPYMEAL_TAG}
+    volumes:
+      - happymeal-tempo-data:/var/tempo
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:3200/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  loki:
+    profiles: [observability]
+    build:
+      context: deploy/observability/loki
+    image: happymeal-loki:${HAPPYMEAL_TAG}
+    volumes:
+      - happymeal-loki-data:/var/loki
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:3100/ready"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
+  grafana:
+    profiles: [observability]
+    build:
+      context: deploy/observability/grafana
+    image: happymeal-grafana:${HAPPYMEAL_TAG}
+    environment:
+      # Password of the only Grafana user, `admin`. The image refuses to start without it.
+      GRAFANA_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:-}
+    ports:
+      - "127.0.0.1:3000:3000"
+    volumes:
+      - happymeal-grafana-data:/var/lib/grafana
+    healthcheck:
+      test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:3000/api/health"]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+      start_period: 30s
+    restart: unless-stopped
+
 volumes:
   happymeal-postgres-data:
   happymeal-rabbitmq-data:
+  happymeal-tempo-data:
+  happymeal-loki-data:
+  happymeal-grafana-data:

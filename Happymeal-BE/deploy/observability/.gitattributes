@@ -1,0 +1,2 @@
+# The files are copied into Linux images (the shell script must not get CRLF on Windows checkouts).
+* text eol=lf
