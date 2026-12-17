@@ -18,6 +18,7 @@ use opentelemetry_sdk::logs::SdkLoggerProvider;
 use opentelemetry_sdk::propagation::TraceContextPropagator;
 use opentelemetry_sdk::trace::SdkTracerProvider;
 use tracing::level_filters::LevelFilter;
+use tracing_subscriber::filter::Targets;
 use tracing_subscriber::layer::SubscriberExt;
 use tracing_subscriber::util::SubscriberInitExt;
 use tracing_subscriber::{Layer, fmt};
@@ -69,7 +70,11 @@ impl Telemetry {
         let filter = LevelFilter::INFO;
         tracing_subscriber::registry()
             .with(fmt::layer().with_ansi(false).with_filter(filter))
-            .with(tracing_opentelemetry::layer().with_tracer(traces.tracer(TRACER_NAME)))
+            .with(
+                tracing_opentelemetry::layer()
+                    .with_tracer(traces.tracer(TRACER_NAME))
+                    .with_filter(own_spans_only()),
+            )
             .with(OpenTelemetryTracingBridge::new(&logs).with_filter(filter))
             .try_init()?;
 
@@ -86,6 +91,12 @@ impl Telemetry {
             eprintln!("cannot send the last logs: {error}");
         }
     }
+}
+
+/// Only the spans of this crate become traces. Without it, the spans that axum, hyper or
+/// tokio may write would be exported too, with whatever they carry in their fields.
+fn own_spans_only() -> Targets {
+    Targets::new().with_target(env!("CARGO_CRATE_NAME"), LevelFilter::INFO)
 }
 
 fn is_configured(endpoint: Option<&str>) -> bool {
@@ -116,6 +127,7 @@ impl Extractor for HeaderReader<'_> {
 mod tests {
     use axum::http::HeaderValue;
     use opentelemetry::trace::TraceContextExt;
+    use opentelemetry_sdk::trace::InMemorySpanExporter;
 
     use super::*;
 
@@ -201,6 +213,33 @@ mod tests {
         let context = extract_trace_context(&HeaderMap::new());
 
         assert!(!context.span().span_context().is_valid());
+    }
+
+    #[test]
+    fn only_the_spans_of_this_crate_become_traces() {
+        let exporter = InMemorySpanExporter::default();
+        let provider = SdkTracerProvider::builder()
+            .with_simple_exporter(exporter.clone())
+            .build();
+        let subscriber = tracing_subscriber::registry().with(
+            tracing_opentelemetry::layer()
+                .with_tracer(provider.tracer("test"))
+                .with_filter(own_spans_only()),
+        );
+
+        tracing::subscriber::with_default(subscriber, || {
+            tracing::info_span!("own").in_scope(|| {});
+            tracing::info_span!(target: "hyper::proto", "dependency").in_scope(|| {});
+            tracing::debug_span!("too detailed").in_scope(|| {});
+        });
+
+        let names: Vec<_> = exporter
+            .get_finished_spans()
+            .unwrap()
+            .into_iter()
+            .map(|span| span.name)
+            .collect();
+        assert_eq!(names, ["own"]);
     }
 
     #[test]
