@@ -17,6 +17,8 @@ namespace Happymeal.Observability;
 /// (the SDK reads the sampler itself; <c>parentbased_traceidratio</c> is the value the stack sets), and
 /// <c>OTEL_EXPORTER_OTLP_ENDPOINT</c>. Without an endpoint nothing is exported, so <c>dotnet run</c> and the tests
 /// behave as before.
+/// The tags of the spans are scrubbed by <see cref="SensitiveDataProcessor"/>. Exception events of spans and log
+/// records are not scrubbed: what they carry is covered by the rule that messages hold no personal data.
 /// </summary>
 public static class ObservabilityExtensions
 {

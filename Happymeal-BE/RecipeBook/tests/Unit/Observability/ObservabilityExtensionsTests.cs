@@ -81,7 +81,7 @@ public class ObservabilityExtensionsTests
     }
 
     [Fact]
-    public async Task Request_WhenServiceNameIsSet_ShouldUseItAsTheResourceServiceName()
+    public async Task Resource_WhenServiceNameIsConfigured_ShouldUseItAsServiceName()
     {
         // Arrange
         await using var host = await ObservabilityTestHost.StartAsync(Settings());
@@ -102,9 +102,10 @@ public class ObservabilityExtensionsTests
 
         // Act
         await host.Client.GetAsync("/recipes/1", CancellationToken);
+        var clientSpans = await ClientSpansAsync(host, "/recipes/1");
 
         // Assert
-        (await ClientSpansAsync(host, "/recipes/1")).Should().NotBeEmpty();
+        clientSpans.Should().NotBeEmpty();
     }
 
     [Fact]
@@ -139,10 +140,39 @@ public class ObservabilityExtensionsTests
 
         // Act
         await host.Client.GetAsync($"/recipes/7?{SecretQuery}", CancellationToken);
+        var clientSpans = await ClientSpansAsync(host, "/recipes/7");
 
         // Assert
-        var clientSpan = (await ClientSpansAsync(host, "/recipes/7")).Single();
+        var clientSpan = clientSpans.Single();
         clientSpan.GetTagItem("url.full").Should().BeOfType<string>().Which.Should().EndWith("/recipes/7");
+    }
+
+    [Fact]
+    public async Task Request_WhenItCarriesAUserAgent_ShouldKeepItAndTheCallerAddressOutOfTheServerSpan()
+    {
+        // Arrange
+        await using var host = await ObservabilityTestHost.StartAsync(Settings());
+        using var request = new HttpRequestMessage(HttpMethod.Get, "/recipes/7");
+        request.Headers.Add("User-Agent", "Mozilla/5.0 (ana-phone)");
+
+        // Act
+        await host.Client.SendAsync(request, CancellationToken);
+        var span = await ServerSpanAsync(host);
+
+        // Assert
+        var keys = span.TagObjects.Select(tag => tag.Key).ToList();
+        keys.Should().NotContain(
+        [
+            "user_agent.original",
+            "http.user_agent",
+            "client.address",
+            "client.port",
+            "network.peer.address",
+            "net.peer.ip",
+            "net.sock.peer.addr"
+        ]);
+        span.TagObjects.Select(tag => tag.Value?.ToString()).Should()
+            .NotContain(value => value != null && value.Contains("ana-phone"));
     }
 
     [Fact]
@@ -205,8 +235,10 @@ public class ObservabilityExtensionsTests
             await host.Client.SendAsync(request, CancellationToken);
         }
 
+        var span = await ServerSpanAsync(host);
+
         // Assert
-        (await ServerSpanAsync(host)).TraceId.ToString().Should().Be("0af7651916cd43dd8448eb211c80319c");
+        span.TraceId.ToString().Should().Be("0af7651916cd43dd8448eb211c80319c");
     }
 
     [Fact]

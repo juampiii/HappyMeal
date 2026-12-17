@@ -4,18 +4,39 @@ using OpenTelemetry;
 namespace Happymeal.Observability;
 
 /// <summary>
-/// Keeps request data that may hold personal data or credentials out of the spans: captured headers (which
-/// include cookies and tokens), query strings and the query part of full URLs. Message headers are never
-/// captured by the instrumentation; this is the second barrier for the settings that could capture them.
+/// Scrubs the tags of finished spans, nothing else. It removes the tags that hold personal data or credentials:
+/// captured headers (which include cookies and tokens), the user agent (a raw header value), the address of the
+/// caller, query strings and the query or fragment of URLs. Message headers are never captured by the
+/// instrumentation; this is the second barrier for the settings that could capture them.
+/// It does NOT scrub exception events (<c>RecordException</c> writes the exception type and message on the span)
+/// or log records. What they carry is covered by the contract rule that messages hold no personal data, and by
+/// the review of what the services log.
 /// </summary>
 internal sealed class SensitiveDataProcessor : BaseProcessor<Activity>
 {
-    private const string QueryTag = "url.query";
-    private const string FullUrlTag = "url.full";
-    private const string LegacyQueryTag = "http.query";
-    private const string LegacyUrlTag = "http.url";
+    // The names of the current and the legacy semantic conventions that the instrumentation versions may set.
+    private static readonly HashSet<string> _removedTags = new(StringComparer.Ordinal)
+    {
+        "url.query",
+        "http.query",
+        "user_agent.original",
+        "http.user_agent",
+        "client.address",
+        "client.port",
+        "network.peer.address",
+        "net.peer.ip",
+        "net.sock.peer.addr"
+    };
 
-    private static readonly string[] HeaderPrefixes =
+    private static readonly HashSet<string> _urlTags = new(StringComparer.Ordinal)
+    {
+        "url.full",
+        "url.original",
+        "http.url",
+        "http.target"
+    };
+
+    private static readonly string[] _removedPrefixes =
     [
         "http.request.header.",
         "http.response.header.",
@@ -27,22 +48,17 @@ internal sealed class SensitiveDataProcessor : BaseProcessor<Activity>
     public override void OnEnd(Activity data)
     {
         List<string>? remove = null;
-        string? fullUrl = null;
-        string? legacyUrl = null;
+        List<KeyValuePair<string, string>>? urls = null;
 
         foreach (var tag in data.TagObjects)
         {
-            if (tag.Key is QueryTag or LegacyQueryTag || HasHeaderPrefix(tag.Key))
+            if (_removedTags.Contains(tag.Key) || HasRemovedPrefix(tag.Key))
             {
                 (remove ??= []).Add(tag.Key);
             }
-            else if (tag.Key == FullUrlTag)
+            else if (_urlTags.Contains(tag.Key) && tag.Value is string url)
             {
-                fullUrl = tag.Value as string;
-            }
-            else if (tag.Key == LegacyUrlTag)
-            {
-                legacyUrl = tag.Value as string;
+                (urls ??= []).Add(new KeyValuePair<string, string>(tag.Key, url));
             }
         }
 
@@ -54,20 +70,18 @@ internal sealed class SensitiveDataProcessor : BaseProcessor<Activity>
             }
         }
 
-        if (fullUrl is not null)
+        if (urls is not null)
         {
-            data.SetTag(FullUrlTag, WithoutQuery(fullUrl));
-        }
-
-        if (legacyUrl is not null)
-        {
-            data.SetTag(LegacyUrlTag, WithoutQuery(legacyUrl));
+            foreach (var (key, url) in urls)
+            {
+                data.SetTag(key, WithoutQuery(url));
+            }
         }
     }
 
-    private static bool HasHeaderPrefix(string key)
+    private static bool HasRemovedPrefix(string key)
     {
-        foreach (var prefix in HeaderPrefixes)
+        foreach (var prefix in _removedPrefixes)
         {
             if (key.StartsWith(prefix, StringComparison.Ordinal))
             {

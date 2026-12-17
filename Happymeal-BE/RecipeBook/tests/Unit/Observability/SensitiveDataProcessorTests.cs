@@ -34,6 +34,13 @@ public sealed class SensitiveDataProcessorTests : IDisposable
     [InlineData("http.request.header.authorization")]
     [InlineData("http.response.header.set-cookie")]
     [InlineData("db.query.parameter.email")]
+    [InlineData("user_agent.original")]
+    [InlineData("http.user_agent")]
+    [InlineData("client.address")]
+    [InlineData("client.port")]
+    [InlineData("network.peer.address")]
+    [InlineData("net.peer.ip")]
+    [InlineData("net.sock.peer.addr")]
     public void OnEnd_WhenASpanHasASensitiveTag_ShouldRemoveIt(string key)
     {
         // Arrange
@@ -51,7 +58,9 @@ public sealed class SensitiveDataProcessorTests : IDisposable
 
     [Theory]
     [InlineData("url.full")]
+    [InlineData("url.original")]
     [InlineData("http.url")]
+    [InlineData("http.target")]
     public void OnEnd_WhenAUrlHasAQueryOrFragment_ShouldKeepOnlyTheUrlWithoutThem(string key)
     {
         // Arrange
