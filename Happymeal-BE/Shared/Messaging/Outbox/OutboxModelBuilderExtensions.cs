@@ -20,6 +20,7 @@ public static class OutboxModelBuilderExtensions
                 outbox.Property(message => message.Type).HasMaxLength(OutboxMessage.MaxTypeLength).IsRequired();
                 outbox.Property(message => message.Payload).IsRequired();
                 outbox.Property(message => message.Error).HasMaxLength(OutboxMessage.MaxErrorLength);
+                outbox.Property(message => message.TraceParent).HasMaxLength(OutboxMessage.MaxTraceParentLength);
 
                 // The dispatcher polls only pending rows.
                 outbox.HasIndex(message => message.OccurredOn).HasFilter("\"ProcessedOn\" IS NULL");

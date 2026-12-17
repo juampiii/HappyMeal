@@ -27,6 +27,10 @@ public static class ObservabilityExtensions
     internal const string ServiceNameKey = "OTEL_SERVICE_NAME";
     internal const string EndpointKey = "OTEL_EXPORTER_OTLP_ENDPOINT";
 
+    // Name of the ActivitySource of Happymeal.Messaging (MessagingTelemetry.SourceName). It is written here because this
+    // project does not reference the messaging library; a test keeps both in step.
+    internal const string MessagingSourceName = "Happymeal.Messaging";
+
     // The probes of the container health check would fill the traces with one request every few seconds.
     private const string HealthPath = "/health";
 
@@ -89,6 +93,7 @@ public static class ObservabilityExtensions
                     })
                     .AddHttpClientInstrumentation(options => options.RecordException = true)
                     .AddNpgsql()
+                    .AddSource(MessagingSourceName)
                     .AddProcessor(new SensitiveDataProcessor());
 
                 if (exportToOtlp)

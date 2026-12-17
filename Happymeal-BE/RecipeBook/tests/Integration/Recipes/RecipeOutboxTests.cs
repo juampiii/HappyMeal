@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
@@ -82,6 +83,30 @@ public class RecipeOutboxTests(HappymealApiFactory factory) : TestBase(factory)
         var hiding = messages.Should().ContainSingle(m => m.Type == "recipe.hidden").Subject;
         var hidden = JsonSerializer.Deserialize<RecipeHiddenIntegrationEvent>(hiding.Payload, JsonSerializerOptions.Web);
         hidden.Should().Be(new RecipeHiddenIntegrationEvent(recipeId, Domain.Household.DefaultId, Version: 4));
+    }
+
+    [Fact]
+    public async Task Publish_WhenTheRequestIsPartOfATrace_ShouldStoreTheTraceContextWithTheMessage()
+    {
+        // Arrange
+        var recipeId = Guid.CreateVersion7();
+        var recipeRoute = $"{RecipesRoute}/{recipeId}";
+        var traceId = ActivityTraceId.CreateRandom();
+        await Client.PostAsJsonAsync(RecipesRoute, new CreateRecipeRequestDto(recipeId, "Burger"), CancellationToken);
+        await Client.PutAsJsonAsync(
+            recipeRoute,
+            new UpdateRecipeRequestDto("Burger", Ingredients: [new IngredientParams("Beef", 200m, "g")], Steps: ["Cook"]),
+            CancellationToken);
+        using var request = new HttpRequestMessage(HttpMethod.Post, $"{recipeRoute}/publish");
+        request.Headers.Add("traceparent", $"00-{traceId}-{ActivitySpanId.CreateRandom()}-01");
+
+        // Act
+        var response = await Client.SendAsync(request, CancellationToken);
+
+        // Assert
+        response.StatusCode.Should().Be(HttpStatusCode.NoContent);
+        var message = (await GetOutboxMessagesAsync()).Single();
+        message.TraceParent.Should().MatchRegex($"^00-{traceId}-[0-9a-f]{{16}}-01$");
     }
 
     [Fact]
