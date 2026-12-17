@@ -275,13 +275,15 @@
             "MenuPlanning needs no database change",
             "Build, unit and integration tests pass"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "c78660a",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "Two minors: Npgsql spans of an untraced message start their own root traces (decision 34); no test chains a real dispatcher span to the consumer span (halves covered separately)."
+          },
+          "base_sha": "b0d0298",
+          "gate": "build 0 errors; unit 287 and 95; integration RecipeBook 205/205 x4 and MenuPlanning 122/122 (2026-12-18)"
         }
       ],
       "full_review": {
@@ -542,5 +544,5 @@
     "clean": null
   },
   "phase": "execute",
-  "updated": "2026-12-17"
+  "updated": "2026-12-18"
 }
