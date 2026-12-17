@@ -28,12 +28,16 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
 
     public FakeRecognizerNetwork Recognizer { get; } = new();
 
-    /// <summary>The spans and the logs of the API, as the shared observability setup sends them.</summary>
+    /// <summary>
+    /// The spans and the logs of the API, as the shared observability setup sends them. Only the host of this
+    /// factory feeds it (see <see cref="ConfigureWebHost"/>).
+    /// </summary>
     public TelemetryCapture Telemetry { get; } = new();
 
     /// <summary>Extra settings of the API. Set them before the factory is initialized.</summary>
     public IReadOnlyDictionary<string, string?> Settings { get; init; } = new Dictionary<string, string?>();
 
+    private int _telemetryAttached;
     private Respawner _respawner = null!;
     private DbConnection _respawnConnection = null!;
 
@@ -106,7 +110,15 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
 
         builder.ConfigureServices(services =>
         {
-            Telemetry.AttachTo(services);
+            // ConfigureWebHost also runs for every host that WithWebHostBuilder derives. The ActivitySource of
+            // ASP.NET Core is process-wide, so each live host with the same capture would export the same server
+            // span into it. The first host built is the one of the factory; derived hosts keep the setup of the
+            // service but no capture.
+            if (Interlocked.Exchange(ref _telemetryAttached, 1) == 0)
+            {
+                Telemetry.AttachTo(services);
+            }
+
             services.RemoveAll<IGoogleTokenVerifier>();
             services.AddSingleton<IGoogleTokenVerifier, FakeGoogleTokenVerifier>();
             services.AddHttpClient(RecognizerServiceExtensions.HttpClientName)

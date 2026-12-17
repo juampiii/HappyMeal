@@ -9,7 +9,8 @@ namespace Happymeal.IntegrationTests.Observability;
 
 /// <summary>
 /// The traces and the logs of the API on a real database, read from the in-memory exporters of the shared setup.
-/// The spans of the whole collection share one capture, so each test sends its own trace id and reads that trace.
+/// The spans of the whole collection share one capture, so each test sends its own trace id and reads that trace,
+/// once per span id.
 /// </summary>
 public class TelemetryTests(HappymealApiFactory factory) : TestBase(factory)
 {
@@ -37,8 +38,10 @@ public class TelemetryTests(HappymealApiFactory factory) : TestBase(factory)
         return (traceId, response);
     }
 
+    // One span once, whatever the number of providers that exported it: the ActivitySource of ASP.NET Core is shared by
+    // every host of the process, so a second live host could export the same span into this capture.
     private IReadOnlyList<Activity> SpansOf(ActivityTraceId traceId) =>
-        [.. Factory.Telemetry.Spans.Spans.Where(span => span.TraceId == traceId)];
+        [.. Factory.Telemetry.Spans.Spans.Where(span => span.TraceId == traceId).DistinctBy(span => span.SpanId)];
 
     private static bool IsDescendantOf(
         Activity span,
