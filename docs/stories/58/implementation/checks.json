@@ -1,0 +1,12 @@
+{
+  "checks": [],
+  "manual": [
+    "Grafana is only reachable through the SSH tunnel: http://127.0.0.1:3300/api/health answers ok through the tunnel, and port 3300 does not answer from the home network or the internet.",
+    "On the server, happymeal-deploy status shows the merge commit and the four new containers (otel-collector, tempo, loki, grafana) are healthy.",
+    "Step 6 check 1: a published recipe is one trace in Grafana (API, publication, handling in MenuPlanning) with durations.",
+    "Step 6 check 2: with the recognizer stopped, recognizing an ingredient shows the error and the logs of the trace.",
+    "Step 6 check 3: with menuplanning stopped and started again, the late handling is in the same trace as the publication.",
+    "Step 6 check 4: with the Collector stopped, recipes and the weekly menu work as usual.",
+    "Step 6 check 5: searching traces and logs finds no email addresses, tokens or credentials."
+  ]
+}
