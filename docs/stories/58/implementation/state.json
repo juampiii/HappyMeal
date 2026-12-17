@@ -254,13 +254,15 @@
             "Unit and integration tests (existing RabbitMQ container) show the header on the message and a null context handled; the migration applies on a database that has outbox rows",
             "Build and tests pass"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "b0d0298",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "Three minors: flaky be-2 test (derived hosts attach the same TelemetryCapture; fix in be-4); decisions rows (added 27-31); docs of the architecture skill and deploy/messaging.md do not mention TraceParent (documentation step)."
+          },
+          "base_sha": "97c8f1a",
+          "gate": "build 0 errors; unit 287 and 95; integration RecipeBook 193/193 x3 and MenuPlanning 122/122 (2026-12-17)"
         },
         {
           "id": "be-4",
