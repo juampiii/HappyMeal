@@ -2,6 +2,7 @@ using Happymeal.Application.Common.Interfaces;
 using Happymeal.Infrastructure.Configuration;
 using Happymeal.Infrastructure.Database;
 using Happymeal.Infrastructure.Recognition;
+using Happymeal.Testing;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
@@ -26,6 +27,9 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
         .Build();
 
     public FakeRecognizerNetwork Recognizer { get; } = new();
+
+    /// <summary>The spans and the logs of the API, as the shared observability setup sends them.</summary>
+    public TelemetryCapture Telemetry { get; } = new();
 
     /// <summary>Extra settings of the API. Set them before the factory is initialized.</summary>
     public IReadOnlyDictionary<string, string?> Settings { get; init; } = new Dictionary<string, string?>();
@@ -102,6 +106,7 @@ public sealed class HappymealApiFactory : WebApplicationFactory<Program>, IAsync
 
         builder.ConfigureServices(services =>
         {
+            Telemetry.AttachTo(services);
             services.RemoveAll<IGoogleTokenVerifier>();
             services.AddSingleton<IGoogleTokenVerifier, FakeGoogleTokenVerifier>();
             services.AddHttpClient(RecognizerServiceExtensions.HttpClientName)

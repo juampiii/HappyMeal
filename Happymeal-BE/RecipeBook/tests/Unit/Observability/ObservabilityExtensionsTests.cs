@@ -5,6 +5,7 @@ using OpenTelemetry;
 
 namespace Happymeal.UnitTests.Observability;
 
+[Collection(ObservabilityCollection.Name)]
 public class ObservabilityExtensionsTests
 {
     private const string SecretQuery = "email=ana%40example.com&token=s3cr3t";

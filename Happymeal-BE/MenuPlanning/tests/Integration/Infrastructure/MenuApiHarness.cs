@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using Happymeal.MenuPlanning.Domain;
 using Happymeal.MenuPlanning.Infrastructure.Database;
+using Happymeal.Testing;
 using Microsoft.EntityFrameworkCore;
 
 namespace Happymeal.MenuPlanning.IntegrationTests.Infrastructure;
@@ -44,6 +45,9 @@ internal sealed class MenuApiHarness(MenuPlanningDatabaseFixture database, strin
 
     public TestClock Clock { get; } = new(utcNow);
 
+    /// <summary>The spans and the logs of the service, as the shared observability setup sends them.</summary>
+    public TelemetryCapture Telemetry { get; } = new();
+
     /// <summary>Monday of the week that <see cref="Clock"/> starts in (Wednesday 2026-12-09 in Madrid).</summary>
     public const string CurrentWeek = "2026-12-07";
 
@@ -53,7 +57,7 @@ internal sealed class MenuApiHarness(MenuPlanningDatabaseFixture database, strin
     {
         await database.MigrateAsync();
         await _api.StartAsync(_network);
-        _service = new MenuPlanningService(database.ConnectionString, _network, settings, Clock);
+        _service = new MenuPlanningService(database.ConnectionString, _network, settings, Clock, Telemetry);
         using var client = _service.CreateClient();
     }
 
@@ -116,7 +120,8 @@ internal sealed class MenuApiHarness(MenuPlanningDatabaseFixture database, strin
         object? body = null,
         string? rawBody = null,
         int? tokenHouseholdSize = null,
-        bool omitHouseholdSize = false)
+        bool omitHouseholdSize = false,
+        Action<HttpRequestMessage>? customize = null)
     {
         using var client = _service.CreateClient();
         using var request = new HttpRequestMessage(method, url);
@@ -135,6 +140,8 @@ internal sealed class MenuApiHarness(MenuPlanningDatabaseFixture database, strin
         {
             request.Content = JsonContent.Create(body);
         }
+
+        customize?.Invoke(request);
 
         return await client.SendAsync(request, TestContext.Current.CancellationToken);
     }

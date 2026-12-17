@@ -8,9 +8,9 @@ namespace Happymeal.Observability;
 /// captured headers (which include cookies and tokens), the user agent (a raw header value), the address of the
 /// caller, query strings and the query or fragment of URLs. Message headers are never captured by the
 /// instrumentation; this is the second barrier for the settings that could capture them.
-/// It does NOT scrub exception events (<c>RecordException</c> writes the exception type and message on the span)
-/// or log records. What they carry is covered by the contract rule that messages hold no personal data, and by
-/// the review of what the services log.
+/// It does NOT scrub exception events (<c>RecordException</c> writes the exception type and message on the span):
+/// the contract rule is that messages hold no personal data, and the review of what the services log covers it.
+/// Log records are handled by <see cref="SensitiveLogRecordProcessor"/>.
 /// </summary>
 internal sealed class SensitiveDataProcessor : BaseProcessor<Activity>
 {

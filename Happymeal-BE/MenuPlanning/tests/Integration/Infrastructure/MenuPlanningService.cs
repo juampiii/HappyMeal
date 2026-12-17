@@ -1,4 +1,5 @@
 using Happymeal.MenuPlanning.Infrastructure.Configuration;
+using Happymeal.Testing;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
@@ -12,13 +13,14 @@ namespace Happymeal.MenuPlanning.IntegrationTests.Infrastructure;
 /// The service against a real database and a network that carries its requests to <see cref="FakeApi"/>. Each instance
 /// is a new host: it has read no key yet, as a service that has just started. It consumes messages only when
 /// <c>messaging</c> holds the settings of a broker (or any other setting). A <paramref name="timeProvider"/> stands
-/// in for the clock.
+/// in for the clock. When there is a <paramref name="telemetry"/>, it keeps the spans and the logs of the service.
 /// </summary>
 internal sealed class MenuPlanningService(
     string connectionString,
     ApiNetwork network,
     IReadOnlyDictionary<string, string?>? messaging = null,
-    TimeProvider? timeProvider = null)
+    TimeProvider? timeProvider = null,
+    TelemetryCapture? telemetry = null)
     : WebApplicationFactory<Program>
 {
     protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -33,6 +35,8 @@ internal sealed class MenuPlanningService(
 
         builder.ConfigureServices(services =>
         {
+            telemetry?.AttachTo(services);
+
             if (timeProvider is not null)
             {
                 services.RemoveAll<TimeProvider>();

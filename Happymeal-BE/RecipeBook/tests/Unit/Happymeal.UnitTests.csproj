@@ -22,6 +22,7 @@
     <ProjectReference Include="..\..\src\Domain\Happymeal.Domain.csproj" />
     <ProjectReference Include="..\..\src\Infrastructure\Happymeal.Infrastructure.csproj" />
     <ProjectReference Include="..\..\..\Shared\Observability\Happymeal.Observability.csproj" />
+    <ProjectReference Include="..\..\..\Shared\Testing\Happymeal.Testing.csproj" />
   </ItemGroup>
   <ItemGroup>
     <Using Include="Xunit" />

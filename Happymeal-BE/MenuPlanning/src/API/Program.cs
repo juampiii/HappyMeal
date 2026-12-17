@@ -3,6 +3,7 @@ using Happymeal.MenuPlanning.API.Configuration;
 using Happymeal.MenuPlanning.Application.Configuration;
 using Happymeal.MenuPlanning.Infrastructure.Configuration;
 using Happymeal.MenuPlanning.Infrastructure.Database;
+using Happymeal.Observability;
 using Microsoft.EntityFrameworkCore;
 
 // The image's health check: asks the running service for /health and exits, without building the host.
@@ -13,6 +14,9 @@ if (HealthProbe.IsRequested(args))
 }
 
 var builder = WebApplication.CreateBuilder(args);
+
+// The name is the default; OTEL_SERVICE_NAME overrides it.
+builder.AddHappymealObservability("happymeal-menuplanning");
 
 builder.Services.AddApiServices();
 builder.Services.AddApplicationServices();
