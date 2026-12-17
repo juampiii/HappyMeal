@@ -1,5 +1,8 @@
 {
-  "story": { "id": "58", "title": "Trace a published recipe across services with OpenTelemetry" },
+  "story": {
+    "id": "58",
+    "title": "Trace a published recipe across services with OpenTelemetry"
+  },
   "story_doc": "docs/stories/58/README.md",
   "story_branch": "feature/58-trace-recipe-opentelemetry",
   "story_worktree": "C:/Repos/HappyMeal-worktrees/58-story",
@@ -13,16 +16,48 @@
   },
   "preflight": {
     "tools": [
-      { "name": "dotnet SDK 10.0.405", "status": "ok", "decision": "" },
-      { "name": "node 24.16 / gh 2.106 (authenticated as juampiii)", "status": "ok", "decision": "" },
-      { "name": "Docker CLI 29.9.3", "status": "ok", "decision": "" },
-      { "name": "Docker Desktop engine", "status": "missing", "decision": "Not running at intake. The owner starts it before the run; the observability profile, test-compose.sh and the integration tests need it. Ports and running containers are checked when it is up" },
-      { "name": "Rust (cargo, rustc)", "status": "missing", "decision": "Not installed. Checks of the recognizer run in a rust:1.100.1 container (decisions.md #5); nothing is installed" }
+      {
+        "name": "dotnet SDK 10.0.405",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "node 24.16 / gh 2.106 (authenticated as juampiii)",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "Docker CLI 29.9.3",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "Docker Desktop engine",
+        "status": "ok",
+        "decision": "Started by the owner on 2026-12-17; no containers running and ports 3000, 3300, 4317, 4318 free"
+      },
+      {
+        "name": "Rust (cargo, rustc)",
+        "status": "missing",
+        "decision": "Not installed. Checks of the recognizer run in a rust:1.100.1 container (decisions.md #5); nothing is installed"
+      }
     ],
     "external_data": [
-      { "what": "GRAFANA_ADMIN_PASSWORD in Bitwarden project happymeal-homelab", "where": "Owner, before merging into develop (never in the repository or chat)", "status": "pending" },
-      { "what": "Local .env with generated test values in each worktree of Happymeal-BE", "where": "Orchestrator, from .env.example (decisions.md #6)", "status": "pending" },
-      { "what": "GHCR_READ_TOKEN allowed to read the four new packages", "where": "Owner, checked after the first publication", "status": "pending" }
+      {
+        "what": "GRAFANA_ADMIN_PASSWORD in Bitwarden project happymeal-homelab",
+        "where": "Owner, before merging into develop (never in the repository or chat)",
+        "status": "pending"
+      },
+      {
+        "what": "Local .env with generated test values in each worktree of Happymeal-BE",
+        "where": "Orchestrator, from .env.example (decisions.md #6)",
+        "status": "provided (generated test values in the iac and be worktrees)"
+      },
+      {
+        "what": "GHCR_READ_TOKEN allowed to read the four new packages",
+        "where": "Owner, checked after the first publication",
+        "status": "pending"
+      }
     ]
   },
   "repos": [
@@ -48,7 +83,10 @@
         "copy Happymeal-BE/.env.example to Happymeal-BE/.env with generated test values (git-ignored, never committed)"
       ],
       "integration_local": "allowed",
-      "plan_steps": ["1", "2"],
+      "plan_steps": [
+        "1",
+        "2"
+      ],
       "branch": "feature/58-trace-recipe-opentelemetry-iac",
       "worktree": "C:/Repos/HappyMeal-worktrees/58-iac",
       "substeps": [
@@ -67,7 +105,10 @@
           "status": "pending",
           "fix_rounds": 0,
           "commit": null,
-          "review": { "verdict": null, "report": null }
+          "review": {
+            "verdict": null,
+            "report": null
+          }
         },
         {
           "id": "iac-2",
@@ -83,7 +124,10 @@
           "status": "pending",
           "fix_rounds": 0,
           "commit": null,
-          "review": { "verdict": null, "report": null }
+          "review": {
+            "verdict": null,
+            "report": null
+          }
         },
         {
           "id": "iac-3",
@@ -100,10 +144,16 @@
           "status": "pending",
           "fix_rounds": 0,
           "commit": null,
-          "review": { "verdict": null, "report": null }
+          "review": {
+            "verdict": null,
+            "report": null
+          }
         }
       ],
-      "full_review": { "verdict": null, "report": null },
+      "full_review": {
+        "verdict": null,
+        "report": null
+      },
       "pr": null
     },
     {
@@ -132,7 +182,10 @@
         "copy Happymeal-BE/.env.example to Happymeal-BE/.env with generated test values (git-ignored, never committed)"
       ],
       "integration_local": "allowed",
-      "plan_steps": ["3", "4"],
+      "plan_steps": [
+        "3",
+        "4"
+      ],
       "branch": "feature/58-trace-recipe-opentelemetry-be",
       "worktree": "C:/Repos/HappyMeal-worktrees/58-be",
       "substeps": [
@@ -151,7 +204,10 @@
           "status": "pending",
           "fix_rounds": 0,
           "commit": null,
-          "review": { "verdict": null, "report": null }
+          "review": {
+            "verdict": null,
+            "report": null
+          }
         },
         {
           "id": "be-2",
@@ -168,7 +224,10 @@
           "status": "pending",
           "fix_rounds": 0,
           "commit": null,
-          "review": { "verdict": null, "report": null }
+          "review": {
+            "verdict": null,
+            "report": null
+          }
         },
         {
           "id": "be-3",
@@ -185,7 +244,10 @@
           "status": "pending",
           "fix_rounds": 0,
           "commit": null,
-          "review": { "verdict": null, "report": null }
+          "review": {
+            "verdict": null,
+            "report": null
+          }
         },
         {
           "id": "be-4",
@@ -201,17 +263,25 @@
           "status": "pending",
           "fix_rounds": 0,
           "commit": null,
-          "review": { "verdict": null, "report": null }
+          "review": {
+            "verdict": null,
+            "report": null
+          }
         }
       ],
-      "full_review": { "verdict": null, "report": null },
+      "full_review": {
+        "verdict": null,
+        "report": null
+      },
       "pr": null
     },
     {
       "id": "rec",
       "role": "backend",
       "path": "C:/Repos/HappyMeal",
-      "scope": ["Happymeal-Recognizer"],
+      "scope": [
+        "Happymeal-Recognizer"
+      ],
       "base_branch": "develop",
       "host": "github",
       "commands": {
@@ -223,7 +293,9 @@
       },
       "bootstrap": [],
       "integration_local": "allowed",
-      "plan_steps": ["5"],
+      "plan_steps": [
+        "5"
+      ],
       "branch": "feature/58-trace-recipe-opentelemetry-rec",
       "worktree": "C:/Repos/HappyMeal-worktrees/58-rec",
       "substeps": [
@@ -237,10 +309,15 @@
             "A function extracts the W3C context from request headers, with Rust tests for a valid header, an invalid header and the absence of the header",
             "cargo fmt --check, clippy -D warnings and cargo test pass in the container"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
-          "review": { "verdict": null, "report": null }
+          "commit": "88e4f22",
+          "review": {
+            "verdict": "pass",
+            "report": "No blocker or major. Minor: the tracing_opentelemetry layer has no level filter; decide in rec-2 when spans are added. Not measured yet: docker build size and memory (rec-2)."
+          },
+          "base_sha": "b5c78bb",
+          "gate": "fmt OK, clippy -D warnings OK, cargo test --locked: 42 unit + integration passed (rust:1.100.1 container, 2026-12-17)"
         },
         {
           "id": "rec-2",
@@ -257,10 +334,16 @@
           "status": "pending",
           "fix_rounds": 0,
           "commit": null,
-          "review": { "verdict": null, "report": null }
+          "review": {
+            "verdict": null,
+            "report": null
+          }
         }
       ],
-      "full_review": { "verdict": null, "report": null },
+      "full_review": {
+        "verdict": null,
+        "report": null
+      },
       "pr": null
     }
   ],
@@ -291,6 +374,123 @@
       "how_to_remove": "git push origin --delete feature/58-trace-recipe-opentelemetry after the final pull request is merged",
       "cleanup": "ask",
       "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "58-iac",
+      "location": "C:/Repos/HappyMeal-worktrees/58-iac",
+      "created_at": "2026-12-17",
+      "how_to_remove": "git worktree remove --force C:/Repos/HappyMeal-worktrees/58-iac",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/58-trace-recipe-opentelemetry-iac",
+      "location": "local and origin",
+      "created_at": "2026-12-17",
+      "how_to_remove": "git branch -D feature/58-trace-recipe-opentelemetry-iac (and the remote branch once its pull request is merged)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "58-be",
+      "location": "C:/Repos/HappyMeal-worktrees/58-be",
+      "created_at": "2026-12-17",
+      "how_to_remove": "git worktree remove --force C:/Repos/HappyMeal-worktrees/58-be",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/58-trace-recipe-opentelemetry-be",
+      "location": "local and origin",
+      "created_at": "2026-12-17",
+      "how_to_remove": "git branch -D feature/58-trace-recipe-opentelemetry-be (and the remote branch once its pull request is merged)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "58-rec",
+      "location": "C:/Repos/HappyMeal-worktrees/58-rec",
+      "created_at": "2026-12-17",
+      "how_to_remove": "git worktree remove --force C:/Repos/HappyMeal-worktrees/58-rec",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/58-trace-recipe-opentelemetry-rec",
+      "location": "local and origin",
+      "created_at": "2026-12-17",
+      "how_to_remove": "git branch -D feature/58-trace-recipe-opentelemetry-rec (and the remote branch once its pull request is merged)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "env-file",
+      "name": "Happymeal-BE/.env (test values)",
+      "location": "C:/Repos/HappyMeal-worktrees/58-iac/Happymeal-BE/.env",
+      "created_at": "2026-12-17",
+      "how_to_remove": "delete the file (git-ignored)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "env-file",
+      "name": "Happymeal-BE/.env (test values)",
+      "location": "C:/Repos/HappyMeal-worktrees/58-be/Happymeal-BE/.env",
+      "created_at": "2026-12-17",
+      "how_to_remove": "delete the file (git-ignored)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "volume",
+      "name": "happymeal-58-cargo-cache",
+      "location": "local Docker",
+      "created_at": "2026-12-17",
+      "how_to_remove": "docker volume rm happymeal-58-cargo-cache",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "volume",
+      "name": "happymeal-58-rec-target",
+      "location": "local Docker",
+      "created_at": "2026-12-17",
+      "how_to_remove": "docker volume rm happymeal-58-rec-target",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "rust:1.100.1 (pulled)",
+      "location": "local Docker",
+      "created_at": "2026-12-17",
+      "how_to_remove": "docker rmi rust:1.100.1",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "folder",
+      "name": "58-review (diff files for the reviewer)",
+      "location": "C:/Users/jprod/AppData/Local/Temp/claude/s/373447121707/scratchpad/58-review",
+      "created_at": "2026-12-17",
+      "how_to_remove": "delete the folder",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "folder",
+      "name": "run.sh (docker wrapper for cargo)",
+      "location": "C:/Users/jprod/AppData/Local/Temp/claude/s/373447121707/scratchpad/run.sh",
+      "created_at": "2026-12-17",
+      "how_to_remove": "delete the file",
+      "cleanup": "auto",
+      "status": "active"
     }
   ],
   "queue": [],
@@ -300,6 +500,6 @@
     "docs": null,
     "clean": null
   },
-  "phase": "intake",
+  "phase": "execute",
   "updated": "2026-12-17"
 }
