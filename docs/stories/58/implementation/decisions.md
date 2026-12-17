@@ -17,6 +17,11 @@ the escalation policy. Add a row before acting on the decision. The decisions of
 | 9 | 2026-12-17 | rec-1: logs are also exported through the `tracing` bridge, with a fixed INFO level and a console layer, only when telemetry is on. `println!` calls stay | Avoids the env-filter feature and a loop from the exporters own logs | `EnvFilter` and `RUST_LOG` | Change the filter in `src/telemetry.rs` | Implementer (rec-1) |
 | 10 | 2026-12-17 | rec-1: OTLP exporters use the blocking `reqwest` client (no TLS, no tonic), so telemetry starts and stops outside the tokio runtime | Keeps the binary small for the 64 MB container; the contract uses plain `http://` | `hyper-client` or an async batch processor | Change the `opentelemetry-otlp` features and the start-up in `main.rs` | Implementer (rec-1) |
 | 11 | 2026-12-17 | rec-1: `extract_trace_context` has its own small header reader instead of the `opentelemetry-http` crate | One direct dependency fewer; the result is independent of the current context | Add `opentelemetry-http` | Swap `HeaderReader` for `HeaderExtractor` | Implementer (rec-1) |
+| 12 | 2026-12-17 | iac scope widened to `Happymeal-BE/.env.example` and `Happymeal-BE/README.md` | The reviewer found `GRAFANA_ADMIN_PASSWORD` undocumented for the local profile; both files are documentation of the same change | Leave it for the documentation step | Revert the scope | Orchestrator |
+| 13 | 2026-12-17 | iac-1: versions Collector 0.167.0, Tempo 2.10.11 (stays on 2.x), Loki 3.7.11, Grafana 13.3.3; the first three are the upstream static binary copied onto `alpine:3.25.1` and run as uid 10001 so `wget` health checks work | Upstream images have no shell or `wget`; Tempo 3.x changed its architecture | Tempo 3.x, upstream images without health checks | Change the `FROM` lines | Implementer (iac-1) |
+| 14 | 2026-12-17 | iac-1: in the local Compose file `GRAFANA_ADMIN_PASSWORD` is `${GRAFANA_ADMIN_PASSWORD:-}`; the Grafana entrypoint refuses an empty value and resets the admin password at every start | `:?` would break `docker compose up` without the profile (the whole file is interpolated); the reset keeps a rotated secret effective | `:?`, no reset | Make the variable required and delete the reset block | Implementer (iac-1) |
+| 15 | 2026-12-17 | iac-1: batching in the exporters (`sending_queue.batch`); trace-to-logs query `{${__tags}} \| trace_id="${__span.traceId}"` because Loki keeps `trace_id` as structured metadata; `.gitattributes` with LF in `deploy/observability` | `batch` processor is deprecated in 0.167.0; a line filter would find nothing; CRLF would break `entrypoint.sh` | `batch` processor, `filterByTraceID` | Edit the config files | Implementer (iac-1) |
+| 16 | 2026-12-17 | Memory limit of Grafana on `testing` provisional 512 MB instead of 256 MB (queued for the owner, see state.json) | Measured 440 MiB at start-up, above the plan limit | 256 MB | Change `mem_limit` in `compose.testing.yml` | Orchestrator (pending the owner) |
 
 ## Deviations from the plan
 
@@ -26,4 +31,4 @@ as deviations appear.
 
 | Plan step | Planned | Done | Reason |
 | --- | --- | --- | --- |
-| (none yet) | | | |
+| 1, 2 | Grafana limit 256 MB | 512 MB (provisional, owner to confirm) | Grafana 13.3.3 measured 440 MiB at start-up |

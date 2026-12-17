@@ -68,7 +68,9 @@
       "scope": [
         "Happymeal-BE/deploy",
         "Happymeal-BE/docker-compose.yml",
-        ".github/workflows/testing.yml"
+        ".github/workflows/testing.yml",
+        "Happymeal-BE/.env.example",
+        "Happymeal-BE/README.md"
       ],
       "base_branch": "develop",
       "host": "github",
@@ -102,13 +104,15 @@
             "Evidence: docker compose --profile observability up --wait leaves four healthy containers; Grafana shows both data sources working; a test trace and a test log sent by OTLP to 127.0.0.1:4318 appear in Grafana and the trace links to its log and back",
             "Without the profile, docker compose up behaves as before"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "76dbfd3",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "Minor: GRAFANA_ADMIN_PASSWORD missing in .env.example (outside scope; fixed by widening the scope to .env.example and Happymeal-BE/README.md)."
+          },
+          "base_sha": "b5c78bb",
+          "gate": "docker compose config -q valid with and without the observability profile; original 8 services without it; no containers left (2026-12-17). Implementer evidence: 4 healthy containers, both data sources working, trace and log found in Tempo and Loki"
         },
         {
           "id": "iac-2",
@@ -493,7 +497,21 @@
       "status": "active"
     }
   ],
-  "queue": [],
+  "queue": [
+    {
+      "question": "Memory limit of Grafana on testing: the plan says 256 MB but Grafana 13.3.3 used about 440 MiB at start-up and about 343 MiB afterwards",
+      "options": [
+        "512 MB (total of the stack about 1.5 GB)",
+        "256 MB and a lighter Grafana setup",
+        "Another value"
+      ],
+      "recommendation": "512 MB; provisional value used in iac-3 until the owner answers",
+      "blocks": [
+        "iac-3"
+      ],
+      "answer": null
+    }
+  ],
   "wrap_up": {
     "verify_release": null,
     "document": null,
