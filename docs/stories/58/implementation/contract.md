@@ -17,6 +17,7 @@ three roles must agree on so that they can work in parallel.
 | `OTEL_TRACES_SAMPLER_ARG` | `1.0` on `testing` (a variable, so it can be lowered) |
 | `OTEL_SERVICE_NAME` | `happymeal-recipebook`, `happymeal-menuplanning` or `happymeal-recognizer` |
 
+- Local profile exception (decision 21): in `Happymeal-BE/docker-compose.yml` the endpoint is `${OTEL_EXPORTER_OTLP_ENDPOINT:-}`, empty by default, so a plain `docker compose up` exports nothing; the owner sets `http://otel-collector:4318` in `.env` to see traces. `compose.testing.yml` always sets it.
 - A service registers no exporter when `OTEL_EXPORTER_OTLP_ENDPOINT` is not set (`dotnet run`, unit tests
   and `cargo test` behave as before). If the Collector is down, exporters drop their data and the service
   keeps working. Nothing depends on the stack (`depends_on`).

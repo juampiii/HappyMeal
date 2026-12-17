@@ -26,7 +26,8 @@ healthy. Nothing is installed by hand on the server per feature. See
 | 6 | Open Grafana through an SSH tunnel to `127.0.0.1:3300`, user `admin` and the secret of row 1 | Owner's computer | User | After merge | `http://127.0.0.1:3300/api/health` through the tunnel answers `ok` |
 | 7 | Memory of the recognizer under the OpenTelemetry SDK (limit 64 MB). Measured in rec-2: peak 5 to 11 MiB after up to 4,000 requests, with and without a collector; the limit stays | Server and local Compose | `rec` | Done before merge | `docker stats` of the recognizer on `testing` after the first deployment (step 6) |
 | 8 | Optional secret `OTEL_TRACES_SAMPLER_ARG` (for example `0.25`) in the Bitwarden project to lower the share of traces kept; without it the value is 1.0 | Server, deployer | User | Only when the owner wants to lower sampling | `docker inspect` of `api` shows the value |
-| 9 | Retention: 7 days of traces and 14 of logs; data in named volumes without backup | Server | Deployer | After merge | Grafana shows data older than a few days only up to those limits |
+| 9 | Local profile on the owner computer: `GRAFANA_ADMIN_PASSWORD` in the git-ignored `Happymeal-BE/.env` (any value; Grafana refuses to start without it), `OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318` in the same file to see traces (empty by default, so nothing is exported), optional `OTEL_TRACES_SAMPLER_ARG`, and ports `127.0.0.1:3000` and `127.0.0.1:4318` free | Owner computer | User | Only to try the profile before or after the merge | `docker compose --profile observability up -d --build otel-collector tempo loki grafana` leaves four healthy; Grafana on `http://127.0.0.1:3000` |
+| 10 | Retention: 7 days of traces and 14 of logs; data in named volumes without backup | Server | Deployer | After merge | Grafana shows data older than a few days only up to those limits |
 
 ## Impact on the current deployment
 
@@ -36,7 +37,7 @@ healthy. Nothing is installed by hand on the server per feature. See
 | A CI failure building one of the four new images | The `develop` tag does not move; nothing deploys | Fix the image; the next commit publishes everything |
 | One of the new services does not become healthy | `up --wait` fails: the deployment is reported as failed, though API, `MenuPlanning` and the recognizer start (nothing depends on the stack) | A newer commit deploys normally; recovery in the deployment guide |
 | New column in the outbox table | None: optional, applied before the API starts | Rows already there are published without a trace |
-| Four more containers (about 1.2 GB) | Memory use of the 8 GB server grows | Limits and health checks of row 3 |
+| Four more containers (about 1.4 GB; Grafana 512 MB is provisional until the owner confirms) | Memory use of the 8 GB server grows | Limits and health checks of row 3 |
 
 ## Recovery
 

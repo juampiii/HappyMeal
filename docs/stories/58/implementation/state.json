@@ -160,8 +160,8 @@
         }
       ],
       "full_review": {
-        "verdict": null,
-        "report": null
+        "verdict": "pass",
+        "report": "First pass: fail on one major (operations.md had no row for the local profile settings) and two minors (stale 1.2 GB, contract not amending the empty local endpoint); all three were in the run records and are fixed (decision 23); no code change. Open for the owner: Grafana 512 MB limit (queue)."
       },
       "pr": null
     },
