@@ -2,11 +2,11 @@
 
 [Español](README.es.md)
 
-**Related epic:** [#33 · Shared household meal planning and shopping](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/33)
+**Related epic:** [#33 · Shared recipe book and weekly menu MVP, with observability](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/33); since 2026-12-17 also [#57 · Household shopping list and data export](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/57)
 **Plan date:** 2026-11-26
 **Plan status:** Agreed
 **Story status:** Not started
-**Last review:** 2026-11-26
+**Last review:** 2026-12-17
 **Origin:** Plan written before the work
 
 This roadmap covers the broader product and learning journey. Epic #33 covers the
@@ -16,6 +16,29 @@ extensions outside that epic. Its initial stories are #34–#41 in Azure DevOps 
 will be refined individually before technical planning.
 
 ## Current revision · 2026-11-26
+
+**Update 2026-12-17 (epic split).** Epic #33 is renamed "Shared recipe book and weekly menu
+MVP, with observability". The recipe book, the weekly menu and two services that talk over
+RabbitMQ are enough for an MVP; what is missing is knowing what happens inside it. The shopping
+list ([#39](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/39),
+[#40](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/40)) and the household data
+export ([#41](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/41)) move to the new epic
+[#57 · Household shopping list and data export](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/57);
+the export comes last so that it covers the shopping list data too. Deliveries D and E of the
+table below belong to #57 from now on. Epic #33 now ends with:
+
+- the pending items of [#51](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/51)
+  (tasks #47, #50, #52 and #53);
+- [#58 · Trace a published recipe across services with OpenTelemetry](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/58):
+  instrument the API, `MenuPlanning` and the recognizer; carry the W3C `traceparent` through the
+  outbox and the RabbitMQ headers; record errors on spans and write logs with `trace_id`; run the
+  OpenTelemetry Collector, Tempo, Loki and Grafana in the homelab with simple head sampling;
+- [#59 · Keep every failed trace with tail sampling](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/59):
+  tail sampling in the Collector, including consumer spans that arrive after the decision. It is
+  mostly a learning story and can wait or be dropped without leaving #58 unfinished.
+
+Outside #33: metrics and alerts, and the period of two to three weeks of real use of delivery E.
+Whether that period belongs to #57 is decided when #57 is refined.
 
 **Update 2026-12-07 ([#48](../48/README.md), [ADR 0003](../../adr/0003-reliable-messaging.md)).**
 The recipe message contract changed. `recipe.published` carries a trimmed recipe state (id,

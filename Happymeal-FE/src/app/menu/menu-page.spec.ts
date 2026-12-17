@@ -87,19 +87,22 @@ describe('MenuPage', () => {
 
   it('reads the week from the URL and navigates with it', async () => {
     const api = { week: vi.fn().mockImplementation((w: string) => Promise.resolve(week(w))) };
-    const { fixture, router, el } = await create(api, '/menu?week=2026-12-07');
-    expect(api.week).toHaveBeenCalledWith('2026-12-07');
+    // Weeks relative to today, far from it: a fixed date becomes the current week one day,
+    // and the current week is navigated to without a query parameter.
+    const start = shiftWeek(current, -10);
+    const { fixture, router, el } = await create(api, `/menu?week=${start}`);
+    expect(api.week).toHaveBeenCalledWith(start);
     const buttons = el.querySelectorAll<HTMLButtonElement>('.week-nav button');
     buttons[2].click();
     await fixture.whenStable();
     fixture.detectChanges();
-    expect(router.url).toBe('/menu?week=2026-12-14');
-    expect(api.week).toHaveBeenLastCalledWith('2026-12-14');
+    expect(router.url).toBe(`/menu?week=${shiftWeek(start, 1)}`);
+    expect(api.week).toHaveBeenLastCalledWith(shiftWeek(start, 1));
     buttons[0].click();
     await fixture.whenStable();
     buttons[0].click();
     await fixture.whenStable();
-    expect(router.url).toBe('/menu?week=2026-11-30');
+    expect(router.url).toBe(`/menu?week=${shiftWeek(start, -1)}`);
     buttons[1].click();
     await fixture.whenStable();
     expect(router.url).toBe('/menu');
