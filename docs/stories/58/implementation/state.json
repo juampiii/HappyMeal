@@ -287,8 +287,8 @@
         }
       ],
       "full_review": {
-        "verdict": null,
-        "report": null
+        "verdict": "pass",
+        "report": "No blocker or major. Minors (for the PR description): Observability host tests live in the Unit project (decision 19); IsDescendantOf/SpansOf copied three times in tests; _camelCase static readonly names in SensitiveDataProcessor; outbox polling every 2 s creates a root Npgsql trace per poll (about 40,000 per day per service at ratio 1.0) - queued question; fixed 1 s Task.Delay in the late-message test (deterministic); AGENTS.md and project-map.md do not list Shared/Observability (wrap-up, with decision 31). Compose pass-through of OTEL_* belongs to the iac branch: check in the integration phase."
       },
       "pr": null
     },
@@ -533,6 +533,16 @@
         "Leave as notes in the PR and check shutdown in step 6"
       ],
       "recommendation": "Leave as notes; fix only if step 6 shows a slow stop",
+      "blocks": [],
+      "answer": null
+    },
+    {
+      "question": "Outbox polling every 2 s makes a root Npgsql trace per poll (about 40,000 per day per service at ratio 1.0), which would bury the real traces in Tempo",
+      "options": [
+        "Drop parentless Npgsql spans now in a small be-5 substep",
+        "Leave it and look at the volume in step 6"
+      ],
+      "recommendation": "Drop them now: the noise is predictable and the change is small",
       "blocks": [],
       "answer": null
     }
