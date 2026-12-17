@@ -232,13 +232,15 @@
             "With no OTEL_EXPORTER_OTLP_ENDPOINT the services behave as before; with an unreachable endpoint they answer requests normally (test or evidence)",
             "Build, unit and integration tests of both services pass"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "97c8f1a",
           "review": {
-            "verdict": null,
-            "report": null
-          }
+            "verdict": "pass",
+            "report": "Three minors: span exception events of third-party exceptions are not scrubbed (check in step 6 check 5, decision 25); recipe names are logged (decision 26); decisions rows missing (added, 24-26)."
+          },
+          "base_sha": "3de9ae6",
+          "gate": "build 0 errors; RecipeBook unit 285/285 x5; MenuPlanning unit 95/95; integration RecipeBook 180/180 and MenuPlanning 122/122 (2026-12-17)"
         },
         {
           "id": "be-3",
