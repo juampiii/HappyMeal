@@ -354,8 +354,8 @@
         }
       ],
       "full_review": {
-        "verdict": null,
-        "report": null
+        "verdict": "pass",
+        "report": "No blocker or major. Minors (logged, for the PR description): (1) no default service name when OTEL_SERVICE_NAME is unset in local cargo run, so the service.name link would not match; (2) the console and log-bridge layers filter by level only, the comment about the exporter HTTP logs relies on INFO; (3) shutdown of the two providers is sequential, so a blackholed collector could delay stop by about 10 s: check in step 6 (stop the recognizer with the collector blackholed). Not provable from code: the sampler variables reach the SDK; check the ratio below 1.0 end to end."
       },
       "pr": null
     }
@@ -518,6 +518,16 @@
       "blocks": [
         "iac-3"
       ],
+      "answer": null
+    },
+    {
+      "question": "Optional follow-ups from the rec full review (minor): default service name, log-layer target filter, shorter shutdown timeout",
+      "options": [
+        "Fix now in a rec-3 substep",
+        "Leave as notes in the PR and check shutdown in step 6"
+      ],
+      "recommendation": "Leave as notes; fix only if step 6 shows a slow stop",
+      "blocks": [],
       "answer": null
     }
   ],
