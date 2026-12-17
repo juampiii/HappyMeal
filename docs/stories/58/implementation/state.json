@@ -148,12 +148,12 @@
             "deploy/README.md lists GRAFANA_ADMIN_PASSWORD in the secrets table, says to create it in Bitwarden before merging into develop and what happens if it is missing, and explains how to open Grafana through the SSH tunnel",
             "Evidence: docker compose config of the file with test values, output of the extended tests"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
           "commit": "11755b9",
           "review": {
-            "verdict": null,
-            "report": null
+            "verdict": "pass",
+            "report": "No findings. Deployer fit read against happymeal-deploy: missing secret fails in config before stopping anything; optional OTEL_TRACES_SAMPLER_ARG reaches Compose from Bitwarden; nothing depends on the stack."
           },
           "base_sha": "ee67201",
           "gate": "test-deploy.sh and test-publish.sh PASS in the CI container (2026-12-17); implementer reports test-compose.sh ci COMPOSE TEST PASSED (not re-run by the orchestrator)"
@@ -342,12 +342,12 @@
             "The memory of the container under the tests is measured with docker stats and recorded in the report; if 64 MB is not enough, say so and propose the new limit (iac raises it)",
             "cargo fmt --check, clippy and cargo test pass; the production image builds and passes the CI smoke test"
           ],
-          "status": "pending",
+          "status": "done",
           "fix_rounds": 0,
           "commit": "eb544b5",
           "review": {
-            "verdict": null,
-            "report": null
+            "verdict": "pass",
+            "report": "No findings. Memory measured by the implementer: peak 5 to 11 MiB in a 64 MB container, limit stays."
           },
           "base_sha": "88e4f22",
           "gate": "fmt OK, clippy -D warnings OK, cargo test --locked: 43 unit + 1 + 3 + 5 telemetry tests passed (2026-12-17); implementer: image 124.4 MB, memory peak 5 to 11 MiB in a 64 MB container"
