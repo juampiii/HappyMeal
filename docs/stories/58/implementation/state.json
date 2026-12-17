@@ -150,11 +150,13 @@
           ],
           "status": "pending",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "11755b9",
           "review": {
             "verdict": null,
             "report": null
-          }
+          },
+          "base_sha": "ee67201",
+          "gate": "test-deploy.sh and test-publish.sh PASS in the CI container (2026-12-17); implementer reports test-compose.sh ci COMPOSE TEST PASSED (not re-run by the orchestrator)"
         }
       ],
       "full_review": {
@@ -208,14 +210,15 @@
             "Unit tests with an in-memory exporter show the spans of a request and that sensitive data is absent",
             "Build with EnforceCodeStyleInBuild and unit tests pass"
           ],
-          "status": "pending",
-          "fix_rounds": 1,
-          "commit": null,
+          "status": "done",
+          "fix_rounds": 2,
+          "commit": "3de9ae6",
           "review": {
-            "verdict": null,
-            "report": null
+            "verdict": "pass",
+            "report": "First review: needs_decision on user_agent.original and client.address (decided: removed, decision 20) plus minors; fix round re-reviewed: pass, no findings. Open for be-2: exceptions logged with LogError and the Request starting message (query string) depend on log levels; log exporter registration and service.name on the log resource are not tested."
           },
-          "base_sha": "b5c78bb"
+          "base_sha": "b5c78bb",
+          "gate": "build 0 errors; RecipeBook unit 277/277 run 8 times in a row; MenuPlanning unit 95/95 (2026-12-17)"
         },
         {
           "id": "be-2",
@@ -341,11 +344,13 @@
           ],
           "status": "pending",
           "fix_rounds": 0,
-          "commit": null,
+          "commit": "eb544b5",
           "review": {
             "verdict": null,
             "report": null
-          }
+          },
+          "base_sha": "88e4f22",
+          "gate": "fmt OK, clippy -D warnings OK, cargo test --locked: 43 unit + 1 + 3 + 5 telemetry tests passed (2026-12-17); implementer: image 124.4 MB, memory peak 5 to 11 MiB in a 64 MB container"
         }
       ],
       "full_review": {
