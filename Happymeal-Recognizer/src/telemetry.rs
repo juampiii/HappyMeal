@@ -6,6 +6,7 @@
 //! sampling (`OTEL_TRACES_SAMPLER` and `OTEL_TRACES_SAMPLER_ARG`).
 
 use std::error::Error;
+use std::time::Duration;
 
 use axum::http::HeaderMap;
 use opentelemetry::Context;
@@ -25,6 +26,9 @@ use tracing_subscriber::{Layer, fmt};
 
 const ENDPOINT_VARIABLE: &str = "OTEL_EXPORTER_OTLP_ENDPOINT";
 const TRACER_NAME: &str = "happymeal-recognizer";
+// 2 s fits inside the 3 s that the local Docker engine gives before SIGKILL, and is plenty
+// to flush to a healthy Collector
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// The running telemetry. Call [`Telemetry::shutdown`] before the process ends, so
 /// that the data still waiting in memory is sent.
@@ -81,15 +85,23 @@ impl Telemetry {
         Ok(Some(Telemetry { traces, logs }))
     }
 
-    /// Sends what is still waiting and stops the exporters. Failures are only reported
-    /// on the console: the service is already stopping.
+    /// Sends what is still waiting and stops the exporters, in at most [`SHUTDOWN_TIMEOUT`]
+    /// even when the Collector does not answer. Failures are only reported on the console:
+    /// the service is already stopping.
     pub fn shutdown(self) {
-        if let Err(error) = self.traces.shutdown() {
-            eprintln!("cannot send the last traces: {error}");
-        }
-        if let Err(error) = self.logs.shutdown() {
-            eprintln!("cannot send the last logs: {error}");
-        }
+        // Both providers stop at the same time, so the waits do not add up
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                if let Err(error) = self.traces.shutdown_with_timeout(SHUTDOWN_TIMEOUT) {
+                    eprintln!("cannot send the last traces: {error}");
+                }
+            });
+            scope.spawn(|| {
+                if let Err(error) = self.logs.shutdown_with_timeout(SHUTDOWN_TIMEOUT) {
+                    eprintln!("cannot send the last logs: {error}");
+                }
+            });
+        });
     }
 }
 
