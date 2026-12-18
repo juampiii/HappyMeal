@@ -377,11 +377,31 @@
           },
           "base_sha": "88e4f22",
           "gate": "fmt OK, clippy -D warnings OK, cargo test --locked: 43 unit + 1 + 3 + 5 telemetry tests passed (2026-12-17); implementer: image 124.4 MB, memory peak 5 to 11 MiB in a 64 MB container"
+        },
+        {
+          "id": "rec-3",
+          "title": "Bounded telemetry shutdown",
+          "outcome": "The recognizer exits within about 2 s after a stop signal when the Collector does not answer.",
+          "acceptance_criteria": [
+            "Providers shut down concurrently with a 2 s flush timeout each",
+            "A test against a Collector that never answers asserts the bound with a span and a log",
+            "fmt, clippy and tests pass"
+          ],
+          "status": "done",
+          "fix_rounds": 1,
+          "base_sha": "eb544b5",
+          "commit": "841f6b4",
+          "gate": "fmt OK, clippy OK, 43+1+3+5+1 tests passed in rust:1.100.1; shutdown test 2.00 s (2026-12-18)",
+          "review": {
+            "verdict": "pass",
+            "report": "First review failed (test span filtered out by the trace layer target); fixed in 841f6b4 with mutation evidence (5.00 s with the old traces shutdown); second review pass, no findings."
+          }
         }
       ],
       "full_review": {
         "verdict": "pass",
-        "report": "No blocker or major. Minors (logged, for the PR description): (1) no default service name when OTEL_SERVICE_NAME is unset in local cargo run, so the service.name link would not match; (2) the console and log-bridge layers filter by level only, the comment about the exporter HTTP logs relies on INFO; (3) shutdown of the two providers is sequential, so a blackholed collector could delay stop by about 10 s: check in step 6 (stop the recognizer with the collector blackholed). Not provable from code: the sampler variables reach the SDK; check the ratio below 1.0 end to end."
+        "report": "No blocker or major. Minors (logged, for the PR description): (1) no default service name when OTEL_SERVICE_NAME is unset in local cargo run, so the service.name link would not match; (2) the console and log-bridge layers filter by level only, the comment about the exporter HTTP logs relies on INFO; (3) shutdown of the two providers is sequential, so a blackholed collector could delay stop by about 10 s: check in step 6 (stop the recognizer with the collector blackholed). Not provable from code: the sampler variables reach the SDK; check the ratio below 1.0 end to end.",
+        "note": "rec-3 added after this review (reviewed alone: pass). Head 841f6b4"
       },
       "pr": null
     }
@@ -539,7 +559,7 @@
       "note": "Phase 3 temporary merge of story + iac + be + rec; never delivered",
       "how_to_remove": "git worktree remove --force C:/Repos/HappyMeal-worktrees/58-integration",
       "created_at": "2026-12-18",
-      "status": "active"
+      "status": "removed"
     },
     {
       "kind": "branch",
