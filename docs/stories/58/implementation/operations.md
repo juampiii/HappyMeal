@@ -20,7 +20,7 @@ healthy. Nothing is installed by hand on the server per feature. See
 | --- | --- | --- | --- | --- | --- |
 | 1 | Secret `GRAFANA_ADMIN_PASSWORD` (administrator password of Grafana) in the Bitwarden project `happymeal-homelab` | Server, deployer | User | Before merge into `develop` | `verify-release` before-merge walk; after merge, the first deployment renders the Compose file and `happymeal-deploy status` shows the merge commit |
 | 2 | Four new images published by CI: `happymeal-otel-collector`, `-tempo`, `-loki`, `-grafana` (tag `sha-<commit>`, then `develop`) | GHCR | CI | After merge | `docker manifest inspect ghcr.io/juampiii/happymeal-<name>:develop`; the token `GHCR_READ_TOKEN` must be allowed to read them |
-| 3 | Four new services in `compose.testing.yml` with named volumes `happymeal-tempo-data`, `-loki-data`, `-grafana-data`, health checks that count in `up --wait`, memory limits (128 + 384 + 384 + 512 MB, about 1.4 GB; Grafana 13.3.3 measured 440 MiB at start-up, so 512 MB is provisional until the owner confirms) and no published port except Grafana on `127.0.0.1:3300` | Server | Deployer | After merge | `docker ps` on the server shows the four healthy; `ss -ltn` shows `3300` only on loopback |
+| 3 | Four new services in `compose.testing.yml` with named volumes `happymeal-tempo-data`, `-loki-data`, `-grafana-data`, health checks that count in `up --wait`, memory limits (128 + 384 + 384 + 512 MB, about 1.4 GB; Grafana 13.3.3 measured 440 MiB at start-up, so 512 MB, confirmed by the owner on 2026-12-18) and no published port except Grafana on `127.0.0.1:3300` | Server | Deployer | After merge | `docker ps` on the server shows the four healthy; `ss -ltn` shows `3300` only on loopback |
 | 4 | Variables `OTEL_*` for `api`, `menuplanning` and `recognizer` (see `contract.md`) | Server | Deployer | After merge | `docker inspect` of each container shows them |
 | 5 | Migration adds the optional column `TraceParent` to `OutboxMessages` of the recipe book database | PostgreSQL `happymeal` | `migrate` container | After merge, before the API starts | `migrate` exits 0; the running API keeps working because the column is optional; old rows have no value |
 | 6 | Open Grafana through an SSH tunnel to `127.0.0.1:3300`, user `admin` and the secret of row 1 | Owner's computer | User | After merge | `http://127.0.0.1:3300/api/health` through the tunnel answers `ok` |
@@ -37,7 +37,7 @@ healthy. Nothing is installed by hand on the server per feature. See
 | A CI failure building one of the four new images | The `develop` tag does not move; nothing deploys | Fix the image; the next commit publishes everything |
 | One of the new services does not become healthy | `up --wait` fails: the deployment is reported as failed, though API, `MenuPlanning` and the recognizer start (nothing depends on the stack) | A newer commit deploys normally; recovery in the deployment guide |
 | New column in the outbox table | None: optional, applied before the API starts | Rows already there are published without a trace |
-| Four more containers (about 1.4 GB; Grafana 512 MB is provisional until the owner confirms) | Memory use of the 8 GB server grows | Limits and health checks of row 3 |
+| Four more containers (about 1.4 GB; Grafana 512 MB, confirmed by the owner) | Memory use of the 8 GB server grows | Limits and health checks of row 3 |
 
 ## Recovery
 

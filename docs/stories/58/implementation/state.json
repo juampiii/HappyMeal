@@ -597,6 +597,42 @@
       "how_to_remove": "delete files",
       "created_at": "2026-12-18",
       "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "feature/58-trace-recipe-opentelemetry-iac",
+      "location": "origin (GitHub juampiii/HappyMeal)",
+      "how_to_remove": "git push origin --delete feature/58-trace-recipe-opentelemetry-iac (after its PR is merged)",
+      "cleanup": "ask",
+      "created_at": "2026-12-18",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "feature/58-trace-recipe-opentelemetry-be",
+      "location": "origin (GitHub juampiii/HappyMeal)",
+      "how_to_remove": "git push origin --delete feature/58-trace-recipe-opentelemetry-be (after its PR is merged)",
+      "cleanup": "ask",
+      "created_at": "2026-12-18",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "feature/58-trace-recipe-opentelemetry-rec",
+      "location": "origin (GitHub juampiii/HappyMeal)",
+      "how_to_remove": "git push origin --delete feature/58-trace-recipe-opentelemetry-rec (after its PR is merged)",
+      "cleanup": "ask",
+      "created_at": "2026-12-18",
+      "status": "active"
+    },
+    {
+      "kind": "folder",
+      "name": "C:/Repos/HappyMeal-worktrees/58-integration (empty tree left after git removed the worktree; Happymeal-BE locked by a process)",
+      "location": "local",
+      "how_to_remove": "rm -rf the folder when the lock is gone",
+      "cleanup": "auto",
+      "created_at": "2026-12-18",
+      "status": "active"
     }
   ],
   "queue": [
@@ -640,7 +676,7 @@
     "docs": null,
     "clean": null
   },
-  "phase": "execute",
+  "phase": "deliver",
   "updated": "2026-12-18",
   "integration": {
     "date": "2026-12-18",
@@ -657,5 +693,13 @@
       "I": "PASS no traces from idle outbox polling in 2 minutes; zero traces rooted in a database span in the whole run"
     },
     "not_run": "Real testing server (step 6 of the plan), published GHCR images, Grafana UI click-through of the log-to-trace link (datasource JSON checked instead), real Google sign-in (token minted with a test key)"
+  },
+  "pull_requests": {
+    "role": {
+      "be": "https://github.com/juampiii/HappyMeal/pull/96",
+      "iac": "https://github.com/juampiii/HappyMeal/pull/97",
+      "rec": "https://github.com/juampiii/HappyMeal/pull/98"
+    },
+    "final": null
   }
 }
