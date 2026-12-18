@@ -535,38 +535,48 @@
       "kind": "worktree",
       "name": "58-integration",
       "location": "C:/Repos/HappyMeal-worktrees/58-integration",
-      "remove": "git worktree remove --force C:/Repos/HappyMeal-worktrees/58-integration",
       "cleanup": "auto",
-      "note": "Phase 3 temporary merge of story + iac + be + rec; never delivered"
+      "note": "Phase 3 temporary merge of story + iac + be + rec; never delivered",
+      "how_to_remove": "git worktree remove --force C:/Repos/HappyMeal-worktrees/58-integration",
+      "created_at": "2026-12-18",
+      "status": "active"
     },
     {
       "kind": "branch",
       "name": "integration/58-tmp",
       "location": "local",
-      "remove": "git branch -D integration/58-tmp",
-      "cleanup": "auto"
+      "cleanup": "auto",
+      "how_to_remove": "git branch -D integration/58-tmp",
+      "created_at": "2026-12-18",
+      "status": "active"
     },
     {
       "kind": "docker-project",
       "name": "happymeal58 (Phase 3 verification stack: containers, network, volumes, locally built images, .env in the integration worktree)",
       "location": "Docker Desktop",
-      "remove": "docker compose -p happymeal58 down -v; remove images tagged by the run (the verification agent reports them)",
-      "cleanup": "auto"
+      "cleanup": "auto",
+      "how_to_remove": "docker compose -p happymeal58 down -v; remove images tagged by the run (the verification agent reports them)",
+      "created_at": "2026-12-18",
+      "status": "active"
     },
     {
       "kind": "docker-images",
       "name": "ghcr.io/juampiii/happymeal-*:ci (10) and happymeal-<component>:0.1.0 built by iac-1/iac-2/iac-3 checks, plus base images and build cache",
       "location": "Docker Desktop",
-      "remove": "docker image rm <tags>; docker builder prune only for what the run produced",
       "cleanup": "ask",
-      "note": "Added late; verify they still exist before removing"
+      "note": "Added late; verify they still exist before removing",
+      "how_to_remove": "docker image rm <tags>; docker builder prune only for what the run produced",
+      "created_at": "2026-12-18",
+      "status": "active"
     },
     {
       "kind": "temp-files",
       "name": "iac-3 scratchpad test files (test.env etc.) and recipebook-int.log",
       "location": "C:/Users/jprod/AppData/Local/Temp/claude/s/373447121707/scratchpad",
-      "remove": "delete files",
-      "cleanup": "auto"
+      "cleanup": "auto",
+      "how_to_remove": "delete files",
+      "created_at": "2026-12-18",
+      "status": "active"
     }
   ],
   "queue": [
