@@ -1,0 +1,710 @@
+{
+  "story": {
+    "id": "58",
+    "title": "Trace a published recipe across services with OpenTelemetry"
+  },
+  "story_doc": "docs/stories/58/README.md",
+  "story_branch": "feature/58-trace-recipe-opentelemetry",
+  "story_worktree": "C:/Repos/HappyMeal-worktrees/58-story",
+  "mode": "parallel",
+  "contract": "docs/stories/58/implementation/contract.md",
+  "operations": "docs/stories/58/implementation/operations.md",
+  "permissions": {
+    "commit": true,
+    "push_and_open_pr": true,
+    "cleanup": "local-auto"
+  },
+  "preflight": {
+    "tools": [
+      {
+        "name": "dotnet SDK 10.0.405",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "node 24.16 / gh 2.106 (authenticated as juampiii)",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "Docker CLI 29.9.3",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "Docker Desktop engine",
+        "status": "ok",
+        "decision": "Started by the owner on 2026-12-17; no containers running and ports 3000, 3300, 4317, 4318 free"
+      },
+      {
+        "name": "Rust (cargo, rustc)",
+        "status": "missing",
+        "decision": "Not installed. Checks of the recognizer run in a rust:1.100.1 container (decisions.md #5); nothing is installed"
+      }
+    ],
+    "external_data": [
+      {
+        "what": "GRAFANA_ADMIN_PASSWORD in Bitwarden project happymeal-homelab",
+        "where": "Owner, before merging into develop (never in the repository or chat)",
+        "status": "pending"
+      },
+      {
+        "what": "Local .env with generated test values in each worktree of Happymeal-BE",
+        "where": "Orchestrator, from .env.example (decisions.md #6)",
+        "status": "provided (generated test values in the iac and be worktrees)"
+      },
+      {
+        "what": "GHCR_READ_TOKEN allowed to read the four new packages",
+        "where": "Owner, checked after the first publication",
+        "status": "pending"
+      }
+    ]
+  },
+  "repos": [
+    {
+      "id": "iac",
+      "role": "iac",
+      "path": "C:/Repos/HappyMeal",
+      "scope": [
+        "Happymeal-BE/deploy",
+        "Happymeal-BE/docker-compose.yml",
+        ".github/workflows/testing.yml",
+        "Happymeal-BE/.env.example",
+        "Happymeal-BE/README.md",
+        "Happymeal-BE/docs/learning/02-docker-compose-build-and-deploy.md"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "docker compose --project-directory Happymeal-BE --profile observability config -q; docker compose -f Happymeal-BE/deploy/compose.testing.yml config -q (with test values for the required variables)",
+        "unit_tests": "bash -n on the changed scripts; Happymeal-BE/deploy/test-publish.sh and test-deploy.sh as the CI step does (docker run postgres:18-alpine ... see .github/workflows/testing.yml); bash Happymeal-BE/deploy/test-compose.sh ci",
+        "style": "",
+        "integration_tests": "docker compose --profile observability up --wait and check Grafana data sources, trace and log in Grafana",
+        "e2e_tests": ""
+      },
+      "bootstrap": [
+        "copy Happymeal-BE/.env.example to Happymeal-BE/.env with generated test values (git-ignored, never committed)"
+      ],
+      "integration_local": "allowed",
+      "plan_steps": [
+        "1",
+        "2"
+      ],
+      "branch": "feature/58-trace-recipe-opentelemetry-iac",
+      "worktree": "C:/Repos/HappyMeal-worktrees/58-iac",
+      "substeps": [
+        {
+          "id": "iac-1",
+          "title": "Four observability images and the local observability profile",
+          "outcome": "Collector, Tempo, Loki and Grafana images with their configuration inside, runnable locally with docker compose --profile observability up.",
+          "acceptance_criteria": [
+            "Happymeal-BE/deploy/observability/<component>/ holds a Dockerfile and configuration for otel-collector, tempo, loki and grafana; every image pins a version and is built from repository files only",
+            "Collector receives OTLP traces and logs on HTTP 4318 and sends traces to Tempo and logs to Loki's OTLP endpoint; Tempo keeps 7 days and Loki 14 days",
+            "Grafana provisions the Tempo and Loki data sources and the links trace-to-logs (service.name and trace_id) and log-to-trace (trace_id) from files; one admin from GRAFANA_ADMIN_PASSWORD, no sign-up, no anonymous access",
+            "docker-compose.yml gets the profile observability (does not start by default) that builds the four images, publishes Grafana on 127.0.0.1:3000 and OTLP 4318 on 127.0.0.1 only, uses the names in contract.md, and every service has a health check",
+            "Evidence: docker compose --profile observability up --wait leaves four healthy containers; Grafana shows both data sources working; a test trace and a test log sent by OTLP to 127.0.0.1:4318 appear in Grafana and the trace links to its log and back",
+            "Without the profile, docker compose up behaves as before"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "76dbfd3",
+          "review": {
+            "verdict": "pass",
+            "report": "Minor: GRAFANA_ADMIN_PASSWORD missing in .env.example (outside scope; fixed by widening the scope to .env.example and Happymeal-BE/README.md)."
+          },
+          "base_sha": "b5c78bb",
+          "gate": "docker compose config -q valid with and without the observability profile; original 8 services without it; no containers left (2026-12-17). Implementer evidence: 4 healthy containers, both data sources working, trace and log found in Tempo and Loki"
+        },
+        {
+          "id": "iac-2",
+          "title": "CI builds and publishes the four images",
+          "outcome": "publish-images.sh, its test and the workflow treat the four images like the other six, and the develop tag moves only when all ten exist.",
+          "acceptance_criteria": [
+            "publish-images.sh builds and pushes the four new components from deploy/observability/<component> with the same labels, platform and no-overwrite rule as the others",
+            "test-publish.sh covers the new components and passes",
+            "testing.yml builds the four images in the test job (so a bad image fails the pull request) and includes them in the check that decides moving the develop tag; API is still last",
+            "The workflow text of the publish step no longer says six images where that is now untrue",
+            "Evidence: output of test-publish.sh and a local docker build of each image"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "ee67201",
+          "review": {
+            "verdict": "pass",
+            "report": "Minor: docs/learning/02-docker-compose-build-and-deploy.md still said six images; fixed in iac-3 (scope widened to that file)."
+          },
+          "base_sha": "76dbfd3",
+          "gate": "bash -n OK; test-publish.sh PASS (10 builds, 9 when only the API exists, 0 when all exist); test-deploy.sh exit 0; the four images build locally (2026-12-17)"
+        },
+        {
+          "id": "iac-3",
+          "title": "Stack in compose.testing.yml with its secret, variables and tests",
+          "outcome": "The deployment Compose file runs the stack under the deployer rules, with GRAFANA_ADMIN_PASSWORD required and the OTEL variables on the three services.",
+          "acceptance_criteria": [
+            "compose.testing.yml adds otel-collector, tempo, loki and grafana with ghcr images ${HAPPYMEAL_TAG}, named volumes, health checks that count in up --wait, memory limits 128/384/384/256 MB, Grafana only on 127.0.0.1:3300, no other published port, and nothing depends on them",
+            "GRAFANA_ADMIN_PASSWORD is required with the same ${VAR:?message} style as the other secrets",
+            "api, menuplanning and recognizer get the OTEL_* variables of contract.md without depends_on on the stack",
+            "The rules of the deployer hold (no host mounts, no build, no forbidden words, printable ASCII); test-compose.sh and test-deploy.sh are extended and pass",
+            "deploy/README.md lists GRAFANA_ADMIN_PASSWORD in the secrets table, says to create it in Bitwarden before merging into develop and what happens if it is missing, and explains how to open Grafana through the SSH tunnel",
+            "Evidence: docker compose config of the file with test values, output of the extended tests"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "11755b9",
+          "review": {
+            "verdict": "pass",
+            "report": "No findings. Deployer fit read against happymeal-deploy: missing secret fails in config before stopping anything; optional OTEL_TRACES_SAMPLER_ARG reaches Compose from Bitwarden; nothing depends on the stack."
+          },
+          "base_sha": "ee67201",
+          "gate": "test-deploy.sh and test-publish.sh PASS in the CI container (2026-12-17); implementer reports test-compose.sh ci COMPOSE TEST PASSED (not re-run by the orchestrator)"
+        }
+      ],
+      "full_review": {
+        "verdict": "pass",
+        "report": "First pass: fail on one major (operations.md had no row for the local profile settings) and two minors (stale 1.2 GB, contract not amending the empty local endpoint); all three were in the run records and are fixed (decision 23); no code change. Open for the owner: Grafana 512 MB limit (queue)."
+      },
+      "pr": null
+    },
+    {
+      "id": "be",
+      "role": "backend",
+      "path": "C:/Repos/HappyMeal",
+      "scope": [
+        "Happymeal-BE/Shared",
+        "Happymeal-BE/RecipeBook",
+        "Happymeal-BE/MenuPlanning",
+        "Happymeal-BE/Directory.Packages.props",
+        "Happymeal-BE/Happymeal.slnx",
+        "docs/adr/0003-reliable-messaging.md"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "cd Happymeal-BE && dotnet build Happymeal.slnx -c Release -p:EnforceCodeStyleInBuild=true",
+        "unit_tests": "cd Happymeal-BE && dotnet test --project RecipeBook/tests/Unit -c Release --no-build && dotnet test --project MenuPlanning/tests/Unit -c Release --no-build",
+        "style": "covered by the build (EnforceCodeStyleInBuild)",
+        "integration_tests": "cd Happymeal-BE && dotnet test --project RecipeBook/tests/Integration -c Release --no-build && dotnet test --project MenuPlanning/tests/Integration -c Release --no-build",
+        "e2e_tests": ""
+      },
+      "bootstrap": [
+        "cd Happymeal-BE && dotnet restore Happymeal.slnx && dotnet tool restore",
+        "copy Happymeal-BE/.env.example to Happymeal-BE/.env with generated test values (git-ignored, never committed)"
+      ],
+      "integration_local": "allowed",
+      "plan_steps": [
+        "3",
+        "4"
+      ],
+      "branch": "feature/58-trace-recipe-opentelemetry-be",
+      "worktree": "C:/Repos/HappyMeal-worktrees/58-be",
+      "substeps": [
+        {
+          "id": "be-1",
+          "title": "Shared/Observability project",
+          "outcome": "One setup call that configures traces and OTLP logs for a service from the OTEL_* variables.",
+          "acceptance_criteria": [
+            "New project Shared/Observability in Happymeal.slnx with one extension (for the host builder) that sets service name from OTEL_SERVICE_NAME, ASP.NET Core, HTTP client and Npgsql instrumentation, parentbased_traceidratio sampling from the OTEL_TRACES_SAMPLER variables, and OTLP export of traces and logs with trace_id and span_id",
+            "No exporter is registered when OTEL_EXPORTER_OTLP_ENDPOINT is not set",
+            "Only the five approved packages are added (OpenTelemetry.Extensions.Hosting, OpenTelemetry.Exporter.OpenTelemetryProtocol, OpenTelemetry.Instrumentation.AspNetCore, OpenTelemetry.Instrumentation.Http, Npgsql.OpenTelemetry), in Directory.Packages.props with pinned versions",
+            "Instrumentation options keep request headers, cookies and query strings out of spans (contract.md content rules)",
+            "Unit tests with an in-memory exporter show the spans of a request and that sensitive data is absent",
+            "Build with EnforceCodeStyleInBuild and unit tests pass"
+          ],
+          "status": "done",
+          "fix_rounds": 2,
+          "commit": "3de9ae6",
+          "review": {
+            "verdict": "pass",
+            "report": "First review: needs_decision on user_agent.original and client.address (decided: removed, decision 20) plus minors; fix round re-reviewed: pass, no findings. Open for be-2: exceptions logged with LogError and the Request starting message (query string) depend on log levels; log exporter registration and service.name on the log resource are not tested."
+          },
+          "base_sha": "b5c78bb",
+          "gate": "build 0 errors; RecipeBook unit 277/277 run 8 times in a row; MenuPlanning unit 95/95 (2026-12-17)"
+        },
+        {
+          "id": "be-2",
+          "title": "Instrument RecipeBook and MenuPlanning",
+          "outcome": "Every request to the two services is a trace and their logs carry the trace context; the call to the recognizer is a client span that sends traceparent.",
+          "acceptance_criteria": [
+            "Both Program.cs call the shared setup; service names happymeal-recipebook and happymeal-menuplanning by default",
+            "The Refit call to the recognizer is a client span and sends traceparent (HTTP client instrumentation covers it)",
+            "Existing logging in both services is reviewed: no email addresses, tokens, credentials or cookies in logs or spans, and the findings are fixed or listed in the report",
+            "Integration tests read spans and logs from an in-memory exporter and show a request span with its database span, the logs with the same trace_id, and no sensitive data",
+            "With no OTEL_EXPORTER_OTLP_ENDPOINT the services behave as before; with an unreachable endpoint they answer requests normally (test or evidence)",
+            "Build, unit and integration tests of both services pass"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "97c8f1a",
+          "review": {
+            "verdict": "pass",
+            "report": "Three minors: span exception events of third-party exceptions are not scrubbed (check in step 6 check 5, decision 25); recipe names are logged (decision 26); decisions rows missing (added, 24-26)."
+          },
+          "base_sha": "3de9ae6",
+          "gate": "build 0 errors; RecipeBook unit 285/285 x5; MenuPlanning unit 95/95; integration RecipeBook 180/180 and MenuPlanning 122/122 (2026-12-17)"
+        },
+        {
+          "id": "be-3",
+          "title": "TraceParent column and traceparent header on publication",
+          "outcome": "The outbox stores the trace context of the request and the publisher sends it as the traceparent header.",
+          "acceptance_criteria": [
+            "OutboxMessage has an optional TraceParent; the model mapping and one EF migration in RecipeBook/src/Infrastructure add the nullable column without touching existing rows",
+            "EfOutbox stores the context of the current activity (W3C traceparent) when it adds the event; with no activity the value is null",
+            "The dispatcher creates a publishing span as a child of the stored context and the publisher sends the AMQP header traceparent; rows without the value are published without a trace and without error",
+            "The new header does not change correlation_id or schema-version; ADR 0003 gets a short note about the header and the column",
+            "Unit and integration tests (existing RabbitMQ container) show the header on the message and a null context handled; the migration applies on a database that has outbox rows",
+            "Build and tests pass"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "b0d0298",
+          "review": {
+            "verdict": "pass",
+            "report": "Three minors: flaky be-2 test (derived hosts attach the same TelemetryCapture; fix in be-4); decisions rows (added 27-31); docs of the architecture skill and deploy/messaging.md do not mention TraceParent (documentation step)."
+          },
+          "base_sha": "97c8f1a",
+          "gate": "build 0 errors; unit 287 and 95; integration RecipeBook 193/193 x3 and MenuPlanning 122/122 (2026-12-17)"
+        },
+        {
+          "id": "be-4",
+          "title": "Consumer spans, errors and late handling in the same trace",
+          "outcome": "Handling a message is a child span of the publication span, with its attempts and errors, also when late or retried.",
+          "acceptance_criteria": [
+            "The consumer in Shared/Messaging reads traceparent and creates one handling span per message as a child of it, with each attempt inside; a message without the header is handled without a trace",
+            "A failing handler or a failed attempt records the error on the span (status Error, exception type and message) without personal data, and the same trace is kept for a retried or late message",
+            "Integration tests with RabbitMQ: one trace from publisher to handler; a message handled after a delay and a retried message stay in the trace of their publication; a failing handler is an error span; no header means no trace",
+            "MenuPlanning needs no database change",
+            "Build, unit and integration tests pass"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "c78660a",
+          "review": {
+            "verdict": "pass",
+            "report": "Two minors: Npgsql spans of an untraced message start their own root traces (decision 34); no test chains a real dispatcher span to the consumer span (halves covered separately)."
+          },
+          "base_sha": "b0d0298",
+          "gate": "build 0 errors; unit 287 and 95; integration RecipeBook 205/205 x4 and MenuPlanning 122/122 (2026-12-18)"
+        },
+        {
+          "id": "be-5",
+          "title": "Drop Npgsql spans without a parent",
+          "outcome": "Database commands that run outside any trace (outbox polling, messages without traceparent) do not create root traces; database spans under a request or a message trace are kept.",
+          "acceptance_criteria": [
+            "A rule in Shared/Observability drops Npgsql spans that have no parent (no Activity.Current at the start of the command); Npgsql spans under a request, a publishing span or a handling span stay",
+            "Tests: a poll of the outbox with no current activity exports no span; a database call inside a request or a handling span is still exported with the same trace id; no change for HTTP, messaging or ASP.NET Core spans",
+            "Build, unit and integration tests of both services pass"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "base_sha": "c78660a",
+          "commit": "7abeb51",
+          "gate": "build 0 errors; unit 292 and 95; integration RecipeBook 207/207 x3 and MenuPlanning 122/122 (2026-12-18)",
+          "review": {
+            "verdict": "pass",
+            "report": "One minor: no test for a nested Npgsql child under a dropped root (no such nesting today)."
+          }
+        }
+      ],
+      "full_review": {
+        "verdict": "pass",
+        "report": "No blocker or major. Minors (for the PR description): Observability host tests live in the Unit project (decision 19); IsDescendantOf/SpansOf copied three times in tests; _camelCase static readonly names in SensitiveDataProcessor; outbox polling every 2 s creates a root Npgsql trace per poll (about 40,000 per day per service at ratio 1.0) - queued question; fixed 1 s Task.Delay in the late-message test (deterministic); AGENTS.md and project-map.md do not list Shared/Observability (wrap-up, with decision 31). Compose pass-through of OTEL_* belongs to the iac branch: check in the integration phase.",
+        "note": "be-5 reviewed alone: pass. Head 7abeb51"
+      },
+      "pr": null
+    },
+    {
+      "id": "rec",
+      "role": "backend",
+      "path": "C:/Repos/HappyMeal",
+      "scope": [
+        "Happymeal-Recognizer"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "docker run --rm -v <worktree>/Happymeal-Recognizer:/app -w /app rust:1.100.1 cargo build --locked (see decisions.md #5)",
+        "unit_tests": "same container: cargo test --locked",
+        "style": "same container: rustup component add clippy rustfmt && cargo fmt --check && cargo clippy --all-targets --locked -- -D warnings",
+        "integration_tests": "docker build the image and run it with --memory 64m as the CI smoke test does",
+        "e2e_tests": ""
+      },
+      "bootstrap": [],
+      "integration_local": "allowed",
+      "plan_steps": [
+        "5"
+      ],
+      "branch": "feature/58-trace-recipe-opentelemetry-rec",
+      "worktree": "C:/Repos/HappyMeal-worktrees/58-rec",
+      "substeps": [
+        {
+          "id": "rec-1",
+          "title": "Telemetry start-up and traceparent extraction",
+          "outcome": "The recognizer starts OpenTelemetry only when a Collector address is configured and can read a traceparent header.",
+          "acceptance_criteria": [
+            "OpenTelemetry SDK, OTLP exporter (http/protobuf) and tracing crates are added to Cargo.toml and Cargo.lock; the image still builds and the tests pass; no gRPC client is pulled in if avoidable",
+            "Telemetry starts only when OTEL_EXPORTER_OTLP_ENDPOINT is set and reads OTEL_SERVICE_NAME and the sampler variables of contract.md; otherwise the service behaves exactly as before",
+            "A function extracts the W3C context from request headers, with Rust tests for a valid header, an invalid header and the absence of the header",
+            "cargo fmt --check, clippy -D warnings and cargo test pass in the container"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "88e4f22",
+          "review": {
+            "verdict": "pass",
+            "report": "No blocker or major. Minor: the tracing_opentelemetry layer has no level filter; decide in rec-2 when spans are added. Not measured yet: docker build size and memory (rec-2)."
+          },
+          "base_sha": "b5c78bb",
+          "gate": "fmt OK, clippy -D warnings OK, cargo test --locked: 42 unit + integration passed (rust:1.100.1 container, 2026-12-17)"
+        },
+        {
+          "id": "rec-2",
+          "title": "Span for /recognize, errors, logs and memory",
+          "outcome": "A recognize request is a span in the caller's trace, its errors are recorded and its logs carry trace_id.",
+          "acceptance_criteria": [
+            "/recognize creates a span as a child of the received context; with no header it starts its own span or none, without error",
+            "A refused request (for example a body over the limit or invalid input) records its error on the span",
+            "Logs written by the service carry trace_id and span_id when a span is active and contain no request text with personal data",
+            "Tests cover the span, the error and the absence of the header",
+            "The memory of the container under the tests is measured with docker stats and recorded in the report; if 64 MB is not enough, say so and propose the new limit (iac raises it)",
+            "cargo fmt --check, clippy and cargo test pass; the production image builds and passes the CI smoke test"
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "eb544b5",
+          "review": {
+            "verdict": "pass",
+            "report": "No findings. Memory measured by the implementer: peak 5 to 11 MiB in a 64 MB container, limit stays."
+          },
+          "base_sha": "88e4f22",
+          "gate": "fmt OK, clippy -D warnings OK, cargo test --locked: 43 unit + 1 + 3 + 5 telemetry tests passed (2026-12-17); implementer: image 124.4 MB, memory peak 5 to 11 MiB in a 64 MB container"
+        },
+        {
+          "id": "rec-3",
+          "title": "Bounded telemetry shutdown",
+          "outcome": "The recognizer exits within about 2 s after a stop signal when the Collector does not answer.",
+          "acceptance_criteria": [
+            "Providers shut down concurrently with a 2 s flush timeout each",
+            "A test against a Collector that never answers asserts the bound with a span and a log",
+            "fmt, clippy and tests pass"
+          ],
+          "status": "done",
+          "fix_rounds": 1,
+          "base_sha": "eb544b5",
+          "commit": "841f6b4",
+          "gate": "fmt OK, clippy OK, 43+1+3+5+1 tests passed in rust:1.100.1; shutdown test 2.00 s (2026-12-18)",
+          "review": {
+            "verdict": "pass",
+            "report": "First review failed (test span filtered out by the trace layer target); fixed in 841f6b4 with mutation evidence (5.00 s with the old traces shutdown); second review pass, no findings."
+          }
+        }
+      ],
+      "full_review": {
+        "verdict": "pass",
+        "report": "No blocker or major. Minors (logged, for the PR description): (1) no default service name when OTEL_SERVICE_NAME is unset in local cargo run, so the service.name link would not match; (2) the console and log-bridge layers filter by level only, the comment about the exporter HTTP logs relies on INFO; (3) shutdown of the two providers is sequential, so a blackholed collector could delay stop by about 10 s: check in step 6 (stop the recognizer with the collector blackholed). Not provable from code: the sampler variables reach the SDK; check the ratio below 1.0 end to end.",
+        "note": "rec-3 added after this review (reviewed alone: pass). Head 841f6b4"
+      },
+      "pr": null
+    }
+  ],
+  "created": [
+    {
+      "kind": "worktree",
+      "name": "58-story",
+      "location": "C:/Repos/HappyMeal-worktrees/58-story",
+      "created_at": "2026-12-17",
+      "how_to_remove": "git worktree remove C:/Repos/HappyMeal-worktrees/58-story (after the records are merged)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/58-trace-recipe-opentelemetry (local)",
+      "location": "C:/Repos/HappyMeal",
+      "created_at": "2026-12-17",
+      "how_to_remove": "git branch -d feature/58-trace-recipe-opentelemetry after the final pull request is merged",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "origin/feature/58-trace-recipe-opentelemetry",
+      "location": "GitHub juampiii/HappyMeal",
+      "created_at": "2026-12-17",
+      "how_to_remove": "git push origin --delete feature/58-trace-recipe-opentelemetry after the final pull request is merged",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "58-iac",
+      "location": "C:/Repos/HappyMeal-worktrees/58-iac",
+      "created_at": "2026-12-17",
+      "how_to_remove": "git worktree remove --force C:/Repos/HappyMeal-worktrees/58-iac",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/58-trace-recipe-opentelemetry-iac",
+      "location": "local and origin",
+      "created_at": "2026-12-17",
+      "how_to_remove": "git branch -D feature/58-trace-recipe-opentelemetry-iac (and the remote branch once its pull request is merged)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "58-be",
+      "location": "C:/Repos/HappyMeal-worktrees/58-be",
+      "created_at": "2026-12-17",
+      "how_to_remove": "git worktree remove --force C:/Repos/HappyMeal-worktrees/58-be",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/58-trace-recipe-opentelemetry-be",
+      "location": "local and origin",
+      "created_at": "2026-12-17",
+      "how_to_remove": "git branch -D feature/58-trace-recipe-opentelemetry-be (and the remote branch once its pull request is merged)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "58-rec",
+      "location": "C:/Repos/HappyMeal-worktrees/58-rec",
+      "created_at": "2026-12-17",
+      "how_to_remove": "git worktree remove --force C:/Repos/HappyMeal-worktrees/58-rec",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "feature/58-trace-recipe-opentelemetry-rec",
+      "location": "local and origin",
+      "created_at": "2026-12-17",
+      "how_to_remove": "git branch -D feature/58-trace-recipe-opentelemetry-rec (and the remote branch once its pull request is merged)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "env-file",
+      "name": "Happymeal-BE/.env (test values)",
+      "location": "C:/Repos/HappyMeal-worktrees/58-iac/Happymeal-BE/.env",
+      "created_at": "2026-12-17",
+      "how_to_remove": "delete the file (git-ignored)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "env-file",
+      "name": "Happymeal-BE/.env (test values)",
+      "location": "C:/Repos/HappyMeal-worktrees/58-be/Happymeal-BE/.env",
+      "created_at": "2026-12-17",
+      "how_to_remove": "delete the file (git-ignored)",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "volume",
+      "name": "happymeal-58-cargo-cache",
+      "location": "local Docker",
+      "created_at": "2026-12-17",
+      "how_to_remove": "docker volume rm happymeal-58-cargo-cache",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "volume",
+      "name": "happymeal-58-rec-target",
+      "location": "local Docker",
+      "created_at": "2026-12-17",
+      "how_to_remove": "docker volume rm happymeal-58-rec-target",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "image",
+      "name": "rust:1.100.1 (pulled)",
+      "location": "local Docker",
+      "created_at": "2026-12-17",
+      "how_to_remove": "docker rmi rust:1.100.1",
+      "cleanup": "ask",
+      "status": "active"
+    },
+    {
+      "kind": "folder",
+      "name": "58-review (diff files for the reviewer)",
+      "location": "C:/Users/jprod/AppData/Local/Temp/claude/s/373447121707/scratchpad/58-review",
+      "created_at": "2026-12-17",
+      "how_to_remove": "delete the folder",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "folder",
+      "name": "run.sh (docker wrapper for cargo)",
+      "location": "C:/Users/jprod/AppData/Local/Temp/claude/s/373447121707/scratchpad/run.sh",
+      "created_at": "2026-12-17",
+      "how_to_remove": "delete the file",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "58-integration",
+      "location": "C:/Repos/HappyMeal-worktrees/58-integration",
+      "cleanup": "auto",
+      "note": "Phase 3 temporary merge of story + iac + be + rec; never delivered",
+      "how_to_remove": "git worktree remove --force C:/Repos/HappyMeal-worktrees/58-integration",
+      "created_at": "2026-12-18",
+      "status": "removed"
+    },
+    {
+      "kind": "branch",
+      "name": "integration/58-tmp",
+      "location": "local",
+      "cleanup": "auto",
+      "how_to_remove": "git branch -D integration/58-tmp",
+      "created_at": "2026-12-18",
+      "status": "active"
+    },
+    {
+      "kind": "docker-project",
+      "name": "happymeal58 (Phase 3 verification stack: containers, network, volumes, locally built images, .env in the integration worktree)",
+      "location": "Docker Desktop",
+      "cleanup": "auto",
+      "how_to_remove": "docker compose -p happymeal58 down -v; remove images tagged by the run (the verification agent reports them)",
+      "created_at": "2026-12-18",
+      "status": "active"
+    },
+    {
+      "kind": "docker-images",
+      "name": "ghcr.io/juampiii/happymeal-*:ci (10) and happymeal-<component>:0.1.0 built by iac-1/iac-2/iac-3 checks, plus base images and build cache",
+      "location": "Docker Desktop",
+      "cleanup": "ask",
+      "note": "Added late; verify they still exist before removing",
+      "how_to_remove": "docker image rm <tags>; docker builder prune only for what the run produced",
+      "created_at": "2026-12-18",
+      "status": "active"
+    },
+    {
+      "kind": "temp-files",
+      "name": "iac-3 scratchpad test files (test.env etc.) and recipebook-int.log",
+      "location": "C:/Users/jprod/AppData/Local/Temp/claude/s/373447121707/scratchpad",
+      "cleanup": "auto",
+      "how_to_remove": "delete files",
+      "created_at": "2026-12-18",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "feature/58-trace-recipe-opentelemetry-iac",
+      "location": "origin (GitHub juampiii/HappyMeal)",
+      "how_to_remove": "git push origin --delete feature/58-trace-recipe-opentelemetry-iac (after its PR is merged)",
+      "cleanup": "ask",
+      "created_at": "2026-12-18",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "feature/58-trace-recipe-opentelemetry-be",
+      "location": "origin (GitHub juampiii/HappyMeal)",
+      "how_to_remove": "git push origin --delete feature/58-trace-recipe-opentelemetry-be (after its PR is merged)",
+      "cleanup": "ask",
+      "created_at": "2026-12-18",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "feature/58-trace-recipe-opentelemetry-rec",
+      "location": "origin (GitHub juampiii/HappyMeal)",
+      "how_to_remove": "git push origin --delete feature/58-trace-recipe-opentelemetry-rec (after its PR is merged)",
+      "cleanup": "ask",
+      "created_at": "2026-12-18",
+      "status": "active"
+    },
+    {
+      "kind": "folder",
+      "name": "C:/Repos/HappyMeal-worktrees/58-integration (empty tree left after git removed the worktree; Happymeal-BE locked by a process)",
+      "location": "local",
+      "how_to_remove": "rm -rf the folder when the lock is gone",
+      "cleanup": "auto",
+      "created_at": "2026-12-18",
+      "status": "active"
+    }
+  ],
+  "queue": [
+    {
+      "question": "Memory limit of Grafana on testing: the plan says 256 MB but Grafana 13.3.3 used about 440 MiB at start-up and about 343 MiB afterwards",
+      "options": [
+        "512 MB (total of the stack about 1.5 GB)",
+        "256 MB and a lighter Grafana setup",
+        "Another value"
+      ],
+      "recommendation": "512 MB; provisional value used in iac-3 until the owner answers",
+      "blocks": [
+        "iac-3"
+      ],
+      "answer": "512 MB (user, 2026-12-18)"
+    },
+    {
+      "question": "Optional follow-ups from the rec full review (minor): default service name, log-layer target filter, shorter shutdown timeout",
+      "options": [
+        "Fix now in a rec-3 substep",
+        "Leave as notes in the PR and check shutdown in step 6"
+      ],
+      "recommendation": "Leave as notes; fix only if step 6 shows a slow stop",
+      "blocks": [],
+      "answer": "Drop parentless Npgsql spans now in be-5 (user, 2026-12-18)"
+    },
+    {
+      "question": "Outbox polling every 2 s makes a root Npgsql trace per poll (about 40,000 per day per service at ratio 1.0), which would bury the real traces in Tempo",
+      "options": [
+        "Drop parentless Npgsql spans now in a small be-5 substep",
+        "Leave it and look at the volume in step 6"
+      ],
+      "recommendation": "Drop them now: the noise is predictable and the change is small",
+      "blocks": [],
+      "answer": "Leave as notes, measure the stop in step 6 (user, 2026-12-18)"
+    }
+  ],
+  "wrap_up": {
+    "verify_release": null,
+    "document": null,
+    "docs": null,
+    "clean": null
+  },
+  "phase": "wrap-up",
+  "updated": "2026-12-18",
+  "integration": {
+    "date": "2026-12-18",
+    "where": "local Docker, compose project happymeal58, integration worktree (story+iac+be+rec merged), images tagged verify58, test values only",
+    "results": {
+      "A": "PASS trace f8128ee0... 13 spans: API publish 143 ms, publishing span, MenuPlanning process 211 ms with attempt; logs of both services with the same trace_id",
+      "B": "PASS recognizer span child of the HTTP client span; with the recognizer stopped: 503 after 3.06 s, Error spans and logs in the trace",
+      "C": "PASS late handling 23.9 s after the publication, same trace",
+      "D": "PASS collector stopped: no 5xx, latencies as baseline; telemetry produced during the outage is lost (create and publish did not arrive)",
+      "E": "PASS zero hits for emails, tokens, cookies, query strings, passwords over 108 traces, 359 log lines and container logs",
+      "F": "PASS ratio 0.25: 22% of plain requests kept; recognizer follows the API decision; traceparent flag 01 keeps 40/40, flag 00 keeps 0/40",
+      "G": "FAIL then fixed in rec-3: stop with a paused collector took 10.67 s (two sequential 5 s flush timeouts); healthy 0.62 s",
+      "H": "PASS with thin margins: tempo 331 of 384 MiB (86%), grafana 477 of 512 MiB (93%), loki 83, collector 24, recognizer 5.6",
+      "I": "PASS no traces from idle outbox polling in 2 minutes; zero traces rooted in a database span in the whole run"
+    },
+    "not_run": "Real testing server (step 6 of the plan), published GHCR images, Grafana UI click-through of the log-to-trace link (datasource JSON checked instead), real Google sign-in (token minted with a test key)"
+  },
+  "pull_requests": {
+    "role": {
+      "be": "https://github.com/juampiii/HappyMeal/pull/96",
+      "iac": "https://github.com/juampiii/HappyMeal/pull/97",
+      "rec": "https://github.com/juampiii/HappyMeal/pull/98"
+    },
+    "final": 99
+  },
+  "pre_merge": {
+    "GRAFANA_ADMIN_PASSWORD": "reported created by the owner on 2026-12-18; not verified by the run",
+    "GHCR_READ_TOKEN_reads_new_packages": "to check after the first publication",
+    "OTEL_TRACES_SAMPLER_ARG": "optional"
+  }
+}

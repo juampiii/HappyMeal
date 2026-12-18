@@ -6,4 +6,5 @@ pub mod recognition;
 
 // The outside world
 pub mod healthcheck;
+pub mod telemetry;
 pub mod web;

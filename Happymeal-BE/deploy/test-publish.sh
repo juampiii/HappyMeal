@@ -35,7 +35,7 @@ for scenario in missing partial existing; do
   builds=$(grep '^buildx build ' /publish-calls || true)
   case "$scenario" in
     missing)
-      [[ $count == 6 ]]
+      [[ $count == 10 ]]
       grep -q 'happymeal-web:.* [^ ]*/Happymeal-FE$' <<< "$builds"
       grep -q "ghcr.io/juampiii/happymeal-recognizer:sha-$sha --push [^ ]*/Happymeal-Recognizer$" <<< "$builds"
       refute grep -q -- '--target .*happymeal-recognizer:' /publish-calls
@@ -43,9 +43,17 @@ for scenario in missing partial existing; do
       # The menu service images are two stages of its own Dockerfile.
       grep -q -- "--file [^ ]*/MenuPlanning/Dockerfile --target final .*--tag ghcr.io/juampiii/happymeal-menuplanning:sha-$sha --push [^ ]*/Happymeal-BE$" <<< "$builds"
       grep -q -- "--file [^ ]*/MenuPlanning/Dockerfile --target migrate .*--tag ghcr.io/juampiii/happymeal-menuplanning-migrate:sha-$sha --push [^ ]*/Happymeal-BE$" <<< "$builds"
-      grep -q -- "--file [^ ]*/RecipeBook/Dockerfile --target migrate .*--tag ghcr.io/juampiii/happymeal-migrate:sha-$sha " <<< "$builds" ;;
+      grep -q -- "--file [^ ]*/RecipeBook/Dockerfile --target migrate .*--tag ghcr.io/juampiii/happymeal-migrate:sha-$sha " <<< "$builds"
+      # The observability images are built from their own folder, with the Dockerfile in it, the same labels and platform.
+      for component in otel-collector tempo loki grafana; do
+        grep -q -- "--platform linux/amd64 --label org.opencontainers.image.source=https://github.com/juampiii/HappyMeal --label org.opencontainers.image.revision=$sha --tag ghcr.io/juampiii/happymeal-$component:sha-$sha --push [^ ]*/Happymeal-BE/deploy/observability/$component$" <<< "$builds"
+      done
+      refute grep -Eq -- '--target .*happymeal-(otel-collector|tempo|loki|grafana):' /publish-calls
+      refute grep -q -- '--file .*observability' /publish-calls ;;
     partial)
-      [[ $count == 5 ]]
+      [[ $count == 9 ]]
+      grep -q 'happymeal-grafana:.* [^ ]*/deploy/observability/grafana$' <<< "$builds"
+      refute grep -q 'happymeal-api:' <<< "$builds"
       grep -q 'happymeal-recognizer:.* [^ ]*/Happymeal-Recognizer$' <<< "$builds"
       grep -q 'happymeal-migrate:.* [^ ]*/Happymeal-BE$' <<< "$builds"
       grep -q 'happymeal-web:.* [^ ]*/Happymeal-FE$' <<< "$builds" ;;

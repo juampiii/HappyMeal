@@ -6,6 +6,7 @@ COPY global.json ./
 COPY Shared/Common/Happymeal.Common.csproj Shared/Common/
 COPY Shared/Contracts/Happymeal.Contracts.csproj Shared/Contracts/
 COPY Shared/Messaging/Happymeal.Messaging.csproj Shared/Messaging/
+COPY Shared/Observability/Happymeal.Observability.csproj Shared/Observability/
 COPY RecipeBook/src/API/Happymeal.API.csproj RecipeBook/src/API/
 COPY RecipeBook/src/Application/Happymeal.Application.csproj RecipeBook/src/Application/
 COPY RecipeBook/src/Domain/Happymeal.Domain.csproj RecipeBook/src/Domain/

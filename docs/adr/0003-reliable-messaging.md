@@ -79,6 +79,18 @@ It runs in the homelab (2 cores, 8 GB RAM). No consumer was deployed with this s
   the API and of the library include it.
 - The API does not take it from the HTTP request or return it. There is no causation id.
 
+### Trace context
+
+Added by [story 58](../stories/58/README.md). It is additive: nothing above changes.
+
+- The outbox row has an optional column `TraceParent` (`varchar(55)`, W3C `traceparent` format). `EfOutbox`
+  stores in it the context of the current activity when it adds the event, also when the trace is not sampled,
+  so the flag travels. A row added without an activity, and every row that existed before the migration, has no
+  value and is published without a trace.
+- The dispatcher publishes inside a span of the source `Happymeal.Messaging`, a child of the stored context, and
+  sends the context of that span as the AMQP header `traceparent`. A message without the header is valid.
+  `correlation_id` and `schema-version` do not change.
+
 ### Consuming
 
 - A queue per consumer, one message at a time, manual acknowledgement.
@@ -97,6 +109,13 @@ It runs in the homelab (2 cores, 8 GB RAM). No consumer was deployed with this s
   gives up on a consumer that has not acknowledged a message. Cancellation is cooperative: a
   handler that ignores the token is not interrupted, and it can hold its queue beyond the limit.
 - The connection is opened again by itself when it is lost.
+- A message with a readable `traceparent` header is handled inside one span of the source
+  `Happymeal.Messaging`, a child of the publishing span, with one child span for each attempt. A failed
+  attempt is an error span, and so is the handling span when the message is moved to the failed-message
+  queue. A message delivered again (a redelivery, or one moved back to its queue, which keeps its headers)
+  gets a new handling span, a child of the same publishing span, so a late or retried message stays in
+  the trace of its publication. A message without the header, or with one that cannot be read, is handled
+  without any span and without an error. Tracing does not change acknowledgements, retries or the inbox.
 - No sagas, request-response or scheduled messages.
 
 ### Resending
@@ -136,6 +155,7 @@ Changing it needs the owner's agreement. Fields are only added.
 | `content_type` | `application/json` |
 | `delivery_mode` | Persistent |
 | Header `schema-version` | `1` |
+| Header `traceparent` (optional) | W3C trace context of the publishing span. Absent when the row has no context |
 
 ### Body (JSON, camelCase)
 

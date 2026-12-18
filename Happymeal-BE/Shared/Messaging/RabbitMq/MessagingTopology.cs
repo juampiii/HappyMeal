@@ -7,6 +7,9 @@ public static class MessagingTopology
 
     public const string SchemaVersionHeader = "schema-version";
 
+    /// <summary>W3C trace context of the message: the publishing span, so a consumer continues its trace.</summary>
+    public const string TraceParentHeader = "traceparent";
+
     /// <summary>The durable queue of a consumer, for example <c>planner.recipe-published</c>.</summary>
     public static string ConsumerQueue(
         string service,

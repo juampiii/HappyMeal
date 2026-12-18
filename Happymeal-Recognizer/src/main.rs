@@ -1,6 +1,7 @@
 use std::net::{Ipv4Addr, SocketAddr};
 use std::process::ExitCode;
 
+use happymeal_recognizer::telemetry::Telemetry;
 use happymeal_recognizer::{healthcheck, web};
 use tokio::net::TcpListener;
 
@@ -21,7 +22,23 @@ fn main() -> ExitCode {
 }
 
 fn run_service() -> ExitCode {
-    match serve() {
+    // Started outside the async runtime: the exporters use a blocking HTTP client.
+    // A telemetry failure never stops the service.
+    let telemetry = match Telemetry::start_from_environment() {
+        Ok(telemetry) => telemetry,
+        Err(error) => {
+            eprintln!("telemetry is off: {error}");
+            None
+        }
+    };
+
+    let result = serve();
+
+    if let Some(telemetry) = telemetry {
+        telemetry.shutdown();
+    }
+
+    match result {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("the service failed: {error}");

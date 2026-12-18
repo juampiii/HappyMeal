@@ -9,6 +9,9 @@ public sealed class OutboxMessage
     public const int MaxTypeLength = 512;
     public const int MaxErrorLength = 2048;
 
+    /// <summary>A W3C <c>traceparent</c> has 55 characters.</summary>
+    public const int MaxTraceParentLength = MessagingTelemetry.TraceParentLength;
+
     public Guid Id { get; private set; }
 
     /// <summary>Type of the message, which is also its routing key.</summary>
@@ -27,12 +30,20 @@ public sealed class OutboxMessage
     public string? Error { get; private set; }
     public Guid CorrelationId { get; private set; }
 
+    /// <summary>
+    /// The W3C <c>traceparent</c> of the activity that added the event (<c>00-&lt;trace id&gt;-&lt;span id&gt;-&lt;flags&gt;</c>),
+    /// kept even when the trace is not sampled. Null for rows added without an activity and for rows that existed
+    /// before the column; they are published without a trace.
+    /// </summary>
+    public string? TraceParent { get; private set; }
+
     internal static OutboxMessage Create(
         string type,
         int schemaVersion,
         string payload,
         Guid correlationId,
-        DateTimeOffset occurredOn)
+        DateTimeOffset occurredOn,
+        string? traceParent = null)
     {
         return new OutboxMessage
         {
@@ -41,7 +52,8 @@ public sealed class OutboxMessage
             SchemaVersion = schemaVersion,
             Payload = payload,
             CorrelationId = correlationId,
-            OccurredOn = occurredOn
+            OccurredOn = occurredOn,
+            TraceParent = traceParent
         };
     }
 

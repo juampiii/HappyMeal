@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Threading.Channels;
 using Happymeal.Common.IntegrationEvents;
@@ -20,6 +21,10 @@ namespace Happymeal.Messaging.Consuming;
 /// is acknowledged only after its effect is committed or after it is stored in the failed-message queue.
 /// Retries are counted in memory, so a message delivered again starts with all of them. Each attempt has a
 /// time limit.
+/// A message that carries a <c>traceparent</c> header is handled inside one span, a child of the publishing span, with
+/// one child span for each attempt. A message that is delivered again starts a new handling span, a child of the same
+/// publishing span, so a retried or late message stays in the trace of its publication. A message without a readable
+/// header is handled without any span.
 /// </summary>
 internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
     ConsumerEndpoint endpoint,
@@ -152,12 +157,14 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
     {
         // The property as it came: a message whose id cannot be read is still logged with it.
         using var logScope = logger.BeginCorrelationScope(delivery.Properties.CorrelationId);
+        // While it lives it is the current activity, so the database spans and the logs of the handler belong to it.
+        using var handling = StartHandlingSpan(delivery);
 
         for (var retry = 0; ; retry++)
         {
             try
             {
-                await HandleOnceAsync(delivery, cancellationToken);
+                await HandleAttemptAsync(delivery, handling, retry + 1, cancellationToken);
                 logger.LogInformation(
                     "Message {MessageId} of queue {Queue} (correlation {CorrelationId}) was processed.",
                     delivery.Properties.MessageId,
@@ -169,6 +176,7 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
             {
                 if (retry == MaxRetries)
                 {
+                    MessagingTelemetry.RecordError(handling, exception);
                     logger.LogError(
                         exception,
                         "Message {MessageId} of queue {Queue} (correlation {CorrelationId}) failed after {Retries} retries. Moving it to the failed-message queue.",
@@ -193,6 +201,58 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
         }
 
         await channel.BasicAckAsync(delivery.Tag, multiple: false, cancellationToken);
+    }
+
+    /// <summary>The handling span of the message, a child of the publishing span. Null without a readable context.</summary>
+    private Activity? StartHandlingSpan(Delivery delivery)
+    {
+        if (!MessagingTelemetry.TryReadTraceParent(delivery.Properties.Headers, out var publishing))
+        {
+            return null;
+        }
+
+        var activity = MessagingTelemetry.Source.StartActivity(
+            $"{endpoint.MessageType} process",
+            ActivityKind.Consumer,
+            publishing);
+        if (activity is { IsAllDataRequested: true })
+        {
+            activity.SetTag("messaging.system", "rabbitmq");
+            activity.SetTag("messaging.operation.name", "process");
+            activity.SetTag("messaging.destination.name", endpoint.Queue);
+            activity.SetTag("messaging.rabbitmq.destination.routing_key", endpoint.MessageType);
+            activity.SetTag("messaging.message.id", delivery.Properties.MessageId);
+            activity.SetTag("messaging.message.conversation_id", delivery.Properties.CorrelationId);
+        }
+
+        return activity;
+    }
+
+    /// <summary>
+    /// One attempt inside its own span, a child of the handling span. An attempt that fails is an error span and the
+    /// exception goes on to the retry code. An attempt that the host interrupts is not a failure.
+    /// </summary>
+    private async Task HandleAttemptAsync(
+        Delivery delivery,
+        Activity? handling,
+        int attemptNumber,
+        CancellationToken cancellationToken)
+    {
+        // Without a handling span there is no trace to join, and an attempt span would start a new one.
+        using var attemptSpan = handling is null
+            ? null
+            : MessagingTelemetry.Source.StartActivity($"{endpoint.MessageType} attempt", ActivityKind.Internal);
+        attemptSpan?.SetTag("happymeal.messaging.attempt", attemptNumber);
+
+        try
+        {
+            await HandleOnceAsync(delivery, cancellationToken);
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            MessagingTelemetry.RecordError(attemptSpan, exception);
+            throw;
+        }
     }
 
     private async Task HandleOnceAsync(
