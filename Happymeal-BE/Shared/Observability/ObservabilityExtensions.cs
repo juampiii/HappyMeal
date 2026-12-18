@@ -17,6 +17,8 @@ namespace Happymeal.Observability;
 /// (the SDK reads the sampler itself; <c>parentbased_traceidratio</c> is the value the stack sets), and
 /// <c>OTEL_EXPORTER_OTLP_ENDPOINT</c>. Without an endpoint nothing is exported, so <c>dotnet run</c> and the tests
 /// behave as before.
+/// A span of Npgsql with no parent (the polling of the outbox, a message handled without a trace) is dropped by
+/// <see cref="NpgsqlRootSpanProcessor"/>, so that it does not become a trace of one span.
 /// The tags of the spans are scrubbed by <see cref="SensitiveDataProcessor"/>. The exception of a log record is
 /// reduced to its type by <see cref="SensitiveLogRecordProcessor"/>, and the log records of ASP.NET Core below
 /// <c>Warning</c> never reach the exporter (see <see cref="ExcludedLogCategories"/>). The exception events of spans
@@ -86,6 +88,8 @@ public static class ObservabilityExtensions
             .WithTracing(tracing =>
             {
                 tracing
+                    // First, so that the exporters added later do not see the spans that it drops.
+                    .AddProcessor(new NpgsqlRootSpanProcessor())
                     .AddAspNetCoreInstrumentation(options =>
                     {
                         options.RecordException = true;

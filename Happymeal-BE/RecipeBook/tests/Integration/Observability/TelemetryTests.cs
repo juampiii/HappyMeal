@@ -3,6 +3,8 @@ using System.Net;
 using System.Net.Http.Json;
 using Happymeal.API.Dtos;
 using Happymeal.IntegrationTests.Infrastructure;
+using Happymeal.Messaging;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Hosting;
 
 namespace Happymeal.IntegrationTests.Observability;
@@ -78,6 +80,44 @@ public class TelemetryTests(HappymealApiFactory factory) : TestBase(factory)
             && (span.GetTagItem("db.system.name") ?? span.GetTagItem("db.system")) as string == "postgresql").ToList();
         databaseSpans.Should().NotBeEmpty("the request reads and writes the database");
         databaseSpans.Should().AllSatisfy(span => IsDescendantOf(span, server, trace).Should().BeTrue());
+    }
+
+    [Fact]
+    public async Task Command_WhenNoActivityIsCurrent_ShouldExportNoDatabaseSpan()
+    {
+        // Arrange
+        Activity.Current = null;
+
+        // Act: as the polling of the outbox does, with no request and no span around the command
+        var count = await QueryAsync(dbContext => dbContext.Recipes.CountAsync(CancellationToken));
+
+        // Assert
+        count.Should().Be(0);
+        Factory.Telemetry.Spans.Spans.Should().NotContain(
+            span => span.Source.Name == "Npgsql" && span.ParentSpanId == default,
+            "a database span that would start a trace is dropped");
+    }
+
+    [Fact]
+    public async Task Command_WhenItRunsInsideAPublishingSpan_ShouldExportTheDatabaseSpanInItsTrace()
+    {
+        // Arrange
+        Activity.Current = null;
+        using var source = new ActivitySource(MessagingTelemetry.SourceName);
+        ActivityTraceId traceId;
+
+        // Act
+        using (var publishing = source.StartActivity("recipe.published publish", ActivityKind.Producer))
+        {
+            traceId = publishing!.TraceId;
+            await QueryAsync(dbContext => dbContext.Recipes.CountAsync(CancellationToken));
+        }
+
+        // Assert
+        var trace = SpansOf(traceId);
+        var publishingSpan = trace.Should().ContainSingle(span => span.Source.Name == MessagingTelemetry.SourceName).Subject;
+        trace.Where(span => span.Source.Name == "Npgsql").Should().NotBeEmpty()
+            .And.AllSatisfy(span => IsDescendantOf(span, publishingSpan, trace).Should().BeTrue());
     }
 
     [Fact]

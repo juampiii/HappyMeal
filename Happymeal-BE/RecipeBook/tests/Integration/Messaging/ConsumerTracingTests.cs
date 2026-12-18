@@ -223,6 +223,9 @@ public sealed class ConsumerTracingTests(
         spans.Where(span => span.Source.Name == MessagingTelemetry.SourceName
             && span.Kind == ActivityKind.Internal && span.ParentSpanId == default)
             .Should().BeEmpty("an attempt never starts a trace of its own");
+        spans.Should().NotContain(
+            span => span.Source.Name == "Npgsql" && span.ParentSpanId == default,
+            "the database spans of a message without a trace are dropped, not exported as traces of their own");
         await WaitForMessagesAsync(FailedQueue, 0);
     }
 
