@@ -294,14 +294,21 @@
             "Tests: a poll of the outbox with no current activity exports no span; a database call inside a request or a handling span is still exported with the same trace id; no change for HTTP, messaging or ASP.NET Core spans",
             "Build, unit and integration tests of both services pass"
           ],
-          "status": "pending",
-          "fix_rounds": 0
+          "status": "done",
+          "fix_rounds": 0,
+          "base_sha": "c78660a",
+          "commit": "7abeb51",
+          "gate": "build 0 errors; unit 292 and 95; integration RecipeBook 207/207 x3 and MenuPlanning 122/122 (2026-12-18)",
+          "review": {
+            "verdict": "pass",
+            "report": "One minor: no test for a nested Npgsql child under a dropped root (no such nesting today)."
+          }
         }
       ],
       "full_review": {
         "verdict": "pass",
         "report": "No blocker or major. Minors (for the PR description): Observability host tests live in the Unit project (decision 19); IsDescendantOf/SpansOf copied three times in tests; _camelCase static readonly names in SensitiveDataProcessor; outbox polling every 2 s creates a root Npgsql trace per poll (about 40,000 per day per service at ratio 1.0) - queued question; fixed 1 s Task.Delay in the late-message test (deterministic); AGENTS.md and project-map.md do not list Shared/Observability (wrap-up, with decision 31). Compose pass-through of OTEL_* belongs to the iac branch: check in the integration phase.",
-        "note": "be-5 added after this review; re-review be-5 alone"
+        "note": "be-5 reviewed alone: pass. Head 7abeb51"
       },
       "pr": null
     },

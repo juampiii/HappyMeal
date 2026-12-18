@@ -43,6 +43,7 @@ the escalation policy. Add a row before acting on the decision. The decisions of
 | 35 | 2026-12-18 | Grafana memory limit on testing is 512 MB (confirms the provisional value of decision 16) | Measured 440 MiB at start-up; 256 MB would not start it | 256 MB with a lighter setup | Lower the limit in `compose.testing.yml` and the plan figure | User |
 | 36 | 2026-12-18 | New substep be-5: drop Npgsql spans that have no parent (outbox polling, untraced messages) so that they do not become root traces; replaces the acceptance of decision 34 | Outbox polling every 2 s would create about 40,000 root traces per day per service | Measure in step 6 | Remove the filter | User |
 | 37 | 2026-12-18 | The three minor follow-ups of the rec full review stay as notes in the PR; the shutdown time with a blackholed collector is measured in step 6 | Not defects in the criteria | rec-3 substep | Add rec-3 | User |
+| 38 | 2026-12-18 | be-5: `NpgsqlRootSpanProcessor` (first processor of the tracing pipeline) clears the Recorded flag in `OnEnd` of Npgsql spans with no parent (`ParentId` is null), so a remote parent keeps them; the configured sampler is untouched | Npgsql.OpenTelemetry 10 has no tracing filter; a custom sampler would copy the `OTEL_TRACES_SAMPLER*` parsing | A custom `Sampler` | Remove the `AddProcessor` line and the file | Implementer (be-5) |
 
 ## Deviations from the plan
 
