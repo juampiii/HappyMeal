@@ -12,21 +12,24 @@ fn shutdown_is_bounded_when_the_collector_never_answers() {
     // Accepts the connections and keeps them open without answering, as a paused Collector
     let blackhole = TcpListener::bind("127.0.0.1:0").unwrap();
     let address = blackhole.local_addr().unwrap();
+    // SAFETY: this is the only test of the binary, and its other threads (the test runner
+    // and the listener, started after this call) never read the environment
+    unsafe {
+        std::env::set_var("OTEL_EXPORTER_OTLP_ENDPOINT", format!("http://{address}"));
+    }
     std::thread::spawn(move || {
         let mut held = Vec::new();
         for stream in blackhole.incoming().flatten() {
             held.push(stream);
         }
     });
-    // SAFETY: this is the only test of the process and no other thread exists yet
-    unsafe {
-        std::env::set_var("OTEL_EXPORTER_OTLP_ENDPOINT", format!("http://{address}"));
-    }
     let telemetry = Telemetry::start_from_environment()
         .unwrap()
         .expect("the telemetry did not start");
 
-    tracing::info_span!("a request").in_scope(|| tracing::info!("a log"));
+    // The span has the target of the crate: the service exports only the spans of that target
+    tracing::info_span!(target: "happymeal_recognizer", "a request")
+        .in_scope(|| tracing::info!("a log"));
     let started = Instant::now();
     telemetry.shutdown();
     let elapsed = started.elapsed();
