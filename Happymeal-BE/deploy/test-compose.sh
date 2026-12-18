@@ -1,7 +1,10 @@
 #!/bin/bash
 # Checks the deployment Compose with locally built images and throwaway secrets:
-# 1. `docker compose up --wait` from an empty project ends with every long-running service healthy and the
-#    one-shot services (menuplanning-db and both migrations) completed successfully.
+# 0. Without GRAFANA_ADMIN_PASSWORD, `docker compose config` fails and names the variable.
+# 1. `docker compose up --wait` from an empty project ends with every long-running service healthy (the four
+#    of the observability stack too) and the one-shot services (menuplanning-db and both migrations)
+#    completed successfully. Only Grafana publishes a port of the stack, on 127.0.0.1:3300; nothing depends on
+#    the stack; the three services that send telemetry have the OpenTelemetry variables.
 # 2. With the recipe book migration made to fail, `up --wait` fails and the API container is never started.
 # Usage: test-compose.sh [tag]   (default: ci). Images ghcr.io/juampiii/happymeal-*:<tag> missing locally are
 # built first. The project and its volumes are removed at the end, whatever the result. Never run it on the
@@ -14,7 +17,8 @@ root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 compose_file=$root/Happymeal-BE/deploy/compose.testing.yml
 project=happymeal-compose-test
 one_shot=(migrate menuplanning-db menuplanning-migrate)
-long_running=(postgres api web recognizer menuplanning rabbitmq)
+observability=(otel-collector tempo loki grafana)
+long_running=(postgres api web recognizer menuplanning rabbitmq "${observability[@]}")
 
 fail() { echo "FAIL: $*" >&2; exit 1; }
 
@@ -33,11 +37,12 @@ build_image() {
     menuplanning-migrate) args=(--file "$context/MenuPlanning/Dockerfile" --target migrate) ;;
     web) context=$root/Happymeal-FE ;;
     recognizer) context=$root/Happymeal-Recognizer ;;
+    otel-collector | tempo | loki | grafana) context=$root/Happymeal-BE/deploy/observability/$component ;;
   esac
   echo "Building $image ..."
   docker build "${args[@]}" --tag "$image" "$context"
 }
-for component in api migrate web recognizer menuplanning menuplanning-migrate; do
+for component in api migrate web recognizer menuplanning menuplanning-migrate otel-collector tempo loki grafana; do
   build_image "$component"
 done
 
@@ -76,6 +81,7 @@ GOOGLE_CLIENT_ID=compose-test-client.apps.googleusercontent.com
 HOUSEHOLD_MEMBER_1=member-one@example.com
 HOUSEHOLD_MEMBER_2=member-two@example.com
 WEB_HOST=:80
+GRAFANA_ADMIN_PASSWORD=$(openssl rand -hex 24)
 EOF
 )
 
@@ -83,6 +89,15 @@ EOF
 [[ -z $(docker volume ls -q --filter "label=com.docker.compose.project=$project") ]] ||
   fail "project $project already has volumes"
 compose config --quiet
+
+echo '--- Scenario 0: a missing GRAFANA_ADMIN_PASSWORD fails the rendering'
+grep -v '^GRAFANA_ADMIN_PASSWORD=' "$work/test.env" > "$work/no-grafana.env"
+if error=$(docker compose --project-name "$project" --env-file "$work/no-grafana.env" -f "$compose_file" config --quiet 2>&1); then
+  fail 'docker compose config succeeded without GRAFANA_ADMIN_PASSWORD'
+fi
+[[ $error == *'required variable GRAFANA_ADMIN_PASSWORD is missing a value'* ]] ||
+  fail "the error does not name GRAFANA_ADMIN_PASSWORD: $error"
+echo 'ok: the error names GRAFANA_ADMIN_PASSWORD'
 
 # container_state <service>: prints "<status> <health> <exit code> <started at>" of its only container.
 container_state() {
@@ -104,6 +119,40 @@ for service in "${one_shot[@]}"; do
   [[ $status == exited && $code == 0 ]] || fail "$service is $status with exit code $code, expected exited 0"
   echo "ok: $service completed successfully"
 done
+
+# The stack: published ports, memory limits and who depends on it.
+for service in "${observability[@]}"; do
+  id=$(compose ps -a -q "$service")
+  ports=$(docker inspect --format '{{range $port, $bindings := .HostConfig.PortBindings}}{{$port}}={{range $bindings}}{{.HostIp}}:{{.HostPort}} {{end}}{{end}}' "$id")
+  if [[ $service == grafana ]]; then
+    [[ $ports == '3000/tcp=127.0.0.1:3300 ' ]] || fail "grafana publishes '$ports', expected 3000/tcp=127.0.0.1:3300"
+  else
+    [[ -z $ports ]] || fail "$service publishes '$ports', expected no port"
+  fi
+done
+echo 'ok: only grafana publishes a port, on 127.0.0.1:3300'
+declare -A memory=([otel-collector]=134217728 [tempo]=402653184 [loki]=402653184 [grafana]=536870912)
+for service in "${observability[@]}"; do
+  limit=$(docker inspect --format '{{.HostConfig.Memory}}' "$(compose ps -a -q "$service")")
+  [[ $limit == "${memory[$service]}" ]] || fail "$service has memory limit $limit, expected ${memory[$service]}"
+done
+echo 'ok: memory limits of the stack'
+for service in "${long_running[@]}" "${one_shot[@]}"; do
+  depends=$(docker inspect --format '{{index .Config.Labels "com.docker.compose.depends_on"}}' "$(compose ps -a -q "$service")")
+  for name in "${observability[@]}"; do
+    [[ $depends != *"$name"* ]] || fail "$service depends on $name"
+  done
+done
+echo 'ok: nothing depends on the stack'
+declare -A telemetry=([api]=happymeal-recipebook [menuplanning]=happymeal-menuplanning [recognizer]=happymeal-recognizer)
+for service in "${!telemetry[@]}"; do
+  env=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$(compose ps -a -q "$service")")
+  for expected in "OTEL_SERVICE_NAME=${telemetry[$service]}" OTEL_EXPORTER_OTLP_ENDPOINT=http://otel-collector:4318 \
+    OTEL_EXPORTER_OTLP_PROTOCOL=http/protobuf OTEL_TRACES_SAMPLER=parentbased_traceidratio OTEL_TRACES_SAMPLER_ARG=1.0; do
+    grep -qxF -- "$expected" <<< "$env" || fail "$service lacks $expected"
+  done
+done
+echo 'ok: api, menuplanning and recognizer have the OpenTelemetry variables'
 compose down --volumes --remove-orphans --timeout 10
 
 echo '--- Scenario 2: a failing migration stops up --wait before the API starts'

@@ -1,0 +1,54 @@
+# Receives OTLP over HTTP (traces and logs) from the services and forwards them to the storage.
+# Nothing here is a secret. The addresses are the Compose service names.
+extensions:
+  # Answers 200 on / once the pipelines run. The image health check reads it.
+  health_check:
+    endpoint: 0.0.0.0:13133
+
+receivers:
+  otlp:
+    protocols:
+      http:
+        endpoint: 0.0.0.0:4318
+
+processors:
+  # Drops data instead of growing past the container limit (128 MB). Batching is done by the exporters.
+  memory_limiter:
+    check_interval: 1s
+    limit_mib: 90
+    spike_limit_mib: 20
+
+exporters:
+  # Tempo receives OTLP/HTTP on its own port 4318 (see ../tempo/config.yaml).
+  otlp_http/tempo:
+    endpoint: http://tempo:4318
+    tls:
+      insecure: true
+    sending_queue:
+      batch:
+        flush_timeout: 2s
+  # Loki's native OTLP endpoint; the exporter appends /v1/logs.
+  otlp_http/loki:
+    endpoint: http://loki:3100/otlp
+    tls:
+      insecure: true
+    sending_queue:
+      batch:
+        flush_timeout: 2s
+
+service:
+  extensions: [health_check]
+  pipelines:
+    traces:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http/tempo]
+    logs:
+      receivers: [otlp]
+      processors: [memory_limiter]
+      exporters: [otlp_http/loki]
+  telemetry:
+    metrics:
+      level: none
+    logs:
+      level: info

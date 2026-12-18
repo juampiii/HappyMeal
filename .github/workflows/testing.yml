@@ -87,11 +87,21 @@ jobs:
           echo "Recognizer did not become healthy: $status" >&2
           docker logs recognizer-smoke
           exit 1
+      - name: Observability images build (OpenTelemetry Collector, Tempo, Loki and Grafana)
+        run: |
+          # The same four images that the publication builds; a bad Dockerfile or upstream tag fails the pull request.
+          for component in otel-collector tempo loki grafana; do
+            docker build --tag "happymeal-$component:ci" "Happymeal-BE/deploy/observability/$component"
+          done
       - name: Deployment Compose starts healthy with up --wait and stops on a failed migration
         run: |
-          # Reuse the web and recognizer images of the smoke tests; the script builds the other four.
+          # Reuse the web and recognizer images of the smoke tests and the four observability images built above;
+          # the script builds the other four (API, migration, menu service and its migration).
           docker tag happymeal-web:smoke ghcr.io/juampiii/happymeal-web:ci
           docker tag happymeal-recognizer:ci ghcr.io/juampiii/happymeal-recognizer:ci
+          for component in otel-collector tempo loki grafana; do
+            docker tag "happymeal-$component:ci" "ghcr.io/juampiii/happymeal-$component:ci"
+          done
           bash Happymeal-BE/deploy/test-compose.sh ci
       - name: Deployment failure scenarios
         run: |
@@ -144,7 +154,7 @@ jobs:
           GHCR_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GHCR_USER: ${{ github.actor }}
         run: printf '%s' "$GHCR_TOKEN" | docker login ghcr.io -u "$GHCR_USER" --password-stdin
-      - name: Publish the six images (API, migration, web, recognizer, menu planning and its migration) without replacing existing commit tags
+      - name: Publish the ten images (API, migration, web, recognizer, menu planning and its migration, and the four of the observability stack) without replacing existing commit tags
         env:
           COMMIT_SHA: ${{ github.sha }}
         run: |
@@ -196,8 +206,13 @@ jobs:
           echo "Current develop tag: ${current:-none}; decision: $decision"
           [[ $decision == move ]] || exit 0
           # A tag is a movable name for an existing digest; nothing is rebuilt. The server
-          # reads the API tag, so it moves last, when the other five already point here.
-          for component in migrate web recognizer menuplanning menuplanning-migrate api; do
+          # reads the API tag, so it moves last, when the other nine already point here. Nothing moves
+          # unless all ten commit tags exist, so a missing image never leaves a half-moved `develop`.
+          components=(migrate web recognizer menuplanning menuplanning-migrate otel-collector tempo loki grafana)
+          for component in "${components[@]}" api; do
+            docker buildx imagetools inspect "ghcr.io/juampiii/happymeal-$component:sha-$COMMIT_SHA" >/dev/null
+          done
+          for component in "${components[@]}" api; do
             image="ghcr.io/juampiii/happymeal-$component"
             docker buildx imagetools create --tag "$image:develop" "$image:sha-$COMMIT_SHA"
           done
@@ -209,7 +224,7 @@ jobs:
           # The backticks are Markdown code spans for the summary, not command substitutions.
           # shellcheck disable=SC2016
           {
-            printf 'Published the six images (API, migration, web, recognizer, menu planning and its migration): `sha-%s`\n' "$COMMIT_SHA"
+            printf 'Published the ten images (API, migration, web, recognizer, menu planning and its migration, and the four of the observability stack): `sha-%s`\n' "$COMMIT_SHA"
             case $TAG_DECISION in
               move) printf 'Moved the `develop` tag of every image to `sha-%s`\n' "$COMMIT_SHA" ;;
               newer) printf 'Did not move the `develop` tag: it already points to a newer commit\n' ;;

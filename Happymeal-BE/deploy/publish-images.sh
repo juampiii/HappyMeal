@@ -5,7 +5,7 @@ sha=$1
 root=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")/../.." && pwd)
 error_file=$(mktemp)
 trap 'rm -f -- "$error_file"' EXIT
-for component in api migrate web recognizer menuplanning menuplanning-migrate; do
+for component in api migrate web recognizer menuplanning menuplanning-migrate otel-collector tempo loki grafana; do
   image="ghcr.io/juampiii/happymeal-$component:sha-$sha"
   if docker manifest inspect "$image" >/dev/null 2>"$error_file"; then
     echo "Already published, preserving $image"
@@ -20,7 +20,8 @@ for component in api migrate web recognizer menuplanning menuplanning-migrate; d
   fi
   # api and migrate are stages of the recipe book Dockerfile (RecipeBook/Dockerfile) and menuplanning and
   # menuplanning-migrate of MenuPlanning/Dockerfile; web and recognizer are the default (final) stage of their
-  # own Dockerfile.
+  # own Dockerfile. The four observability images (otel-collector, tempo, loki and grafana) are the only
+  # stage of the Dockerfile in their folder under deploy/observability, which is also their build context.
   context=$root/Happymeal-BE
   dockerfile=(--file "$context/RecipeBook/Dockerfile")
   target=(--target final)
@@ -35,6 +36,10 @@ for component in api migrate web recognizer menuplanning menuplanning-migrate; d
     target=()
   elif [[ $component == recognizer ]]; then
     context=$root/Happymeal-Recognizer
+    dockerfile=()
+    target=()
+  elif [[ $component =~ ^(otel-collector|tempo|loki|grafana)$ ]]; then
+    context=$root/Happymeal-BE/deploy/observability/$component
     dockerfile=()
     target=()
   fi

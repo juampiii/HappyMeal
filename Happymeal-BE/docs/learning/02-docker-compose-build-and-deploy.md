@@ -332,7 +332,7 @@ Keep the local `.env` value as the base version. Build from committed changes so
 
 Nothing is copied by hand. After a merge into `develop`:
 
-1. CI builds the six images (API, migrations, web, recognizer, menu service and its migrations), pushes them to GHCR as `sha-<commit>` and then moves their `develop` tag to that commit.
+1. CI builds the ten images (API, migrations, web, recognizer, menu service and its migrations, and the four of the observability stack: OpenTelemetry Collector, Tempo, Loki and Grafana), pushes them to GHCR as `sha-<commit>` and then moves their `develop` tag to that commit.
 2. Within 5 minutes the server's `happymeal-deploy` sees the new commit behind `happymeal-api:develop`, fetches `deploy/compose.testing.yml` of that commit, pulls every image, stops the API and the menu service and copies both databases.
 3. `docker compose up --wait` starts PostgreSQL, waits for its health check, runs the migration jobs and starts every service. It returns only when all of them are healthy.
 
