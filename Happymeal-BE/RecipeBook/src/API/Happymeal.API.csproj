@@ -16,6 +16,7 @@
     <ProjectReference Include="..\Application\Happymeal.Application.csproj" />
     <ProjectReference Include="..\Domain\Happymeal.Domain.csproj" />
     <ProjectReference Include="..\Infrastructure\Happymeal.Infrastructure.csproj" />
+    <ProjectReference Include="..\..\..\Shared\Observability\Happymeal.Observability.csproj" />
   </ItemGroup>
 
 </Project>

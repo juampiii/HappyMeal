@@ -34,7 +34,8 @@ internal sealed class RabbitMqMessagePublisher(IOptions<MessagingOptions> option
             Type: TEvent.MessageType,
             SchemaVersion: TEvent.SchemaVersion,
             CorrelationId: message.CorrelationId,
-            Body: JsonSerializer.SerializeToUtf8Bytes(message.Body, JsonSerializerOptions.Web));
+            Body: JsonSerializer.SerializeToUtf8Bytes(message.Body, JsonSerializerOptions.Web),
+            TraceParent: message.TraceParent);
 
         return PublishSerializedAsync(serialized, cancellationToken);
     }
@@ -94,6 +95,15 @@ internal sealed class RabbitMqMessagePublisher(IOptions<MessagingOptions> option
 
     private static BasicProperties CreateProperties(SerializedMessage message)
     {
+        var headers = new Dictionary<string, object?>
+        {
+            [MessagingTopology.SchemaVersionHeader] = message.SchemaVersion
+        };
+        if (!string.IsNullOrEmpty(message.TraceParent))
+        {
+            headers[MessagingTopology.TraceParentHeader] = message.TraceParent;
+        }
+
         return new BasicProperties
         {
             MessageId = message.MessageId.ToString(),
@@ -101,10 +111,7 @@ internal sealed class RabbitMqMessagePublisher(IOptions<MessagingOptions> option
             CorrelationId = message.CorrelationId.ToString(),
             ContentType = "application/json",
             DeliveryMode = DeliveryModes.Persistent,
-            Headers = new Dictionary<string, object?>
-            {
-                [MessagingTopology.SchemaVersionHeader] = message.SchemaVersion
-            }
+            Headers = headers
         };
     }
 

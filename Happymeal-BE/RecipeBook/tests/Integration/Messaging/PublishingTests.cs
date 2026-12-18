@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using Happymeal.Messaging.Publishing;
+using Happymeal.Messaging.RabbitMq;
 using Happymeal.Testing;
 using Microsoft.Extensions.DependencyInjection;
 using RabbitMQ.Client;
@@ -140,6 +141,44 @@ public sealed class PublishingTests(RabbitMqFixture rabbitMq) : IClassFixture<Ra
 
         var delivered = await GetMessageAsync(queue);
         delivered.BasicProperties.MessageId.Should().Be(next.MessageId.ToString());
+    }
+
+    [Fact]
+    public async Task PublishAsync_WhenTheMessageHasATraceParent_ShouldSendItAsTheTraceparentHeader()
+    {
+        // Arrange
+        var queue = await rabbitMq.DeclareQueueAsync(ProbeEvent.MessageType);
+        await using var services = rabbitMq.CreateServices();
+        var publisher = services.GetRequiredService<IMessagePublisher>();
+        const string traceParent = "00-0af7651916cd43dd8448eb211c80319c-b7ad6b7169203331-01";
+        var message = CreateMessage("a") with { TraceParent = traceParent };
+
+        // Act
+        var result = await publisher.PublishAsync(message, TestContext.Current.CancellationToken);
+
+        // Assert
+        result.Status.Should().Be(PublishStatus.Published);
+        var headers = (await GetMessageAsync(queue)).BasicProperties.Headers!;
+        Encoding.UTF8.GetString((byte[])headers[MessagingTopology.TraceParentHeader]!).Should().Be(traceParent);
+        headers.Should().ContainKey(MessagingTopology.SchemaVersionHeader).WhoseValue.Should().Be(2);
+    }
+
+    [Fact]
+    public async Task PublishAsync_WhenTheMessageHasNoTraceParent_ShouldSendNoTraceparentHeader()
+    {
+        // Arrange
+        var queue = await rabbitMq.DeclareQueueAsync(ProbeEvent.MessageType);
+        await using var services = rabbitMq.CreateServices();
+        var publisher = services.GetRequiredService<IMessagePublisher>();
+
+        // Act
+        var result = await publisher.PublishAsync(CreateMessage("a"), TestContext.Current.CancellationToken);
+
+        // Assert
+        result.Status.Should().Be(PublishStatus.Published);
+        var headers = (await GetMessageAsync(queue)).BasicProperties.Headers!;
+        headers.Should().NotContainKey(MessagingTopology.TraceParentHeader);
+        headers.Should().ContainKey(MessagingTopology.SchemaVersionHeader);
     }
 
     private static OutgoingMessage<ProbeEvent> CreateMessage(string value)

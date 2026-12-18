@@ -38,7 +38,7 @@ public sealed class HouseholdMemberSeeder(
             if (member.IsFailure)
             {
                 throw new InvalidOperationException(
-                    $"Configured household member '{email}' is not valid: {member.Error!.Message}");
+                    $"A configured household member is not valid: {member.Error!.Message}");
             }
 
             dbContext.HouseholdMembers.Add(member.Value);

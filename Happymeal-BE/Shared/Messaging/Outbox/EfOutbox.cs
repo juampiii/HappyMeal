@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using Happymeal.Common.IntegrationEvents;
 using Happymeal.Messaging.Correlation;
@@ -20,7 +21,9 @@ internal sealed class EfOutbox<TDbContext>(
             schemaVersion: TEvent.SchemaVersion,
             payload: JsonSerializer.Serialize(integrationEvent, JsonSerializerOptions.Web),
             correlationId: correlationContext.CorrelationId,
-            occurredOn: occurredOn);
+            occurredOn: occurredOn,
+            // Also when the trace is not sampled, so the flag travels and the consumer respects it.
+            traceParent: MessagingTelemetry.FormatTraceParent(Activity.Current));
         context.Set<OutboxMessage>().Add(message);
 
         return message.Id;

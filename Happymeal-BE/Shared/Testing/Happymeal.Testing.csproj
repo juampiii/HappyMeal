@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <ProjectReference Include="..\Messaging\Happymeal.Messaging.csproj" />
+    <ProjectReference Include="..\Observability\Happymeal.Observability.csproj" />
   </ItemGroup>
 
   <ItemGroup>

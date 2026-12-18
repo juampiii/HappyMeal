@@ -1,6 +1,8 @@
+using System.Diagnostics;
 using System.Text;
 using Happymeal.Messaging.Correlation;
 using Happymeal.Messaging.Publishing;
+using Happymeal.Messaging.RabbitMq;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.EntityFrameworkCore.Metadata;
@@ -154,14 +156,7 @@ internal sealed class OutboxDispatcher<TDbContext>(
         PublishResult published;
         try
         {
-            published = await publisher.PublishSerializedAsync(
-                new SerializedMessage(
-                    MessageId: message.Id,
-                    Type: message.Type,
-                    SchemaVersion: message.SchemaVersion,
-                    CorrelationId: message.CorrelationId,
-                    Body: Encoding.UTF8.GetBytes(message.Payload)),
-                cancellationToken);
+            published = await PublishAsync(message, cancellationToken);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -185,6 +180,75 @@ internal sealed class OutboxDispatcher<TDbContext>(
                 await SetAsideAsync(context, message, published.Error!, cancellationToken);
                 return false;
         }
+    }
+
+    /// <summary>
+    /// Publishes the message inside a publishing span, a child of the context stored with the row, and sends the
+    /// context of that span as the <c>traceparent</c> header, so the consumer continues the trace. A row without a
+    /// context (or with one that cannot be read) is published without a span and without the header.
+    /// </summary>
+    private async Task<PublishResult> PublishAsync(
+        OutboxMessage message,
+        CancellationToken cancellationToken)
+    {
+        using var activity = StartPublishingSpan(message, out var storedContext);
+
+        // Without a listener there is no span; the stored context still goes on, so the trace is not cut.
+        var traceParent = activity is null
+            ? MessagingTelemetry.FormatTraceParent(storedContext)
+            : MessagingTelemetry.FormatTraceParent(activity);
+
+        try
+        {
+            var result = await publisher.PublishSerializedAsync(
+                new SerializedMessage(
+                    MessageId: message.Id,
+                    Type: message.Type,
+                    SchemaVersion: message.SchemaVersion,
+                    CorrelationId: message.CorrelationId,
+                    Body: Encoding.UTF8.GetBytes(message.Payload),
+                    TraceParent: traceParent),
+                cancellationToken);
+
+            if (result.Status != PublishStatus.Published)
+            {
+                activity?.SetStatus(ActivityStatusCode.Error, result.Error);
+            }
+
+            return result;
+        }
+        catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            activity?.SetStatus(ActivityStatusCode.Error, exception.Message);
+            activity?.SetTag("error.type", exception.GetType().FullName);
+            throw;
+        }
+    }
+
+    private static Activity? StartPublishingSpan(
+        OutboxMessage message,
+        out ActivityContext storedContext)
+    {
+        if (!ActivityContext.TryParse(message.TraceParent, traceState: null, isRemote: true, out storedContext))
+        {
+            storedContext = default;
+            return null;
+        }
+
+        var activity = MessagingTelemetry.Source.StartActivity(
+            $"{message.Type} publish",
+            ActivityKind.Producer,
+            storedContext);
+        if (activity is { IsAllDataRequested: true })
+        {
+            activity.SetTag("messaging.system", "rabbitmq");
+            activity.SetTag("messaging.operation.name", "publish");
+            activity.SetTag("messaging.destination.name", MessagingTopology.Exchange);
+            activity.SetTag("messaging.rabbitmq.destination.routing_key", message.Type);
+            activity.SetTag("messaging.message.id", message.Id.ToString());
+        }
+
+        return activity;
     }
 
     private async Task PostponeAsync(
