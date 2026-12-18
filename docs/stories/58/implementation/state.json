@@ -284,11 +284,24 @@
           },
           "base_sha": "b0d0298",
           "gate": "build 0 errors; unit 287 and 95; integration RecipeBook 205/205 x4 and MenuPlanning 122/122 (2026-12-18)"
+        },
+        {
+          "id": "be-5",
+          "title": "Drop Npgsql spans without a parent",
+          "outcome": "Database commands that run outside any trace (outbox polling, messages without traceparent) do not create root traces; database spans under a request or a message trace are kept.",
+          "acceptance_criteria": [
+            "A rule in Shared/Observability drops Npgsql spans that have no parent (no Activity.Current at the start of the command); Npgsql spans under a request, a publishing span or a handling span stay",
+            "Tests: a poll of the outbox with no current activity exports no span; a database call inside a request or a handling span is still exported with the same trace id; no change for HTTP, messaging or ASP.NET Core spans",
+            "Build, unit and integration tests of both services pass"
+          ],
+          "status": "pending",
+          "fix_rounds": 0
         }
       ],
       "full_review": {
         "verdict": "pass",
-        "report": "No blocker or major. Minors (for the PR description): Observability host tests live in the Unit project (decision 19); IsDescendantOf/SpansOf copied three times in tests; _camelCase static readonly names in SensitiveDataProcessor; outbox polling every 2 s creates a root Npgsql trace per poll (about 40,000 per day per service at ratio 1.0) - queued question; fixed 1 s Task.Delay in the late-message test (deterministic); AGENTS.md and project-map.md do not list Shared/Observability (wrap-up, with decision 31). Compose pass-through of OTEL_* belongs to the iac branch: check in the integration phase."
+        "report": "No blocker or major. Minors (for the PR description): Observability host tests live in the Unit project (decision 19); IsDescendantOf/SpansOf copied three times in tests; _camelCase static readonly names in SensitiveDataProcessor; outbox polling every 2 s creates a root Npgsql trace per poll (about 40,000 per day per service at ratio 1.0) - queued question; fixed 1 s Task.Delay in the late-message test (deterministic); AGENTS.md and project-map.md do not list Shared/Observability (wrap-up, with decision 31). Compose pass-through of OTEL_* belongs to the iac branch: check in the integration phase.",
+        "note": "be-5 added after this review; re-review be-5 alone"
       },
       "pr": null
     },
@@ -524,7 +537,7 @@
       "blocks": [
         "iac-3"
       ],
-      "answer": null
+      "answer": "512 MB (user, 2026-12-18)"
     },
     {
       "question": "Optional follow-ups from the rec full review (minor): default service name, log-layer target filter, shorter shutdown timeout",
@@ -534,7 +547,7 @@
       ],
       "recommendation": "Leave as notes; fix only if step 6 shows a slow stop",
       "blocks": [],
-      "answer": null
+      "answer": "Drop parentless Npgsql spans now in be-5 (user, 2026-12-18)"
     },
     {
       "question": "Outbox polling every 2 s makes a root Npgsql trace per poll (about 40,000 per day per service at ratio 1.0), which would bury the real traces in Tempo",
@@ -544,7 +557,7 @@
       ],
       "recommendation": "Drop them now: the noise is predictable and the change is small",
       "blocks": [],
-      "answer": null
+      "answer": "Leave as notes, measure the stop in step 6 (user, 2026-12-18)"
     }
   ],
   "wrap_up": {
