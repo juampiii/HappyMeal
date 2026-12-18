@@ -312,7 +312,7 @@ others; their configuration is inside the images, because the deployer refuses f
 | `otel-collector` | `happymeal-otel-collector` | 128 MB | none | none |
 | `tempo` (traces, kept 7 days) | `happymeal-tempo` | 384 MB | volume `happymeal-tempo-data` | none |
 | `loki` (logs, kept 14 days) | `happymeal-loki` | 384 MB | volume `happymeal-loki-data` | none |
-| `grafana` | `happymeal-grafana` | 512 MB (provisional: it measured 440 MiB at start-up, so the planned 256 MB did not fit) | volume `happymeal-grafana-data` | `127.0.0.1:3300` |
+| `grafana` | `happymeal-grafana` | 512 MB (it measured 440 MiB at start-up, so the planned 256 MB did not fit) | volume `happymeal-grafana-data` | `127.0.0.1:3300` |
 
 Together they add up to 1.4 GB of limits. The data is disposable: the volumes have no backup. Each service
 has a health check that counts in `up --wait`, and nothing depends on them: `api`, `menuplanning` and
