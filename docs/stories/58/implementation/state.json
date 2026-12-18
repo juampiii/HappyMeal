@@ -621,5 +621,21 @@
     "clean": null
   },
   "phase": "execute",
-  "updated": "2026-12-18"
+  "updated": "2026-12-18",
+  "integration": {
+    "date": "2026-12-18",
+    "where": "local Docker, compose project happymeal58, integration worktree (story+iac+be+rec merged), images tagged verify58, test values only",
+    "results": {
+      "A": "PASS trace f8128ee0... 13 spans: API publish 143 ms, publishing span, MenuPlanning process 211 ms with attempt; logs of both services with the same trace_id",
+      "B": "PASS recognizer span child of the HTTP client span; with the recognizer stopped: 503 after 3.06 s, Error spans and logs in the trace",
+      "C": "PASS late handling 23.9 s after the publication, same trace",
+      "D": "PASS collector stopped: no 5xx, latencies as baseline; telemetry produced during the outage is lost (create and publish did not arrive)",
+      "E": "PASS zero hits for emails, tokens, cookies, query strings, passwords over 108 traces, 359 log lines and container logs",
+      "F": "PASS ratio 0.25: 22% of plain requests kept; recognizer follows the API decision; traceparent flag 01 keeps 40/40, flag 00 keeps 0/40",
+      "G": "FAIL then fixed in rec-3: stop with a paused collector took 10.67 s (two sequential 5 s flush timeouts); healthy 0.62 s",
+      "H": "PASS with thin margins: tempo 331 of 384 MiB (86%), grafana 477 of 512 MiB (93%), loki 83, collector 24, recognizer 5.6",
+      "I": "PASS no traces from idle outbox polling in 2 minutes; zero traces rooted in a database span in the whole run"
+    },
+    "not_run": "Real testing server (step 6 of the plan), published GHCR images, Grafana UI click-through of the log-to-trace link (datasource JSON checked instead), real Google sign-in (token minted with a test key)"
+  }
 }
