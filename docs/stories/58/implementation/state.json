@@ -676,7 +676,7 @@
     "docs": null,
     "clean": null
   },
-  "phase": "deliver",
+  "phase": "wrap-up",
   "updated": "2026-12-18",
   "integration": {
     "date": "2026-12-18",
@@ -700,6 +700,11 @@
       "iac": "https://github.com/juampiii/HappyMeal/pull/97",
       "rec": "https://github.com/juampiii/HappyMeal/pull/98"
     },
-    "final": null
+    "final": 99
+  },
+  "pre_merge": {
+    "GRAFANA_ADMIN_PASSWORD": "reported created by the owner on 2026-12-18; not verified by the run",
+    "GHCR_READ_TOKEN_reads_new_packages": "to check after the first publication",
+    "OTEL_TRACES_SAMPLER_ARG": "optional"
   }
 }
