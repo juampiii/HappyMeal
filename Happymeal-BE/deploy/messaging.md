@@ -57,7 +57,9 @@ al repositorio ni al chat. Cerrar el túnel con `Ctrl+C`.
 
 No se puede leer un mensaje cuyo contenido no es JSON válido, es `null` o tiene un valor de
 un tipo equivocado; cuyo `message_id` o `correlation_id` falta o no es un UUID; que no tiene
-`type` (o está en blanco), o cuya cabecera `schema-version` falta o no es un entero. Conserva
+`type` (o está en blanco), o cuya cabecera `schema-version` falta o no es un entero. Un número
+del contenido escrito como texto (por ejemplo `"4"`) sí se acepta: no cuenta como tipo
+equivocado. Un mensaje que no se puede leer conserva
 su contenido y sus propiedades, y en los registros aparece
 `cannot be read. Moving it to the failed-message queue`.
 

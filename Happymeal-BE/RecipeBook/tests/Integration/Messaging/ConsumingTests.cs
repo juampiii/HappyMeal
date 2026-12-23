@@ -377,6 +377,56 @@ public sealed class ConsumingTests(
     }
 
     [Fact]
+    public async Task Consumer_WhenTheDatabaseGoesDownDuringTheLastRetry_ShouldWaitAndKeepTheRetriesItHadUsed()
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var logs = new CapturedLogs();
+        var lastRetry = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var databaseStopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        // The sixth attempt, the one after the last retry, is held until the database is down.
+        _probe.DuringAttempt = async (attempt, token) =>
+        {
+            if (attempt == 6)
+            {
+                lastRetry.SetResult();
+                await databaseStopped.Task.WaitAsync(token);
+            }
+        };
+        _probe.Failures["down on last retry"] = int.MaxValue;
+        using var consumer = await StartConsumerAsync(logs: logs);
+        var message = CreateMessage("down on last retry");
+        await PublishAsync(message);
+        await lastRetry.Task.WaitAsync(Timeout, cancellationToken);
+
+        // Act
+        await database.Container.StopAsync(cancellationToken);
+        try
+        {
+            databaseStopped.SetResult();
+            await WaitUntilAsync(
+                () => Task.FromResult(logs.All().Any(entry => entry.Contains("the database cannot be reached", StringComparison.Ordinal))
+                    || logs.ContainsError("Moving it to the failed-message queue", message.CorrelationId)),
+                "the consumer to react to the last failure");
+
+            // Assert
+            await WaitForMessagesAsync(FailedQueue, 0);
+            await WaitForMessagesAsync(Queue, 0);
+            logs.ContainsError("Moving it to the failed-message queue", message.CorrelationId).Should().BeFalse();
+        }
+        finally
+        {
+            await database.Container.StartAsync(cancellationToken);
+        }
+
+        await WaitForMessagesAsync(FailedQueue, 1);
+        // The six from before the outage and the one that repeats the last retry. With the retries reset, 12.
+        _probe.AttemptTimes(message.MessageId).Should().HaveCount(7);
+        (await HasEffectAsync(message.MessageId)).Should().BeFalse();
+        await consumer.StopAsync(cancellationToken);
+    }
+
+    [Fact]
     public async Task Consumer_WhenTheHostStopsWhileItWaitsForTheDatabase_ShouldLeaveTheMessageInItsQueue()
     {
         // Arrange

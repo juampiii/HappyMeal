@@ -144,7 +144,8 @@ Added by [story 60](../stories/60/README.md).
   a `message_id` or `correlation_id` that is missing or not a UUID, a missing or blank `type`, or
   a `schema-version` header that is missing or not an integer. Neither the value of `type`, the
   range of `schema-version` nor the presence of the body fields is checked: such a message
-  reaches the handler. The message is read once, before the attempts. It keeps its body and
+  reaches the handler. The body is read with `JsonSerializerOptions.Web`, so a number written as
+  text (`"4"`) is not a wrong type and is accepted. The message is read once, before the attempts. It keeps its body and
   properties in the failed-message queue, and is acknowledged only after it is stored there.
 - The database is checked only after a failed attempt, also after the last retry, with a
   `SELECT 1` on the connection of the consumer context. It does not go through Entity Framework,
