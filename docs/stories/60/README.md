@@ -3,8 +3,8 @@
 **Work item:** [60](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/60) (Bug). Story: [story.en.md](story.en.md)
 **Plan date:** 2026-12-23
 **Plan status:** Agreed
-**Story status:** Not started
-**Last review:** 2026-12-23
+**Story status:** Closed
+**Last review:** 2026-12-23 (closing)
 **Origin:** Plan written before the work
 
 ## 1. Objective
@@ -176,11 +176,52 @@ The updated documents.
 
 ## 6. Story closing
 
-Pending until the work ends. The original plan is kept in the sections above.
+### Final result
+
+The consumer of `Happymeal.Messaging` tells a bad message from an unreachable database. An
+unreadable message goes to `.failed` at once. While the consumer database cannot be reached the
+message waits without using retries. Any other failure behaves as before. Merged into `develop`
+and deployed to `testing` on 2026-12-23 (commit `cf66600`), where MenuPlanning consumes its
+queues again.
+
+### Changes with respect to the original plan
+
+| Step | Planned | Done | Reason |
+| --- | --- | --- | --- |
+| 2 | Check the database with `CanConnectAsync()` | `SELECT 1` on the connection of the consumer context, outside the message trace | In a real outage `CanConnectAsync()` wrote one EF Core line per check |
+
+### Validation performed
+
+- Release build with code style, and on commit `a641525`: unit tests 292 (RecipeBook) and 95
+  (MenuPlanning), integration tests 225 and 122, all passing.
+- CI of [the final pull request](https://github.com/juampiii/HappyMeal/pull/104): `test` passed.
+- Deployment 8791060482 of `cf66600` to `testing`: `success`; `/` answered 200 and
+  `/api/recipes` answered 401.
+- Reported by the owner with screenshots of the RabbitMQ panel on 2026-12-23:
+  `menuplanning.recipe-published` and `menuplanning.recipe-hidden` have 1 active consumer each and
+  no messages.
+- Not verified: the behaviour on the server during an outage (the plan leaves it to the
+  integration tests).
+
+### Pending work and limitations
+
+- The 5-second limit of a database check is not a hard cut: against a server that accepts the
+  connection and never answers, a check lasts about 15 seconds. No test covers the limit.
+- The fields of the body are not validated: an explicit `null` or a number written as text
+  reaches the handler.
+- Any reason why the database cannot be reached, a wrong password included, makes the consumer
+  wait with no limit and no alert. Alerts stay out of scope.
+- Decisions taken during the implementation: [decisions.md](implementation/decisions.md).
 
 ## 7. Final technical reference
 
-Pending until the closing.
+- Consumer: `Happymeal-BE/Shared/Messaging/Consuming/RabbitMqConsumer.cs`.
+- Tests: `Happymeal-BE/RecipeBook/tests/Integration/Messaging/ConsumingTests.cs`.
+- Settings, secrets, queues, exchanges, message contracts and database schema: no changes.
+- Guides: [ADR 0003](../../adr/0003-reliable-messaging.md) and
+  [messaging.md](../../../Happymeal-BE/deploy/messaging.md).
+- Pull requests: [#102](https://github.com/juampiii/HappyMeal/pull/102) and
+  [#104](https://github.com/juampiii/HappyMeal/pull/104).
 
 ## 8. Keywords
 
