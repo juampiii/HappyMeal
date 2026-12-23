@@ -1,5 +1,3 @@
-using System.Net;
-using System.Net.Sockets;
 using Happymeal.Messaging.Configuration;
 using Happymeal.Messaging.RabbitMq;
 using Microsoft.Extensions.Configuration;
@@ -15,7 +13,7 @@ public sealed class RabbitMqFixture : IAsyncLifetime
     private const string Password = "happymeal-tests";
 
     // Fixed, because a random port changes when the container is stopped and started again.
-    private readonly int _port = GetFreePort();
+    private readonly int _port = FreePort.Get();
 
     public RabbitMqFixture()
     {
@@ -101,13 +99,5 @@ public sealed class RabbitMqFixture : IAsyncLifetime
             cancellationToken: cancellationToken);
 
         return queue;
-    }
-
-    private static int GetFreePort()
-    {
-        using var listener = new TcpListener(IPAddress.Loopback, 0);
-        listener.Start();
-
-        return ((IPEndPoint)listener.LocalEndpoint).Port;
     }
 }

@@ -1,0 +1,6 @@
+{
+  "checks": [],
+  "manual": [
+    "In the RabbitMQ panel through the SSH tunnel, menuplanning.recipe-published and menuplanning.recipe-hidden have at least 1 consumer."
+  ]
+}

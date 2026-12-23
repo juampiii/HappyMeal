@@ -1,0 +1,230 @@
+{
+  "story": {
+    "id": "60",
+    "title": "Improve failure handling in the RabbitMQ consumer"
+  },
+  "story_doc": "docs/stories/60/README.md",
+  "story_branch": "bugfix/60-rabbitmq-consumer-failure-handling",
+  "story_worktree": "C:/Repos/HappyMeal-worktrees/60-story",
+  "mode": "sequential",
+  "contract": "",
+  "operations": "docs/stories/60/implementation/operations.md",
+  "permissions": {
+    "commit": true,
+    "push_and_open_pr": true,
+    "cleanup": "local-auto"
+  },
+  "preflight": {
+    "tools": [
+      {
+        "name": "dotnet SDK 10.0.405",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "Docker engine and postgres:18-alpine, rabbitmq images",
+        "status": "ok",
+        "decision": "No containers running at intake"
+      },
+      {
+        "name": "gh",
+        "status": "ok",
+        "decision": ""
+      },
+      {
+        "name": "Azure DevOps connector",
+        "status": "missing",
+        "decision": "Did not connect; needed only at wrap-up"
+      }
+    ],
+    "external_data": []
+  },
+  "repos": [
+    {
+      "id": "be",
+      "role": "backend",
+      "path": "C:/Repos/HappyMeal",
+      "scope": [
+        "Happymeal-BE",
+        "docs/adr"
+      ],
+      "base_branch": "develop",
+      "host": "github",
+      "commands": {
+        "build": "dotnet build Happymeal.slnx -c Release -p:EnforceCodeStyleInBuild=true",
+        "unit_tests": "dotnet test --project RecipeBook/tests/Unit -c Release --no-build; dotnet test --project MenuPlanning/tests/Unit -c Release --no-build",
+        "style": "included in build",
+        "integration_tests": "dotnet test --project RecipeBook/tests/Integration -c Release --no-build; dotnet test --project MenuPlanning/tests/Integration -c Release --no-build"
+      },
+      "bootstrap": [
+        "dotnet restore Happymeal.slnx",
+        "dotnet tool restore"
+      ],
+      "integration_local": "allowed",
+      "plan_steps": [
+        "1",
+        "2",
+        "3"
+      ],
+      "branch": "bugfix/60-rabbitmq-consumer-failure-handling-be",
+      "worktree": "C:/Repos/HappyMeal-worktrees/60-be",
+      "substeps": [
+        {
+          "id": "be-1",
+          "title": "Move unreadable messages to .failed without retries",
+          "outcome": "An unreadable message is in .failed at once and the next one is processed",
+          "acceptance_criteria": [
+            "An unreadable message (invalid JSON, a value of the wrong type, or a missing or invalid message_id, type, correlation_id or schema-version) reaches .failed with its original body and properties, without any retry wait and without reaching the handler.",
+            "A message without type does the same.",
+            "It is logged as an error and acknowledged only after it is stored in .failed; its handling span is an error without attempt spans.",
+            "The next message in the queue is processed without waiting for retries of the first.",
+            "Integration tests cover these behaviours."
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "9c6eed39cd080ef5e3ffb6aca1dadbd2c8a740fe",
+          "base_sha": "0625467c5bac6fa47bfdf6f8613aa10c61eff610",
+          "review": {
+            "verdict": "pass",
+            "report": "No blocker or major. Minor: any integer schema-version is accepted, 0 and negatives included (decision 5)."
+          }
+        },
+        {
+          "id": "be-2",
+          "title": "Wait for the consumer database without using retries",
+          "outcome": "A database outage of any length leaves no valid message in .failed",
+          "acceptance_criteria": [
+            "After a failed attempt, also the one after the last retry, the database is checked with a limit of 5 seconds before the failure is counted; an expired check counts as unreachable.",
+            "While unreachable the message stays unacknowledged and the database is checked every 5 seconds with no limit; then the message is processed again with the retries it had used.",
+            "With the database down for longer than all the retries take, no valid message reaches .failed; when it is back the pending message is processed without manual steps and its effect is applied once.",
+            "A message that fails for another reason still gets 5 retries and then goes to .failed.",
+            "Stopping the service during the wait leaves the message in its queue.",
+            "The log has one warning, with the failure, when the wait starts and one message when it ends, with no line per check and no retry warning for that failure.",
+            "An integration test stops and starts PostgreSQL (fixed port); the tests of retries, time limit, broker restart and host shutdown still pass."
+          ],
+          "status": "done",
+          "fix_rounds": 1,
+          "commit": "0571f948bab98a86b42b8fd389b99ec1964e0225",
+          "review": {
+            "verdict": "pass",
+            "report": "Pass after one fix round. Minor: the 5 s limit can stretch to about 15 s against a silent server (measured, decision 8). Not tested: database lost during the attempt after the last retry."
+          },
+          "base_sha": "9c6eed39cd080ef5e3ffb6aca1dadbd2c8a740fe"
+        },
+        {
+          "id": "be-3",
+          "title": "Document the new behaviour in ADR 0003 and the operating guide",
+          "outcome": "The documents describe what the consumer does",
+          "acceptance_criteria": [
+            "ADR 0003 (English) describes the three situations, the 5 second limit of the check and the new consequences and limits.",
+            "ADR 0003 explains why the project has its own library and why the automatic recovery of the client is disabled.",
+            "ADR 0003 and the code comment in MessagingOptions.cs say that since RabbitMQ 4.3 the 30-minute acknowledgement timeout only applies to quorum queues, that these queues are classic and that the configured limits stay.",
+            "Happymeal-BE/deploy/messaging.md (Spanish) says what goes to .failed, what waits and what the log shows during an outage.",
+            "No text still says that a long database outage sends messages to .failed."
+          ],
+          "status": "done",
+          "fix_rounds": 0,
+          "commit": "022fffa41e9aee6088e6e61053950b9154c0c5b6",
+          "review": {
+            "verdict": "pass",
+            "report": "Minor: a number written as a string is accepted."
+          },
+          "base_sha": "0571f948bab98a86b42b8fd389b99ec1964e0225"
+        }
+      ],
+      "full_review": {
+        "verdict": "pass",
+        "report": "Pass at a641525. Minor: explicit null body fields reach the handler (decision 9); the 5 s limit itself has no test."
+      },
+      "pr": "https://github.com/juampiii/HappyMeal/pull/102"
+    }
+  ],
+  "created": [
+    {
+      "kind": "branch",
+      "name": "bugfix/60-rabbitmq-consumer-failure-handling",
+      "location": "local and origin",
+      "created_at": "2026-12-23",
+      "how_to_remove": "git branch -d; git push origin --delete",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "bugfix/60-rabbitmq-consumer-failure-handling-plan",
+      "location": "local",
+      "created_at": "2026-12-23",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "60-plan",
+      "location": "C:/Repos/HappyMeal-worktrees/60-plan",
+      "created_at": "2026-12-23",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "60-story",
+      "location": "C:/Repos/HappyMeal-worktrees/60-story",
+      "created_at": "2026-12-23",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "worktree",
+      "name": "60-be",
+      "location": "C:/Repos/HappyMeal-worktrees/60-be",
+      "created_at": "2026-12-23",
+      "how_to_remove": "git worktree remove",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "branch",
+      "name": "bugfix/60-rabbitmq-consumer-failure-handling-be",
+      "location": "local",
+      "created_at": "2026-12-23",
+      "how_to_remove": "git branch -d",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "remote-branch",
+      "name": "bugfix/60-rabbitmq-consumer-failure-handling-be",
+      "location": "origin",
+      "created_at": "2026-12-23",
+      "how_to_remove": "git push origin --delete",
+      "cleanup": "auto",
+      "status": "active"
+    },
+    {
+      "kind": "folder",
+      "name": "scratchpad (diffs, PR body, database probe)",
+      "location": "C:/Users/jprod/AppData/Local/Temp/claude/s/643589923932/scratchpad",
+      "created_at": "2026-12-23",
+      "how_to_remove": "delete the folder",
+      "cleanup": "auto",
+      "status": "active"
+    }
+  ],
+  "queue": [],
+  "wrap_up": {
+    "verify_release": null,
+    "document": null,
+    "docs": null,
+    "clean": null
+  },
+  "phase": "wrap-up",
+  "updated": "2026-12-23",
+  "role_prs_merged": {
+    "102": "da18121d3628b8d84a9e4ef0f87865d9d93ed983",
+    "date": "2026-12-23"
+  },
+  "final_pr": "https://github.com/juampiii/HappyMeal/pull/104"
+}
