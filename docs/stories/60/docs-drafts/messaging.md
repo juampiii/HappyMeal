@@ -24,7 +24,7 @@ This behaviour was deployed to `testing` on 2026-12-23.
 - A wrong database password also counts as unreachable, so the consumer keeps waiting.
 - Nothing alerts about messages in `.failed` or about a waiting consumer: check the panel and the consumer logs.
 
-Not verified on the server: that both `menuplanning` queues have a consumer, and the behaviour during a database outage (covered by integration tests only).
+Not verified on the server: the behaviour during a database outage (covered by integration tests only).
 
 ## Links
 

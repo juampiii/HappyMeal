@@ -3,7 +3,7 @@
 **Work item:** [60](https://dev.azure.com/juampidev/HappyMeal/_workitems/edit/60) (Bug). Story: [story.en.md](story.en.md)
 **Plan date:** 2026-12-23
 **Plan status:** Agreed
-**Story status:** Delivered and deployed to `testing`; partially verified (the consumers on the server were not checked)
+**Story status:** Closed
 **Last review:** 2026-12-23 (closing)
 **Origin:** Plan written before the work
 
@@ -181,8 +181,8 @@ The updated documents.
 The consumer of `Happymeal.Messaging` tells a bad message from an unreachable database. An
 unreadable message goes to `.failed` at once. While the consumer database cannot be reached the
 message waits without using retries. Any other failure behaves as before. Merged into `develop`
-and deployed to `testing` on 2026-12-23 (commit `cf66600`). The result is partial until somebody
-checks the consumers on the server.
+and deployed to `testing` on 2026-12-23 (commit `cf66600`), where MenuPlanning consumes its
+queues again.
 
 ### Changes with respect to the original plan
 
@@ -197,13 +197,14 @@ checks the consumers on the server.
 - CI of [the final pull request](https://github.com/juampiii/HappyMeal/pull/104): `test` passed.
 - Deployment 8791060482 of `cf66600` to `testing`: `success`; `/` answered 200 and
   `/api/recipes` answered 401.
-- Not verified: that `menuplanning.recipe-published` and `menuplanning.recipe-hidden` have a
-  consumer on the server, and the behaviour on the server during an outage (the plan leaves it to
-  the integration tests).
+- Reported by the owner with screenshots of the RabbitMQ panel on 2026-12-23:
+  `menuplanning.recipe-published` and `menuplanning.recipe-hidden` have 1 active consumer each and
+  no messages.
+- Not verified: the behaviour on the server during an outage (the plan leaves it to the
+  integration tests).
 
 ### Pending work and limitations
 
-- Check in the RabbitMQ panel that both `menuplanning` queues have at least 1 consumer.
 - The 5-second limit of a database check is not a hard cut: against a server that accepts the
   connection and never answers, a check lasts about 15 seconds. No test covers the limit.
 - The fields of the body are not validated: an explicit `null` or a number written as text

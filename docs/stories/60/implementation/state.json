@@ -225,7 +225,7 @@
         "/api/recipes": 401
       },
       "attempts": 1,
-      "manual": "RabbitMQ consumers not checked by the user yet"
+      "manual": "Checked by the user on 2026-12-23: both menuplanning queues have 1 active consumer and 0 messages"
     },
     "document": {
       "files": [
@@ -237,7 +237,8 @@
         "60 state Resolved"
       ],
       "follow_ups": [],
-      "pending": "RabbitMQ consumers not checked"
+      "pending": "none",
+      "pull_request": "https://github.com/juampiii/HappyMeal/pull/105"
     },
     "docs": {
       "candidates": [
@@ -256,7 +257,7 @@
     "clean": {
       "date": "2026-12-23",
       "removed": "worktrees 60-plan, 60-story, 60-be; local story, plan and role branches; the remote branches were already deleted on merge",
-      "kept": "session scratchpad; 60-docs worktree until the pull request is pushed"
+      "kept": "session scratchpad"
     }
   },
   "phase": "closed",
