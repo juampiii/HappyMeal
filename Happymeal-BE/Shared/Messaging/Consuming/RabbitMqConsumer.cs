@@ -21,6 +21,8 @@ namespace Happymeal.Messaging.Consuming;
 /// is acknowledged only after its effect is committed or after it is stored in the failed-message queue.
 /// Retries are counted in memory, so a message delivered again starts with all of them. Each attempt has a
 /// time limit. A message that cannot be read is moved to the failed-message queue at once, without any attempt.
+/// While the database cannot be reached after a failed attempt, the message waits, unacknowledged and with no
+/// limit, and that failure uses no retry.
 /// A message that carries a <c>traceparent</c> header is handled inside one span, a child of the publishing span, with
 /// one child span for each attempt. A message that is delivered again starts a new handling span, a child of the same
 /// publishing span, so a retried or late message stays in the trace of its publication. A message without a readable
@@ -39,6 +41,8 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
 
     private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan DatabaseCheckTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan DatabaseCheckDelay = TimeSpan.FromSeconds(5);
 
     private readonly MessagingOptions _options = options.Value;
 
@@ -180,7 +184,8 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
             return;
         }
 
-        for (var retry = 0; ; retry++)
+        var retry = 0;
+        while (true)
         {
             try
             {
@@ -194,6 +199,24 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
+                // Checked before the failure is counted, also the last one: without its database no message can work.
+                if (!await CanReachDatabaseAsync(cancellationToken))
+                {
+                    logger.LogWarning(
+                        exception,
+                        "Message {MessageId} of queue {Queue} (correlation {CorrelationId}) failed and the database cannot be reached. Waiting for it without using retries.",
+                        delivery.Properties.MessageId,
+                        endpoint.Queue,
+                        delivery.Properties.CorrelationId);
+                    await WaitForDatabaseAsync(cancellationToken);
+                    logger.LogInformation(
+                        "The database can be reached again. Processing message {MessageId} of queue {Queue} (correlation {CorrelationId}).",
+                        delivery.Properties.MessageId,
+                        endpoint.Queue,
+                        delivery.Properties.CorrelationId);
+                    continue;
+                }
+
                 if (retry == MaxRetries)
                 {
                     MessagingTelemetry.RecordError(handling, exception);
@@ -217,10 +240,44 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
                     delivery.Properties.CorrelationId,
                     delay);
                 await Task.Delay(delay, cancellationToken);
+                retry++;
             }
         }
 
         await channel.BasicAckAsync(delivery.Tag, multiple: false, cancellationToken);
+    }
+
+    private async Task WaitForDatabaseAsync(CancellationToken cancellationToken)
+    {
+        do
+        {
+            await Task.Delay(DatabaseCheckDelay, cancellationToken);
+        }
+        while (!await CanReachDatabaseAsync(cancellationToken));
+    }
+
+    /// <summary>Whether the database of the consumer answers. A check that passes its time limit means that it does not.</summary>
+    private async Task<bool> CanReachDatabaseAsync(CancellationToken cancellationToken)
+    {
+        // Without a limit, a check of an unreachable server can take minutes with a retrying execution strategy.
+        using var check = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        check.CancelAfter(DatabaseCheckTimeout);
+        var reachable = false;
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<TDbContext>();
+            reachable = await context.Database.CanConnectAsync(check.Token);
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // An expired or failed check: the database does not answer.
+        }
+
+        // A check that the host interrupted says nothing about the database.
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return reachable;
     }
 
     /// <summary>The handling span of the message, a child of the publishing span. Null without a readable context.</summary>

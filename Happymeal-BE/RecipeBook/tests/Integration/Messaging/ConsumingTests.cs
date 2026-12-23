@@ -319,6 +319,85 @@ public sealed class ConsumingTests(
         logs.Contains($"Message {message.MessageId}", message.CorrelationId).Should().BeFalse();
     }
 
+    [Fact]
+    public async Task Consumer_WhenTheDatabaseIsDownLongerThanAllTheRetries_ShouldWaitAndProcessTheMessageOnceItIsBack()
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var logs = new CapturedLogs();
+        var handlerTimeout = TimeSpan.FromSeconds(3);
+        // Six attempts that all pass their time limit, the waits between them and a margin.
+        var outage = (handlerTimeout * 6) + (RetryBaseDelay * 31) + TimeSpan.FromSeconds(5);
+        using var consumer = await StartConsumerAsync(handlerTimeout, logs);
+        var message = CreateMessage("database down");
+
+        // Act
+        await database.Container.StopAsync(cancellationToken);
+        try
+        {
+            await PublishAsync(message);
+            await Task.Delay(outage, cancellationToken);
+
+            // Assert
+            await WaitForMessagesAsync(FailedQueue, 0);
+            await WaitForMessagesAsync(Queue, 0);
+            logs.EntriesWith($"{message.MessageId}").Should().Equal((LogLevel.Warning, true));
+        }
+        finally
+        {
+            await database.Container.StartAsync(cancellationToken);
+        }
+
+        await WaitForEffectAsync(message.MessageId);
+        // Stopped first, so the acknowledgement and the last log are done.
+        var next = CreateMessage("after the outage");
+        await PublishAsync(next);
+        await WaitForEffectAsync(next.MessageId);
+        await consumer.StopAsync(cancellationToken);
+
+        await using var context = database.CreateContext();
+        var effects = await context.Effects.CountAsync(effect => effect.MessageId == message.MessageId, cancellationToken);
+        effects.Should().Be(1);
+        (await HasInboxEntryAsync(message.MessageId)).Should().BeTrue();
+        await WaitForMessagesAsync(Queue, 0);
+        await WaitForMessagesAsync(FailedQueue, 0);
+        // The start of the wait, its end and the result: nothing per check and no retry.
+        logs.EntriesWith($"{message.MessageId}").Should().Equal(
+            (LogLevel.Warning, true),
+            (LogLevel.Information, false),
+            (LogLevel.Information, false));
+    }
+
+    [Fact]
+    public async Task Consumer_WhenTheHostStopsWhileItWaitsForTheDatabase_ShouldLeaveTheMessageInItsQueue()
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var logs = new CapturedLogs();
+        using var consumer = await StartConsumerAsync(TimeSpan.FromSeconds(3), logs);
+        var message = CreateMessage("stopped while waiting");
+        await database.Container.StopAsync(cancellationToken);
+        try
+        {
+            await PublishAsync(message);
+            await WaitUntilAsync(
+                () => Task.FromResult(logs.EntriesWith($"{message.MessageId}").Count > 0),
+                "the consumer to wait for the database");
+
+            // Act
+            await consumer.StopAsync(cancellationToken);
+
+            // Assert
+            await WaitForMessagesAsync(Queue, 1);
+            await WaitForMessagesAsync(FailedQueue, 0);
+            logs.EntriesWith($"{message.MessageId}").Should().Equal((LogLevel.Warning, true));
+        }
+        finally
+        {
+            await database.Container.StartAsync(cancellationToken);
+        }
+    }
+
     private static OutgoingMessage<ProbeEvent> CreateMessage(string value)
     {
         return new OutgoingMessage<ProbeEvent>(
