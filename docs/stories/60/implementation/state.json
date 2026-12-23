@@ -221,5 +221,9 @@
     "clean": null
   },
   "phase": "deliver",
-  "updated": "2026-12-23"
+  "updated": "2026-12-23",
+  "role_prs_merged": {
+    "102": "da18121d3628b8d84a9e4ef0f87865d9d93ed983",
+    "date": "2026-12-23"
+  }
 }
