@@ -20,7 +20,9 @@ namespace Happymeal.Messaging.Consuming;
 /// Consumes one queue, one message at a time, and connects again whenever the connection is lost. A message
 /// is acknowledged only after its effect is committed or after it is stored in the failed-message queue.
 /// Retries are counted in memory, so a message delivered again starts with all of them. Each attempt has a
-/// time limit.
+/// time limit. A message that cannot be read is moved to the failed-message queue at once, without any attempt.
+/// While the database cannot be reached after a failed attempt, the message waits, unacknowledged and with no
+/// limit, and that failure uses no retry.
 /// A message that carries a <c>traceparent</c> header is handled inside one span, a child of the publishing span, with
 /// one child span for each attempt. A message that is delivered again starts a new handling span, a child of the same
 /// publishing span, so a retried or late message stays in the trace of its publication. A message without a readable
@@ -39,6 +41,8 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
 
     private static readonly TimeSpan ReconnectDelay = TimeSpan.FromSeconds(5);
     private static readonly TimeSpan PublishTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan DatabaseCheckTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan DatabaseCheckDelay = TimeSpan.FromSeconds(5);
 
     private readonly MessagingOptions _options = options.Value;
 
@@ -160,11 +164,32 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
         // While it lives it is the current activity, so the database spans and the logs of the handler belong to it.
         using var handling = StartHandlingSpan(delivery);
 
-        for (var retry = 0; ; retry++)
+        // Read once, before the attempts: what cannot be read now never will, so it is not retried.
+        IncomingMessage<TEvent> message;
+        try
+        {
+            message = Read(delivery);
+        }
+        catch (Exception exception)
+        {
+            MessagingTelemetry.RecordError(handling, exception);
+            logger.LogError(
+                exception,
+                "Message {MessageId} of queue {Queue} (correlation {CorrelationId}) cannot be read. Moving it to the failed-message queue.",
+                delivery.Properties.MessageId,
+                endpoint.Queue,
+                delivery.Properties.CorrelationId);
+            await MoveToFailedQueueAsync(channel, delivery, cancellationToken);
+            await channel.BasicAckAsync(delivery.Tag, multiple: false, cancellationToken);
+            return;
+        }
+
+        var retry = 0;
+        while (true)
         {
             try
             {
-                await HandleAttemptAsync(delivery, handling, retry + 1, cancellationToken);
+                await HandleAttemptAsync(message, handling, retry + 1, cancellationToken);
                 logger.LogInformation(
                     "Message {MessageId} of queue {Queue} (correlation {CorrelationId}) was processed.",
                     delivery.Properties.MessageId,
@@ -174,6 +199,24 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
+                // Checked before the failure is counted, also the last one: without its database no message can work.
+                if (!await CanReachDatabaseAsync(cancellationToken))
+                {
+                    logger.LogWarning(
+                        exception,
+                        "Message {MessageId} of queue {Queue} (correlation {CorrelationId}) failed and the database cannot be reached. Waiting for it without using retries.",
+                        delivery.Properties.MessageId,
+                        endpoint.Queue,
+                        delivery.Properties.CorrelationId);
+                    await WaitForDatabaseAsync(cancellationToken);
+                    logger.LogInformation(
+                        "The database can be reached again. Processing message {MessageId} of queue {Queue} (correlation {CorrelationId}).",
+                        delivery.Properties.MessageId,
+                        endpoint.Queue,
+                        delivery.Properties.CorrelationId);
+                    continue;
+                }
+
                 if (retry == MaxRetries)
                 {
                     MessagingTelemetry.RecordError(handling, exception);
@@ -197,10 +240,56 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
                     delivery.Properties.CorrelationId,
                     delay);
                 await Task.Delay(delay, cancellationToken);
+                retry++;
             }
         }
 
         await channel.BasicAckAsync(delivery.Tag, multiple: false, cancellationToken);
+    }
+
+    private async Task WaitForDatabaseAsync(CancellationToken cancellationToken)
+    {
+        do
+        {
+            await Task.Delay(DatabaseCheckDelay, cancellationToken);
+        }
+        while (!await CanReachDatabaseAsync(cancellationToken));
+    }
+
+    /// <summary>
+    /// Whether the database of the consumer answers. A check that passes its time limit means that it does not.
+    /// It queries the connection of the context itself: through Entity Framework, the retrying execution strategy
+    /// and the command logging would write lines on every check.
+    /// </summary>
+    private async Task<bool> CanReachDatabaseAsync(CancellationToken cancellationToken)
+    {
+        // The spans of the check are not part of the trace of the message. The caller keeps its current activity,
+        // because this change does not leave an asynchronous method.
+        Activity.Current = null;
+        using var check = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        check.CancelAfter(DatabaseCheckTimeout);
+        var reachable = false;
+        try
+        {
+            await using var scope = scopeFactory.CreateAsyncScope();
+            var context = scope.ServiceProvider.GetRequiredService<TDbContext>();
+            var connection = context.Database.GetDbConnection();
+            await connection.OpenAsync(check.Token);
+            // A query, because opening may only take from the pool a connection that is already broken.
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT 1";
+            await command.ExecuteScalarAsync(check.Token);
+            reachable = true;
+        }
+        catch (Exception) when (!cancellationToken.IsCancellationRequested)
+        {
+            // An expired or failed check: the database does not answer.
+        }
+
+        // A check that the host interrupted says nothing about the database.
+        cancellationToken.ThrowIfCancellationRequested();
+
+        return reachable;
     }
 
     /// <summary>The handling span of the message, a child of the publishing span. Null without a readable context.</summary>
@@ -233,7 +322,7 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
     /// exception goes on to the retry code. An attempt that the host interrupts is not a failure.
     /// </summary>
     private async Task HandleAttemptAsync(
-        Delivery delivery,
+        IncomingMessage<TEvent> message,
         Activity? handling,
         int attemptNumber,
         CancellationToken cancellationToken)
@@ -246,7 +335,7 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
 
         try
         {
-            await HandleOnceAsync(delivery, cancellationToken);
+            await HandleOnceAsync(message, cancellationToken);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -256,11 +345,9 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
     }
 
     private async Task HandleOnceAsync(
-        Delivery delivery,
+        IncomingMessage<TEvent> message,
         CancellationToken cancellationToken)
     {
-        var message = Read(delivery);
-
         // Cancelled by the time limit of this attempt, or with the session.
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         attempt.CancelAfter(_options.HandlerTimeout);
@@ -317,17 +404,31 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
             cancellationToken);
     }
 
+    /// <summary>The message of the delivery. It throws, whatever the exception, when the message cannot be read.</summary>
     private static IncomingMessage<TEvent> Read(Delivery delivery)
     {
         var properties = delivery.Properties;
         // The type comes from the property: a message moved back to the queue has the queue as routing key.
         return new IncomingMessage<TEvent>(
             MessageId: Guid.Parse(properties.MessageId!),
-            Type: properties.Type!,
-            SchemaVersion: Convert.ToInt32(properties.Headers![MessagingTopology.SchemaVersionHeader]),
+            Type: string.IsNullOrWhiteSpace(properties.Type)
+                ? throw new FormatException("The message has no type.")
+                : properties.Type,
+            SchemaVersion: ReadSchemaVersion(properties),
             CorrelationId: Guid.Parse(properties.CorrelationId!),
             Body: JsonSerializer.Deserialize<TEvent>(delivery.Body, JsonSerializerOptions.Web)
                 ?? throw new JsonException("The body of the message is null."));
+    }
+
+    private static int ReadSchemaVersion(BasicProperties properties)
+    {
+        // Only integers: a conversion would read a null as 0, and a boolean or a fraction as a number.
+        object? value = null;
+        properties.Headers?.TryGetValue(MessagingTopology.SchemaVersionHeader, out value);
+
+        return value is sbyte or byte or short or ushort or int or uint or long
+            ? Convert.ToInt32(value)
+            : throw new FormatException($"The message has no integer {MessagingTopology.SchemaVersionHeader} header.");
     }
 
     private async Task MoveToFailedQueueAsync(

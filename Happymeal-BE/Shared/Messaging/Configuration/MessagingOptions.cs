@@ -16,7 +16,8 @@ public sealed class MessagingOptions
     /// <summary>
     /// The longest accepted <see cref="RetryBaseDelay"/>. The five waits add up to 31 times the base, so
     /// with this one they take about 10 minutes. With six attempts of <see cref="MaxHandlerTimeout"/> they stay
-    /// under the 30 minutes after which RabbitMQ gives up on a consumer that has not acknowledged a message.
+    /// under 30 minutes, the acknowledgement timeout of RabbitMQ. Since RabbitMQ 4.3 that timeout only applies
+    /// to quorum queues, and these queues are classic; the limit stays.
     /// </summary>
     internal static readonly TimeSpan MaxRetryBaseDelay = TimeSpan.FromSeconds(20);
 

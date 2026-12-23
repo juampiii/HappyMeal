@@ -28,6 +28,12 @@ public sealed class Probe
     /// </summary>
     public ConcurrentDictionary<string, (TimeSpan Duration, bool IgnoresCancellation)> Delays { get; } = new();
 
+    /// <summary>
+    /// What happens in the middle of an attempt, before it fails or succeeds. It receives the number of attempts of
+    /// the message so far.
+    /// </summary>
+    public Func<int, CancellationToken, Task> DuringAttempt { get; set; } = (_, _) => Task.CompletedTask;
+
     /// <summary>The messages whose attempt started to wait, once per attempt.</summary>
     public ConcurrentQueue<Guid> Waits { get; } = new();
 
@@ -62,6 +68,8 @@ public sealed class ProbeHandler(
         {
             await WaitAsync(message.MessageId, delay.Duration, delay.IgnoresCancellation, cancellationToken);
         }
+
+        await probe.DuringAttempt(probe.AttemptTimes(message.MessageId).Count, cancellationToken);
 
         var failures = probe.Failures.GetValueOrDefault(message.Body.Value);
         if (probe.AttemptTimes(message.MessageId).Count <= failures)

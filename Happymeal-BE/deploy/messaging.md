@@ -47,15 +47,56 @@ al repositorio ni al chat. Cerrar el túnel con `Ctrl+C`.
 
 ## Mensajes fallidos
 
-Un consumidor que no puede procesar un mensaje lo reintenta 5 veces, con esperas de 2, 4,
-8, 16 y 32 segundos (mientras tanto su cola no avanza), y después lo deja en su cola
-`.failed`. Allí se queda hasta que alguien lo mueva. Nada avisa: hay que mirar el panel.
+(Historia 60.) Lo que hace el consumidor depende del fallo:
+
+| Situación | Qué pasa con el mensaje |
+|---|---|
+| **No se puede leer** | Va a la cola `.failed` enseguida, sin reintentos. |
+| Falla un intento y **la base de datos del consumidor no responde** | **Espera** en su cola, sin límite de tiempo y sin gastar reintentos. |
+| Falla un intento y la base de datos responde (**cualquier otro fallo**) | Se reintenta 5 veces, con esperas de 2, 4, 8, 16 y 32 segundos (mientras tanto su cola no avanza), y después va a la cola `.failed`. |
+
+No se puede leer un mensaje cuyo contenido no es JSON válido, es `null` o tiene un valor de
+un tipo equivocado; cuyo `message_id` o `correlation_id` falta o no es un UUID; que no tiene
+`type` (o está en blanco), o cuya cabecera `schema-version` falta o no es un entero. Un número
+del contenido escrito como texto (por ejemplo `"4"`) sí se acepta: no cuenta como tipo
+equivocado. Un mensaje que no se puede leer conserva
+su contenido y sus propiedades, y en los registros aparece
+`cannot be read. Moving it to the failed-message queue`.
+
+Lo que llega a `.failed` se queda allí hasta que alguien lo mueva. Nada avisa: hay que mirar
+el panel.
 
 Cada intento tiene además un tiempo máximo, `Messaging:HandlerTimeout` (30 segundos por
 defecto; mayor que 0 y de 3 minutos como mucho, o el consumidor no arranca). Al superarlo se
 cancela el procesamiento, no se guarda nada de ese intento y cuenta como fallido; en los
 registros aparece `The attempt passed its time limit`. La cancelación es cooperativa: un
 procesamiento que ignore la señal no se interrumpe y retiene su cola hasta que termine.
+
+### Si la base de datos no responde
+
+Después de un intento fallido, el consumidor comprueba su base de datos. Si no responde, por
+el motivo que sea (parada, inaccesible o una contraseña incorrecta, por ejemplo), el mensaje
+espera sin confirmar y los siguientes se acumulan en `Ready`. Cada comprobación tiene un
+límite de 5 segundos (unos 15 si el servidor acepta la conexión y no contesta) y se repite
+5 segundos después de la anterior. Cuando la base de datos vuelve, el mensaje se procesa sin
+hacer nada a mano.
+
+En los registros del servicio consumidor quedan dos líneas del consumidor, no una por
+comprobación:
+
+- Al empezar la espera, un aviso con la excepción:
+  `failed and the database cannot be reached. Waiting for it without using retries.`
+- Al terminar: `The database can be reached again. Processing message ...`
+
+```bash
+sudo docker logs <contenedor del consumidor> 2>&1 | grep -E 'database cannot be reached|database can be reached again'
+```
+
+Un aviso sin su segunda línea indica que la espera sigue (o que se reinició el servicio o se
+perdió la conexión con RabbitMQ; el mensaje vuelve entonces a entregarse). Antes del aviso
+puede haber errores del propio intento fallido, que puede tardar hasta
+`Messaging:HandlerTimeout`. Si no llega ningún mensaje durante la caída, el consumidor no
+escribe nada.
 
 ### Encontrar un mensaje fallido
 
@@ -73,10 +114,13 @@ El mensaje no guarda el motivo del fallo. Está en los registros del servicio co
 sudo docker logs <contenedor del consumidor> 2>&1 | grep -A 20 '<message_id>'
 ```
 
+Si el mensaje no tiene `message_id`, buscar `cannot be read`.
+
 ### Devolverlo a su cola
 
-Primero corregir la causa. Si no, vuelve a la cola `.failed` en cuanto agote los
-reintentos, en algo más de un minuto (más lo que tarden los intentos).
+Primero corregir la causa. Si no, vuelve a la cola `.failed`: enseguida si no se puede leer,
+y si no, en cuanto agote los reintentos, en algo más de un minuto (más lo que tarden los
+intentos).
 
 1. Abrir la cola `.failed` y desplegar **Move messages**.
 2. En **Destination queue** escribir el nombre exacto de la cola **sin** `.failed`, por
