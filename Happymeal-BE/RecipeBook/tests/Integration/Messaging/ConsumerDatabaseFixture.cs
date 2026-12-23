@@ -16,11 +16,13 @@ public sealed class ConsumerDatabaseFixture : IAsyncLifetime
 
     public PostgreSqlContainer Container => _container;
 
-    public string ConnectionString => _container.GetConnectionString();
+    /// <summary>Read once at the start: a stopped container has no mapped port to build it from.</summary>
+    public string ConnectionString { get; private set; } = string.Empty;
 
     public async ValueTask InitializeAsync()
     {
         await _container.StartAsync();
+        ConnectionString = _container.GetConnectionString();
 
         await using var context = CreateContext();
         await context.Database.EnsureCreatedAsync();

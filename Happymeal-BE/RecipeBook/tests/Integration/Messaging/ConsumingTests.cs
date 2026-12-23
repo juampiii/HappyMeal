@@ -336,9 +336,14 @@ public sealed class ConsumingTests(
         try
         {
             await PublishAsync(message);
+            await WaitUntilAsync(
+                () => Task.FromResult(logs.EntriesWith($"{message.MessageId}").Count > 0),
+                "the consumer to wait for the database");
+            var atStartOfWait = logs.All();
             await Task.Delay(outage, cancellationToken);
 
             // Assert
+            logs.All().Should().Equal(atStartOfWait, "a check writes no log line");
             await WaitForMessagesAsync(FailedQueue, 0);
             await WaitForMessagesAsync(Queue, 0);
             logs.EntriesWith($"{message.MessageId}").Should().Equal((LogLevel.Warning, true));
@@ -361,6 +366,9 @@ public sealed class ConsumingTests(
         (await HasInboxEntryAsync(message.MessageId)).Should().BeTrue();
         await WaitForMessagesAsync(Queue, 0);
         await WaitForMessagesAsync(FailedQueue, 0);
+        logs.All().Should().NotContain(
+            entry => entry.TrimEnd().EndsWith("\nSELECT 1", StringComparison.Ordinal),
+            "the check that answers writes no line either");
         // The start of the wait, its end and the result: nothing per check and no retry.
         logs.EntriesWith($"{message.MessageId}").Should().Equal(
             (LogLevel.Warning, true),

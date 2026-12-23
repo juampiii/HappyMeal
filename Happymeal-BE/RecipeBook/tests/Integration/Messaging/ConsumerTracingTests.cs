@@ -124,6 +124,10 @@ public sealed class ConsumerTracingTests(
             && span.Source.Name == MessagingTelemetry.SourceName).OrderBy(span => span.StartTimeUtc).ToList();
         attempts.Should().HaveCount(2);
         attempts.Should().AllSatisfy(span => span.ParentSpanId.Should().Be(handling.SpanId));
+        // The database is checked between the attempts, outside the trace of the message.
+        trace.Where(span => span.Kind == ActivityKind.Client
+                && (span.GetTagItem("db.system.name") ?? span.GetTagItem("db.system")) as string == "postgresql")
+            .Should().AllSatisfy(span => attempts.Should().Contain(attempt => IsDescendantOf(span, attempt, trace)));
         attempts.Select(span => span.GetTagItem("happymeal.messaging.attempt")).Should().Equal(1, 2);
         var failed = attempts[0];
         failed.Status.Should().Be(ActivityStatusCode.Error);

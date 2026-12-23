@@ -256,10 +256,16 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
         while (!await CanReachDatabaseAsync(cancellationToken));
     }
 
-    /// <summary>Whether the database of the consumer answers. A check that passes its time limit means that it does not.</summary>
+    /// <summary>
+    /// Whether the database of the consumer answers. A check that passes its time limit means that it does not.
+    /// It queries the connection of the context itself: through Entity Framework, the retrying execution strategy
+    /// and the command logging would write lines on every check.
+    /// </summary>
     private async Task<bool> CanReachDatabaseAsync(CancellationToken cancellationToken)
     {
-        // Without a limit, a check of an unreachable server can take minutes with a retrying execution strategy.
+        // The spans of the check are not part of the trace of the message. The caller keeps its current activity,
+        // because this change does not leave an asynchronous method.
+        Activity.Current = null;
         using var check = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         check.CancelAfter(DatabaseCheckTimeout);
         var reachable = false;
@@ -267,7 +273,13 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
         {
             await using var scope = scopeFactory.CreateAsyncScope();
             var context = scope.ServiceProvider.GetRequiredService<TDbContext>();
-            reachable = await context.Database.CanConnectAsync(check.Token);
+            var connection = context.Database.GetDbConnection();
+            await connection.OpenAsync(check.Token);
+            // A query, because opening may only take from the pool a connection that is already broken.
+            await using var command = connection.CreateCommand();
+            command.CommandText = "SELECT 1";
+            await command.ExecuteScalarAsync(check.Token);
+            reachable = true;
         }
         catch (Exception) when (!cancellationToken.IsCancellationRequested)
         {

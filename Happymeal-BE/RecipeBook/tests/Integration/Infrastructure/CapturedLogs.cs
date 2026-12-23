@@ -39,6 +39,12 @@ public sealed class CapturedLogs : ILoggerProvider, ISupportExternalScope
         ];
     }
 
+    /// <summary>Every entry logged so far, with its level, whatever its category or scope.</summary>
+    public IReadOnlyList<string> All()
+    {
+        return [.. Entries.Select(entry => $"{entry.Level}: {entry.Message}")];
+    }
+
     public ILogger CreateLogger(string categoryName)
     {
         return new Logger(this);
