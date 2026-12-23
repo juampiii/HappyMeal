@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Text;
+using System.Text.Json;
 using Happymeal.Messaging;
 using Happymeal.Messaging.Configuration;
 using Happymeal.Messaging.Publishing;
@@ -169,6 +170,29 @@ public sealed class ConsumerTracingTests(
         failed.Should().NotBeNull();
         Encoding.UTF8.GetString((byte[])failed!.BasicProperties.Headers![MessagingTopology.TraceParentHeader]!)
             .Should().Be(traceParent);
+    }
+
+    [Fact]
+    public async Task Consumer_WhenTheMessageCannotBeRead_ShouldMarkTheHandlingSpanAsAnErrorWithoutAttemptSpans()
+    {
+        // Arrange
+        using var consumer = await StartConsumerAsync();
+        var (traceId, publishingSpanId, traceParent) = NewPublishingContext();
+        var message = CreateMessage("unreadable", traceParent: null);
+
+        // Act
+        await PublishRawAsync(message, includeHeader: true, traceParent, body: "not JSON");
+        var spans = await WaitForHandlingAsync(message.MessageId);
+
+        // Assert
+        var handling = SpansOf(spans, traceId).Should()
+            .ContainSingle(span => span.Source.Name == MessagingTelemetry.SourceName).Subject;
+        handling.Kind.Should().Be(ActivityKind.Consumer);
+        handling.ParentSpanId.Should().Be(publishingSpanId);
+        handling.Status.Should().Be(ActivityStatusCode.Error);
+        handling.GetTagItem("error.type").Should().Be(typeof(JsonException).FullName);
+        _probe.Attempts.Should().BeEmpty();
+        await WaitForMessagesAsync(FailedQueue, 1);
     }
 
     [Fact]
@@ -360,7 +384,8 @@ public sealed class ConsumerTracingTests(
     private async Task PublishRawAsync(
         OutgoingMessage<ProbeEvent> message,
         bool includeHeader,
-        string? traceParent)
+        string? traceParent,
+        string? body = null)
     {
         await using var connection = await rabbitMq.ConnectAsync();
         await using var channel = await connection.CreateChannelAsync(cancellationToken: CancellationToken);
@@ -383,7 +408,7 @@ public sealed class ConsumerTracingTests(
                 DeliveryMode = DeliveryModes.Persistent,
                 Headers = headers
             },
-            Encoding.UTF8.GetBytes($$"""{"value":"{{message.Body.Value}}"}"""),
+            Encoding.UTF8.GetBytes(body ?? $$"""{"value":"{{message.Body.Value}}"}"""),
             CancellationToken);
     }
 

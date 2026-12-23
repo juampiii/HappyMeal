@@ -20,7 +20,7 @@ namespace Happymeal.Messaging.Consuming;
 /// Consumes one queue, one message at a time, and connects again whenever the connection is lost. A message
 /// is acknowledged only after its effect is committed or after it is stored in the failed-message queue.
 /// Retries are counted in memory, so a message delivered again starts with all of them. Each attempt has a
-/// time limit.
+/// time limit. A message that cannot be read is moved to the failed-message queue at once, without any attempt.
 /// A message that carries a <c>traceparent</c> header is handled inside one span, a child of the publishing span, with
 /// one child span for each attempt. A message that is delivered again starts a new handling span, a child of the same
 /// publishing span, so a retried or late message stays in the trace of its publication. A message without a readable
@@ -160,11 +160,31 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
         // While it lives it is the current activity, so the database spans and the logs of the handler belong to it.
         using var handling = StartHandlingSpan(delivery);
 
+        // Read once, before the attempts: what cannot be read now never will, so it is not retried.
+        IncomingMessage<TEvent> message;
+        try
+        {
+            message = Read(delivery);
+        }
+        catch (Exception exception)
+        {
+            MessagingTelemetry.RecordError(handling, exception);
+            logger.LogError(
+                exception,
+                "Message {MessageId} of queue {Queue} (correlation {CorrelationId}) cannot be read. Moving it to the failed-message queue.",
+                delivery.Properties.MessageId,
+                endpoint.Queue,
+                delivery.Properties.CorrelationId);
+            await MoveToFailedQueueAsync(channel, delivery, cancellationToken);
+            await channel.BasicAckAsync(delivery.Tag, multiple: false, cancellationToken);
+            return;
+        }
+
         for (var retry = 0; ; retry++)
         {
             try
             {
-                await HandleAttemptAsync(delivery, handling, retry + 1, cancellationToken);
+                await HandleAttemptAsync(message, handling, retry + 1, cancellationToken);
                 logger.LogInformation(
                     "Message {MessageId} of queue {Queue} (correlation {CorrelationId}) was processed.",
                     delivery.Properties.MessageId,
@@ -233,7 +253,7 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
     /// exception goes on to the retry code. An attempt that the host interrupts is not a failure.
     /// </summary>
     private async Task HandleAttemptAsync(
-        Delivery delivery,
+        IncomingMessage<TEvent> message,
         Activity? handling,
         int attemptNumber,
         CancellationToken cancellationToken)
@@ -246,7 +266,7 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
 
         try
         {
-            await HandleOnceAsync(delivery, cancellationToken);
+            await HandleOnceAsync(message, cancellationToken);
         }
         catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
         {
@@ -256,11 +276,9 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
     }
 
     private async Task HandleOnceAsync(
-        Delivery delivery,
+        IncomingMessage<TEvent> message,
         CancellationToken cancellationToken)
     {
-        var message = Read(delivery);
-
         // Cancelled by the time limit of this attempt, or with the session.
         using var attempt = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         attempt.CancelAfter(_options.HandlerTimeout);
@@ -317,17 +335,31 @@ internal sealed class RabbitMqConsumer<TDbContext, TEvent, THandler>(
             cancellationToken);
     }
 
+    /// <summary>The message of the delivery. It throws, whatever the exception, when the message cannot be read.</summary>
     private static IncomingMessage<TEvent> Read(Delivery delivery)
     {
         var properties = delivery.Properties;
         // The type comes from the property: a message moved back to the queue has the queue as routing key.
         return new IncomingMessage<TEvent>(
             MessageId: Guid.Parse(properties.MessageId!),
-            Type: properties.Type!,
-            SchemaVersion: Convert.ToInt32(properties.Headers![MessagingTopology.SchemaVersionHeader]),
+            Type: string.IsNullOrWhiteSpace(properties.Type)
+                ? throw new FormatException("The message has no type.")
+                : properties.Type,
+            SchemaVersion: ReadSchemaVersion(properties),
             CorrelationId: Guid.Parse(properties.CorrelationId!),
             Body: JsonSerializer.Deserialize<TEvent>(delivery.Body, JsonSerializerOptions.Web)
                 ?? throw new JsonException("The body of the message is null."));
+    }
+
+    private static int ReadSchemaVersion(BasicProperties properties)
+    {
+        // Only integers: a conversion would read a null as 0, and a boolean or a fraction as a number.
+        object? value = null;
+        properties.Headers?.TryGetValue(MessagingTopology.SchemaVersionHeader, out value);
+
+        return value is sbyte or byte or short or ushort or int or uint or long
+            ? Convert.ToInt32(value)
+            : throw new FormatException($"The message has no integer {MessagingTopology.SchemaVersionHeader} header.");
     }
 
     private async Task MoveToFailedQueueAsync(

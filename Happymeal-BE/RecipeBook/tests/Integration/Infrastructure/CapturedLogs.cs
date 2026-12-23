@@ -8,7 +8,7 @@ public sealed class CapturedLogs : ILoggerProvider, ISupportExternalScope
 {
     private IExternalScopeProvider _scopes = new LoggerExternalScopeProvider();
 
-    private ConcurrentQueue<(string Message, IReadOnlyList<string> Scopes)> Entries { get; } = new();
+    private ConcurrentQueue<(LogLevel Level, string Message, IReadOnlyList<string> Scopes)> Entries { get; } = new();
 
     /// <summary>Whether a message with this text was logged inside the scope of the correlation id.</summary>
     public bool Contains(
@@ -16,6 +16,16 @@ public sealed class CapturedLogs : ILoggerProvider, ISupportExternalScope
         Guid correlationId)
     {
         return Entries.Any(entry => entry.Message.Contains(text, StringComparison.Ordinal)
+            && entry.Scopes.Contains($"CorrelationId:{correlationId}"));
+    }
+
+    /// <summary>Whether an error with this text was logged inside the scope of the correlation id.</summary>
+    public bool ContainsError(
+        string text,
+        Guid correlationId)
+    {
+        return Entries.Any(entry => entry.Level == LogLevel.Error
+            && entry.Message.Contains(text, StringComparison.Ordinal)
             && entry.Scopes.Contains($"CorrelationId:{correlationId}"));
     }
 
@@ -55,7 +65,7 @@ public sealed class CapturedLogs : ILoggerProvider, ISupportExternalScope
         {
             List<string> scopes = [];
             logs._scopes.ForEachScope((scope, list) => list.Add($"{scope}"), scopes);
-            logs.Entries.Enqueue((formatter(state, exception), scopes));
+            logs.Entries.Enqueue((logLevel, formatter(state, exception), scopes));
         }
     }
 }

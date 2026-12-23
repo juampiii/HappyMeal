@@ -6,6 +6,7 @@ using Happymeal.IntegrationTests.Infrastructure;
 using Happymeal.Messaging.Configuration;
 using Happymeal.Messaging.Inbox;
 using Happymeal.Messaging.Publishing;
+using Happymeal.Messaging.RabbitMq;
 using Happymeal.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -131,35 +132,91 @@ public sealed class ConsumingTests(
         await consumer.StopAsync(cancellationToken);
     }
 
-    [Fact]
-    public async Task Consumer_WhenTheBodyCannotBeRead_ShouldKeepTheMessageInTheFailedQueueWithItsProperties()
+    [Theory]
+    [InlineData("invalid JSON")]
+    [InlineData("null body")]
+    [InlineData("value of the wrong type")]
+    [InlineData("no message_id")]
+    [InlineData("invalid message_id")]
+    [InlineData("no type")]
+    [InlineData("blank type")]
+    [InlineData("no correlation_id")]
+    [InlineData("invalid correlation_id")]
+    [InlineData("no headers")]
+    [InlineData("no schema-version")]
+    [InlineData("null schema-version")]
+    [InlineData("text schema-version")]
+    [InlineData("boolean schema-version")]
+    public async Task Consumer_WhenAMessageCannotBeRead_ShouldSetItAsideAtOnceAndHandleTheNextOne(string defect)
     {
         // Arrange
         var cancellationToken = TestContext.Current.CancellationToken;
-        using var consumer = await StartConsumerAsync();
-        // The same message type with a value that the consumer cannot read.
-        var unreadable = new OutgoingMessage<UnreadableProbeEvent>(
-            MessageId: Guid.CreateVersion7(),
-            CorrelationId: Guid.NewGuid(),
-            Body: new UnreadableProbeEvent(["not a text"]));
+        using var logs = new CapturedLogs();
+        // The longest delay that is allowed, so that a single retry wait is noticed.
+        var longRetryDelay = TimeSpan.FromSeconds(20);
+        using var consumer = await StartConsumerAsync(logs: logs, retryBaseDelay: longRetryDelay);
+        var correlationId = Guid.NewGuid();
+        var (sent, body) = CreateUnreadableMessage(defect, correlationId);
+        var next = CreateMessage("next");
 
         // Act
-        await PublishAsync(unreadable);
-        await WaitForMessagesAsync(FailedQueue, 1);
+        var elapsed = Stopwatch.StartNew();
+        await PublishToQueueAsync(sent, body);
+        await PublishAsync(next);
+        await WaitForEffectAsync(next.MessageId);
+        elapsed.Stop();
 
         // Assert
+        elapsed.Elapsed.Should().BeLessThan(longRetryDelay, "nothing waits for a retry");
+        _probe.Attempts.Should().ContainSingle().Which.Message.MessageId.Should().Be(next.MessageId);
+        await WaitForMessagesAsync(FailedQueue, 1);
+        await WaitForMessagesAsync(Queue, 0);
         await using var connection = await rabbitMq.ConnectAsync();
         await using var channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
         var failed = await channel.BasicGetAsync(FailedQueue, autoAck: true, cancellationToken);
         failed.Should().NotBeNull();
         var properties = failed!.BasicProperties;
-        properties.MessageId.Should().Be(unreadable.MessageId.ToString());
-        properties.Type.Should().Be("tests.probe");
-        properties.CorrelationId.Should().Be(unreadable.CorrelationId.ToString());
-        properties.ContentType.Should().Be("application/json");
+        properties.MessageId.Should().Be(sent.MessageId);
+        properties.Type.Should().Be(sent.Type);
+        properties.CorrelationId.Should().Be(sent.CorrelationId);
+        properties.ContentType.Should().Be(sent.ContentType);
         properties.DeliveryMode.Should().Be(DeliveryModes.Persistent);
-        properties.Headers.Should().ContainKey("schema-version").WhoseValue.Should().Be(2);
-        Encoding.UTF8.GetString(failed.Body.Span).Should().Be("""{"value":["not a text"]}""");
+        // The client reads a text header back as bytes, and adds a header of its own to what it publishes.
+        var expectedHeaders = (sent.Headers ?? new Dictionary<string, object?>()).ToDictionary(
+            header => header.Key,
+            header => header.Value is string text ? Encoding.UTF8.GetBytes(text) : header.Value);
+        var headers = (properties.Headers ?? new Dictionary<string, object?>())
+            .Where(header => !header.Key.StartsWith("x-dotnet-", StringComparison.Ordinal))
+            .ToDictionary();
+        headers.Should().BeEquivalentTo(expectedHeaders);
+        Encoding.UTF8.GetString(failed.Body.Span).Should().Be(body);
+        if (defect is not ("no correlation_id" or "invalid correlation_id"))
+        {
+            logs.ContainsError("cannot be read", correlationId).Should().BeTrue();
+        }
+
+        await consumer.StopAsync(cancellationToken);
+    }
+
+    [Fact]
+    public async Task Consumer_WhenAnUnreadableMessageCannotBeStored_ShouldNotAcknowledgeIt()
+    {
+        // Arrange
+        var cancellationToken = TestContext.Current.CancellationToken;
+        using var consumer = await StartConsumerAsync();
+        var (sent, body) = CreateUnreadableMessage("invalid JSON", Guid.NewGuid());
+        await using var connection = await rabbitMq.ConnectAsync();
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
+        // Without its queue the publish fails. The consumer declares it again when it reconnects.
+        await channel.QueueDeleteAsync(FailedQueue, cancellationToken: cancellationToken);
+
+        // Act
+        await PublishToQueueAsync(sent, body);
+
+        // Assert
+        await WaitForMessagesAsync(FailedQueue, 1);
+        await WaitForMessagesAsync(Queue, 0);
+        await consumer.StopAsync(cancellationToken);
     }
 
     [Fact]
@@ -270,6 +327,75 @@ public sealed class ConsumingTests(
             Body: new ProbeEvent(value));
     }
 
+    /// <summary>A message that would be readable, except for the defect.</summary>
+    private static (BasicProperties Properties, string Body) CreateUnreadableMessage(
+        string defect,
+        Guid correlationId)
+    {
+        var body = """{"value":"unreadable"}""";
+        var headers = new Dictionary<string, object?> { [MessagingTopology.SchemaVersionHeader] = ProbeEvent.SchemaVersion };
+        var properties = new BasicProperties
+        {
+            MessageId = Guid.CreateVersion7().ToString(),
+            Type = ProbeEvent.MessageType,
+            CorrelationId = correlationId.ToString(),
+            ContentType = "application/json",
+            DeliveryMode = DeliveryModes.Persistent,
+            Headers = headers
+        };
+
+        switch (defect)
+        {
+            case "invalid JSON":
+                body = """{"value":""";
+                break;
+            case "null body":
+                body = "null";
+                break;
+            case "value of the wrong type":
+                body = """{"value":["not a text"]}""";
+                break;
+            case "no message_id":
+                properties.MessageId = null;
+                break;
+            case "invalid message_id":
+                properties.MessageId = "not-an-id";
+                break;
+            case "no type":
+                properties.Type = null;
+                break;
+            case "blank type":
+                properties.Type = " ";
+                break;
+            case "no correlation_id":
+                properties.CorrelationId = null;
+                break;
+            case "invalid correlation_id":
+                properties.CorrelationId = "not-an-id";
+                break;
+            case "no headers":
+                properties.Headers = null;
+                break;
+            case "no schema-version":
+                headers.Remove(MessagingTopology.SchemaVersionHeader);
+                headers["other"] = 1;
+                break;
+            case "null schema-version":
+                headers[MessagingTopology.SchemaVersionHeader] = null;
+                break;
+            case "text schema-version":
+                headers[MessagingTopology.SchemaVersionHeader] = "2";
+                break;
+            case "boolean schema-version":
+                headers[MessagingTopology.SchemaVersionHeader] = true;
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(defect), defect, "Unknown defect.");
+        }
+
+        return (properties, body);
+    }
+
     private static async Task WaitUntilAsync(
         Func<Task<bool>> condition,
         string description)
@@ -285,10 +411,11 @@ public sealed class ConsumingTests(
     /// <summary>Starts a service that consumes the messages, and waits until its queue exists and is consumed.</summary>
     private async Task<IHost> StartConsumerAsync(
         TimeSpan? handlerTimeout = null,
-        CapturedLogs? logs = null)
+        CapturedLogs? logs = null,
+        TimeSpan? retryBaseDelay = null)
     {
         var settings = rabbitMq.CreateSettings();
-        settings["Messaging:RetryBaseDelay"] = RetryBaseDelay.ToString();
+        settings["Messaging:RetryBaseDelay"] = (retryBaseDelay ?? RetryBaseDelay).ToString();
         if (handlerTimeout is not null)
         {
             settings["Messaging:HandlerTimeout"] = handlerTimeout.ToString();
@@ -330,6 +457,23 @@ public sealed class ConsumingTests(
                 return result.Status == PublishStatus.Published;
             },
             "the message to be published");
+    }
+
+    /// <summary>Publishes straight to the queue, with the properties and the body as the test says.</summary>
+    private async Task PublishToQueueAsync(
+        BasicProperties properties,
+        string body)
+    {
+        var cancellationToken = TestContext.Current.CancellationToken;
+        await using var connection = await rabbitMq.ConnectAsync();
+        await using var channel = await connection.CreateChannelAsync(cancellationToken: cancellationToken);
+        await channel.BasicPublishAsync(
+            exchange: string.Empty,
+            routingKey: Queue,
+            mandatory: true,
+            properties,
+            Encoding.UTF8.GetBytes(body),
+            cancellationToken);
     }
 
     private async Task<bool> HasEffectAsync(Guid messageId)
@@ -410,12 +554,5 @@ public sealed class ConsumingTests(
     {
         var result = await rabbitMq.Container.ExecAsync(command, TestContext.Current.CancellationToken);
         result.ExitCode.Should().Be(0, result.Stderr);
-    }
-
-    private sealed record UnreadableProbeEvent(string[] Value) : IIntegrationEvent
-    {
-        public static string MessageType => ProbeEvent.MessageType;
-
-        public static int SchemaVersion => ProbeEvent.SchemaVersion;
     }
 }
